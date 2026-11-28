@@ -92,6 +92,27 @@ def causes(d):
     return {f"{a} / {b}": n for (a, b), n in sorted(c.items())}, len(txt) >= 19000
 
 
+def error_reason(r):
+    """One line saying why a section errored: the go version note, the tool exit codes and the last error line."""
+    d = os.path.join(r["_dir"], "raw")
+    parts = [n for n in r.get("notes", []) if n.startswith(("go mod download failed", "vxfmt migrate failed", "fmt:"))]
+    rcs = []
+    for t in ("gl", "vx"):
+        f = os.path.join(d, f"lint-cold-{t}-1.rc")
+        rcs.append(open(f).read().strip() if os.path.exists(f) else "?")
+    last = ""
+    for t in ("gl", "vx"):
+        f = os.path.join(d, f"lint-cold-{t}.err.tail")
+        if os.path.exists(f):
+            for line in reversed(open(f).read().splitlines()):
+                if re.search(r"error|fatal|panic|requires go|cannot|failed|killed|timeout", line, re.I):
+                    last = f"{t}: {line.strip()[:150]}"
+                    break
+        if last:
+            break
+    return "; ".join(parts[:1] + [f"cold exit codes golangci-lint={rcs[0]} vxc={rcs[1]}"] + ([last] if last else []))
+
+
 def fmt_files(d):
     path = os.path.join(d, "raw", "fmt.diff")
     if not os.path.exists(path):
@@ -105,6 +126,7 @@ for r in recs:
     row = {"repo": r["repo"], "status": r.get("status"), "mode": r.get("mode"), "go_files": r.get("go_files"),
            "module_go_files": r.get("module_go_files"), "sha": r.get("sha"), "pinned": r.get("pinned"),
            "reason": r.get("reason"), "elapsed_s": r.get("elapsed_s"), "runner": r.get("runner"),
+           "lint_status": lint.get("status"), "fmt_status": fmt.get("status"), "error_reason": error_reason(r) if r.get("status") == "ERROR" else "",
            "lint_equal": lint.get("equal"), "fmt_equal": fmt.get("equal"),
            "lint_findings": [lint.get("golangci_findings"), lint.get("vxc_findings")],
            "notes": r.get("notes", []), "skipped": r.get("skipped", []), "cells": {}}
@@ -141,11 +163,18 @@ for k, p in CELLS:
             "golangci_total_s": glt, "vxc_total_s": vxt, "saved_s": glt - vxt,
             "slower": [r["repo"] for r in use if r["cells"][key]["r_wall"] and r["cells"][key]["r_wall"] < 1]}
 
+def tally(rows, k):
+    eq = "lint_equal" if k == "lint" else "fmt_equal"
+    st = k + "_status"
+    return (f"{sum(r[eq] is True for r in rows)} equivalent, {sum(r[eq] is False for r in rows)} differ, "
+            f"{sum(r[st] == 'error' for r in rows)} errored, {sum(r[st] in ('skipped', 'none', None) for r in rows)} not run")
+
+
 L = []
 n = len(rows)
 cnt = {s: sum(r["status"] == s for r in rows) for s in ("OK", "DIFF", "ERROR")}
 L += ["# Ecosystem sweep: vxc against golangci-lint", "",
-      f"{n} repositories: {cnt['OK']} equivalent, {cnt['DIFF']} differ, {cnt['ERROR']} errored. "
+      f"{n} repositories. Lint: {tally(rows, 'lint')}. Fmt: {tally(rows, 'fmt')}. "
       "Ratio = golangci-lint median over vxc median (wall); higher is faster. "
       "A ratio counts only for a repository whose findings (lint) or formatted output (fmt) are equivalent.", ""]
 rn = [r["runner"] for r in rows if r.get("runner")]
@@ -177,7 +206,7 @@ L += ["", "## Repositories that differ or errored", ""]
 bad = sorted((r for r in rows if r["status"] != "OK"), key=lambda r: r["repo"])
 for r in bad:
     if r["status"] == "ERROR":
-        L.append(f"- {r['repo']}: ERROR; {r.get('reason') or 'a tool failed, see the record'}")
+        L.append(f"- {r['repo']}: ERROR ({r['lint_status']} lint, {r['fmt_status']} fmt); {r.get('reason') or r['error_reason']}")
         continue
     parts = []
     if r["lint_equal"] is False:

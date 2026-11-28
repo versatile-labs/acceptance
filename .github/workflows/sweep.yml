@@ -1,0 +1,109 @@
+name: sweep
+on:
+  workflow_dispatch:
+    inputs:
+      vxc_tag:
+        description: 'Release tag holding the tools'
+        default: 'vxc-715dafd5'
+      repos:
+        description: 'Regex over owner/repo of repos.tsv (empty = all 90)'
+        default: ''
+      runs:
+        description: 'Measured runs per side and cell (large repositories use fewer)'
+        default: '5'
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: m
+        env:
+          FILTER: ${{ inputs.repos }}
+        run: |
+          big='kubernetes/kubernetes cockroachdb/cockroach pingcap/tidb moby/moby'
+          cut -f1 repos.tsv | grep -E "${FILTER:-.}" >all.txt
+          { grep -xFf <(tr ' ' '\n' <<<"$big") all.txt; grep -vxFf <(tr ' ' '\n' <<<"$big") all.txt; } \
+            | jq -R '{repo: ., unit: (gsub("/";"__"))}' | jq -sc '{include: .}' >matrix.json
+          echo "matrix=$(cat matrix.json)" >>"$GITHUB_OUTPUT"
+          jq -r '.include|length' matrix.json | sed 's/^/repos: /'
+  sweep:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      GOTOOLCHAIN: local
+      GOPROXY: https://proxy.golang.org
+      GOSUMDB: sum.golang.org
+    steps:
+      - uses: actions/checkout@v4
+      - name: free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h / | tail -1
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.vxc_tag }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin" && cd "$RUNNER_TEMP/bin"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p vxc -p vxc-typed -p golangci-lint -p SHA256SUMS
+          sha256sum -c --ignore-missing SHA256SUMS
+          chmod +x vxc vxc-typed golangci-lint
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+          [ -x /usr/bin/time ] || sudo apt-get install -y -qq time
+      - name: runner info
+        run: |
+          echo "image: ${ImageOS:-} ${ImageVersion:-}  nproc: $(nproc)  load: $(cat /proc/loadavg)"
+          lscpu | grep -E 'Model name|Thread|Core|Socket|L3' || true
+          free -m | head -2; go version; golangci-lint --version | cut -c1-70; vxc version
+      - name: measure ${{ matrix.repo }}
+        env:
+          RUNS: ${{ inputs.runs }}
+        run: |
+          export REPOS_TSV=$PWD/repos.tsv WORK=$RUNNER_TEMP/sweep
+          scripts/sweep-one.sh "${{ matrix.repo }}" "$RUNNER_TEMP/out/${{ matrix.unit }}" || true
+          rec="$RUNNER_TEMP/out/${{ matrix.unit }}/record.json"
+          { echo '### ${{ matrix.repo }}'
+            jq -r '"- status \(.status) mode \(.mode // "-") go files \(.go_files // 0) elapsed \(.elapsed_s // 0)s\n- lint equal \(.lint.equal // "-"), fmt equal \(.fmt.equal // "-")\(.reason // "" | if .=="" then "" else "\n- " + . end)"' "$rec"
+          } >>"$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sweep-${{ matrix.unit }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: warn
+          retention-days: 90
+  aggregate:
+    needs: [plan, sweep]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sweep-*
+          path: records
+      - run: |
+          scripts/sweep-aggregate.py records report
+          cat report/summary.md >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sweep-report
+          path: |
+            report/summary.md
+            report/sweep.json
+          retention-days: 90

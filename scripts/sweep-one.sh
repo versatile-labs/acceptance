@@ -96,7 +96,7 @@ cell() { # kind phase  (interleaved pairs; both tool orders alternate)
       else [[ $t == gl ]] && cmd=(golangci-lint fmt -c "$cfgabs" -d ./...) || cmd=(vxc fmt -config "$X/fmtcfg/.vxfmt.yml" -cache-dir "$C/vxfmt" -d .); fi
       (cd "$md" && tm "$k-$p-$t-$i" "$lim" "${cmd[@]}")
       sample "$k" "$p" "$t" "$i" "$k-$p-$t-$i"
-      first_pair=$(( first_pair + $(awk '{printf "%d", $1}' "$X/$k-$p-$t-$i.time" 2>/dev/null || echo 0) ))
+      first_pair=$(( first_pair + $(tail -1 "$X/$k-$p-$t-$i.time" 2>/dev/null | awk '{printf "%d", $1}') ))
       if (( i == 1 )); then mv "$X/$k-$p-$t-$i.out" "$X/$k-$p-$t.out"; mv "$X/$k-$p-$t-$i.err" "$X/$k-$p-$t.err"; tail -n 40 "$X/$k-$p-$t.err" >"$X/$k-$p-$t.err.tail"; rm -f "$X/$k-$p-$t.err"
       else rm -f "$X/$k-$p-$t-$i".out "$X/$k-$p-$t-$i".err; fi
     done

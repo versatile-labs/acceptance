@@ -63,7 +63,8 @@ def cell(r, k, p):
     for m in ("wall", "cpu", "rss_kb"):
         d["gl_" + m] = med([x[m] for x in gl])
         d["vx_" + m] = med([x[m] for x in vx])
-        d["r_" + m] = (d["gl_" + m] / d["vx_" + m]) if d["vx_" + m] else None
+        floor = 0.01 if m == "wall" else 1
+        d["r_" + m] = d["gl_" + m] / max(d["vx_" + m], floor) if d["vx_" + m] is not None else None
     if k == "lint":
         d["stable"] = len({x["hash"] for x in gl}) == 1 and len({x["hash"] for x in vx}) == 1
     return d
@@ -125,7 +126,7 @@ for k, p in CELLS:
     o = overall[f"{k}-{p}/all"]
     L.append(f"| {NAMES[f'{k}-{p}']} | {o['repos']} | {x_(o['median'])} | {x_(o['p10'])} | {x_(o['p50'])} | {x_(o['p90'])} | "
              f"{x_(o['geomean'])} | {x_(o['cpu_median'])} | {x_(o['rss_median'])} | {secs(o['golangci_total_s'])} | {secs(o['vxc_total_s'])} | {secs(o['saved_s'])} |")
-L += ["", "Peak RSS ratio below 1x means vxc used more memory.", "",
+L += ["", "Peak RSS ratio below 1x means vxc used more memory. Wall times are floored at 10 ms (the resolution of GNU time) before a ratio.", "",
       "### Native repositories only (no linter delegated to golangci-lint)", "",
       "| Measurement | Repos | Median | p10 | p50 | p90 |", "|---|---|---|---|---|---|"]
 for k, p in CELLS[:3]:

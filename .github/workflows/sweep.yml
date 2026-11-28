@@ -27,7 +27,7 @@ jobs:
         run: |
           big='kubernetes/kubernetes cockroachdb/cockroach pingcap/tidb moby/moby'
           cut -f1 repos.tsv | grep -E "${FILTER:-.}" >all.txt
-          { grep -xFf <(tr ' ' '\n' <<<"$big") all.txt; grep -vxFf <(tr ' ' '\n' <<<"$big") all.txt; } \
+          { grep -xFf <(tr ' ' '\n' <<<"$big") all.txt || true; grep -vxFf <(tr ' ' '\n' <<<"$big") all.txt || true; } \
             | jq -R '{repo: ., unit: (gsub("/";"__"))}' | jq -sc '{include: .}' >matrix.json
           echo "matrix=$(cat matrix.json)" >>"$GITHUB_OUTPUT"
           jq -r '.include|length' matrix.json | sed 's/^/repos: /'

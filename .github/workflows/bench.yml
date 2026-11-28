@@ -46,7 +46,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
-      GOTOOLCHAIN: local
+      GOTOOLCHAIN: auto
       GOPROXY: https://proxy.golang.org
       GOSUMDB: sum.golang.org
       GROUPS_OF_JOB: ${{ matrix.groups }}

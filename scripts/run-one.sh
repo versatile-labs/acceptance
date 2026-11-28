@@ -37,8 +37,25 @@ compare_lint() { # R moddir
 
 cfgerr() { sed -E 's/^(The command is terminated due to an error|Error): //' "$1" 2>/dev/null | grep -m1 -E "^(unknown|invalid|failed)" ; }
 
+# golangci-lint drops every finding of the run when any package fails to type-check, then reports the failing package its parallel actions reach first (a race). The two tools agree when both report only typecheck findings, or both log a typechecking error with exit 7, and vxc reports nothing else.
+typecheck_agree() { local R=$1 g v
+  g=$(cat "$R/gl.rc"); v=$(cat "$R/vx.rc")
+  [[ $g == "$v" ]] || return 1
+  local tc='\(typecheck\)$|: : # '
+  if [[ $g == 7 ]]; then
+    grep -q 'typechecking error' "$R/gl.err" "$R/gl.out" 2>/dev/null && grep -q 'typechecking error' "$R/vx.err" "$R/vx.out" 2>/dev/null && [[ ! -s $R/vx.norm ]] && echo "typecheck: both tools log a typechecking error and exit 7; the reported package may differ" >"$R/verdict.note" && return 0
+    return 1
+  fi
+  [[ $g == 1 && -s $R/gl.norm && -s $R/vx.norm ]] || return 1
+  grep -qvE "$tc" "$R/gl.norm" && return 1
+  grep -qvE "$tc" "$R/vx.norm" && return 1
+  echo "typecheck: golangci-lint reports one failing package per run (a race between parallel actions); vxc reports only typecheck findings, each a root among the broken packages" >"$R/verdict.note"; return 0
+}
+
 verdict_lint() { local R=$1 g v e
   g=$(cat "$R/gl.rc"); v=$(cat "$R/vx.rc")
+  rm -f "$R/verdict.note"
+  if [[ -s $R/lint.diff || $g == 7 ]] && typecheck_agree "$R"; then echo SAME; return; fi
   if [[ $g == "$v" && $g != 0 && $g != 1 ]]; then
     e=$(cfgerr "$R/gl.err"); [[ -n $e && $e == "$(cfgerr "$R/vx.err")" ]] && { echo SAME; return; }
   fi
@@ -115,6 +132,7 @@ unit_main() {
   elif [[ $lv == ERROR ]]; then
     why="lint: golangci rc=$(cat "$R/gl.rc") vxc rc=$(cat "$R/vx.rc"): $( [[ $(cat "$R/gl.rc") != [01] ]] && reason "$R/gl" || reason "$R/vx")"
   fi
+  [[ $lv == SAME && -s $R/verdict.note ]] && why=$(cat "$R/verdict.note")
   if [[ $lv != LIMIT ]] && { grep -qE '(^|, )(gofmt|gofumpt|goimports|gci|golines)(,|$)' <<<"$lintlist" || grep -qE 'formatters: .*(gofmt|goimports|gofumpt)' <<<"$lintlist"; }; then
     echo "[$(date +%T)] $u: fmt"
     tm "$R" fgl golangci-lint fmt -c "$cfgabs" ./...

@@ -1,0 +1,57 @@
+name: diag-hot
+on:
+  workflow_dispatch:
+    inputs:
+      vxc_tag:
+        description: 'Release tag holding the tools'
+        default: 'vxc-bb15d552'
+      repo:
+        description: 'owner/repo of repos.tsv'
+        default: 'yetone/magpie'
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GOTOOLCHAIN: auto
+      GOPROXY: https://proxy.golang.org
+      GOSUMDB: sum.golang.org
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.vxc_tag }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin" && cd "$RUNNER_TEMP/bin"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p vxc -p vxc-typed -p SHA256SUMS
+          sha256sum -c --ignore-missing SHA256SUMS
+          chmod +x vxc vxc-typed
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+          [ -x /usr/bin/time ] || sudo apt-get install -y -qq time
+      - name: repeated vxc runs
+        env:
+          REPO: ${{ inputs.repo }}
+        run: |
+          set -x
+          sha=$(awk -F'\t' -v r="$REPO" '$1==r{print $2}' repos.tsv)
+          W=$RUNNER_TEMP/repo C=$RUNNER_TEMP/cache
+          git clone -q "https://github.com/versatile-labs/${REPO#*/}.git" "$W"
+          git -C "$W" checkout -q "$sha"
+          cd "$W"
+          printf 'version: "2"\nlinters:\n  default: none\n  enable: ["govet"]\nformatters:\n  enable: ["gofmt"]\n' >.golangci.sweep.yml
+          export GOFLAGS=-buildvcs=false GOCACHE=$C/go-vx
+          go mod download
+          for i in 1 2 3 4; do
+            /usr/bin/time -f "run$i wall=%e user=%U sys=%S rss=%M" vxc lint -timings -config "$PWD/.golangci.sweep.yml" -cache-dir "$C/vx" ./... </dev/null >"$RUNNER_TEMP/o$i" 2>"$RUNNER_TEMP/e$i" || true
+            tail -1 "$RUNNER_TEMP/e$i"; grep -c '\.go:' "$RUNNER_TEMP/o$i" || true
+          done
+          head -60 "$RUNNER_TEMP/e4"
+          du -sh "$C"/* || true
+          find "$C/vx" -maxdepth 2 | head -20

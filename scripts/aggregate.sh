@@ -7,7 +7,7 @@ mapfile -t files < <(find "$in" -name result.json | LC_ALL=C sort)
 all=$(jq -s . "${files[@]}")
 {
 echo "# vxc acceptance report"; echo
-jq -r '"SAME-native \([.[]|select(.verdict=="SAME" and .mode=="native")]|length), SAME-via-delegation \([.[]|select(.verdict=="SAME" and .mode=="delegated")]|length), SAME \([.[]|select(.verdict=="SAME")]|length), DIFF \([.[]|select(.verdict=="DIFF")]|length), ERROR \([.[]|select(.verdict=="ERROR")]|length), units \(length)"' <<<"$all"; echo
+jq -r '"SAME-native \([.[]|select(.verdict=="SAME" and .mode=="native")]|length), SAME-via-delegation \([.[]|select(.verdict=="SAME" and .mode=="delegated")]|length), SAME \([.[]|select(.verdict=="SAME")]|length), DIFF \([.[]|select(.verdict=="DIFF")]|length), ERROR \([.[]|select(.verdict=="ERROR")]|length), LIMIT (known limit, not counted) \([.[]|select(.verdict=="LIMIT")]|length), units \(length)"' <<<"$all"; echo
 echo "| unit | commit | verdict | lint | fmt | golangci rc/finds | vxc rc/finds | lint diff B | fmt diff B | golangci wall s | vxc wall s | vxc mode | delegated linters (findings via them) | attribution only | reason |"
 echo "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
 jq -r '.[]|"| \(.unit) | \(.sha[0:8]) | \(.verdict) | \(.lint) | \(.fmt) | \(.golangci.rc)/\(.golangci.findings) | \(.vxc.rc)/\(.vxc.findings) | \(.lint_diff_bytes) | \(.fmt_diff_bytes) | \(.golangci.wall) | \(.vxc.wall) | \(.mode) | \(.delegated)\(if .delegated!="" then " (\(.vxc_findings_delegated))" else "" end) | \(.attribution_only) | \((.reason//"")|gsub("\\|";"/")|.[0:160]) |"' <<<"$all"

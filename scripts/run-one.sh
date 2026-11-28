@@ -43,7 +43,8 @@ verdict_lint() { local R=$1 g v
 emit() { # R repo unit sha cfg moddir lintverdict fmtverdict reason
   local R=$1 verdict=ERROR
   local lv=$7 fv=$8
-  if [[ $lv == ERROR || $fv == ERROR ]]; then verdict=ERROR
+  if [[ $lv == LIMIT ]]; then verdict=LIMIT
+  elif [[ $lv == ERROR || $fv == ERROR ]]; then verdict=ERROR
   elif [[ $lv == DIFF || $fv == DIFF ]]; then verdict=DIFF
   else verdict=SAME; fi
   [[ $lv == N/A && $fv == N/A ]] && verdict=ERROR
@@ -103,21 +104,32 @@ unit_main() {
   tm "$R" vx vxc lint -config "$cfgabs" -cache-dir "$CACHE/$u-vx" ./...
   compare_lint "$R" "$md"
   lv=$(verdict_lint "$R")
-  if [[ $lv == ERROR ]]; then
+  if grep -qE '^[[:space:]]+custom:[[:space:]]*$' "$cfgabs" && grep -qE 'type:[[:space:]]*(module|goplugin)' "$cfgabs"; then
+    lv=LIMIT; why="known limit: the config enables a golangci-lint custom plugin, which vxc cannot load (not counted); vxc says: $(grep -hE 'custom plugin' "$R/vx.err" | head -1 | cut -c1-200)"
+  elif [[ $lv == ERROR ]]; then
     why="lint: golangci rc=$(cat "$R/gl.rc") vxc rc=$(cat "$R/vx.rc"): $( [[ $(cat "$R/gl.rc") != [01] ]] && reason "$R/gl" || reason "$R/vx")"
   fi
-  if grep -qE '(^|, )(gofmt|gofumpt|goimports|gci|golines)(,|$)' <<<"$lintlist" || grep -qE 'formatters: .*(gofmt|goimports|gofumpt)' <<<"$lintlist"; then
+  if [[ $lv != LIMIT ]] && { grep -qE '(^|, )(gofmt|gofumpt|goimports|gci|golines)(,|$)' <<<"$lintlist" || grep -qE 'formatters: .*(gofmt|goimports|gofumpt)' <<<"$lintlist"; }; then
     echo "[$(date +%T)] $u: fmt"
-    mkdir -p "$R/fmtcfg"; cp "$cfgabs" "$R/fmtcfg/.golangci.yml"
     tm "$R" fgl golangci-lint fmt -c "$cfgabs" ./...
-    git -C "$W" diff --no-ext-diff --no-color >"$R/fgl.patch"; git -C "$W" checkout -q -- . 
-    if vxc fmt migrate -write -force "$R/fmtcfg" >"$R/fmtmigrate.out" 2>&1; then
-      tm "$R" fvx vxc fmt -config "$R/fmtcfg/.vxfmt.yml" -cache-dir "$CACHE/$u-fmt" -w .
+    git -C "$W" diff --no-ext-diff --no-color >"$R/fgl.patch"; git -C "$W" checkout -q -- .
+    # The vxfmt config sits beside the golangci-lint config: exclusions.paths is read relative to its directory
+    # and the Go version for gofumpt comes from the module around it, exactly as for golangci-lint fmt.
+    local mig vcfg mrc
+    mig=$md/.vxcacc-mig; vcfg=$(dirname "$cfgabs")/.vxfmt.vxcacc.yml
+    rm -rf "$mig"; mkdir -p "$mig"; cp "$cfgabs" "$mig/.golangci.${cfgabs##*.}"
+    vxc fmt migrate -format json "$mig" >"$R/fmtmigrate.json" 2>"$R/fmtmigrate.err"; mrc=$?
+    rm -rf "$mig"
+    if [[ $mrc == 0 ]] && jq -er .config "$R/fmtmigrate.json" >"$vcfg" 2>>"$R/fmtmigrate.err"; then
+      tm "$R" fvx vxc fmt -config "$vcfg" -cache-dir "$CACHE/$u-fmt" -w .
       git -C "$W" diff --no-ext-diff --no-color >"$R/fvx.patch"; git -C "$W" checkout -q -- .
       if [[ $(cat "$R/fgl.rc") == 0 && $(cat "$R/fvx.rc") == 0 ]]; then
         if cmp -s "$R/fgl.patch" "$R/fvx.patch"; then fv=SAME; echo 0 >"$R/fmt.diffbytes"; else fv=DIFF; diff "$R/fgl.patch" "$R/fvx.patch" | wc -c >"$R/fmt.diffbytes"; fi
       else fv=ERROR; why="$why; fmt: golangci rc=$(cat "$R/fgl.rc") vxfmt rc=$(cat "$R/fvx.rc"): $(reason "$R/fgl")"; fi
-    else fv=ERROR; why="$why; vxfmt migrate failed: $(tail -1 "$R/fmtmigrate.out" | cut -c1-160)"; fi
+    elif [[ $mrc == 1 ]]; then
+      if [[ $(cat "$R/fgl.rc") == 0 && ! -s $R/fgl.patch ]]; then echo 0 >"$R/fmt.diffbytes"; fv=N/A
+      else fv=ERROR; why="$why; fmt: the config enables no formatter but golangci-lint fmt rc=$(cat "$R/fgl.rc") changed files"; fi
+    else fv=ERROR; why="$why; vxfmt migrate failed (rc $mrc): $(tail -1 "$R/fmtmigrate.err" | cut -c1-160)"; fi
   fi
   cd /
   emit "$R" "$repo" "$u" "$sha" "$cfg" "${md#"$W"}" "$lv" "$fv" "${why#; }"

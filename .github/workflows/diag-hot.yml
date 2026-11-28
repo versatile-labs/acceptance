@@ -53,5 +53,9 @@ jobs:
             tail -1 "$RUNNER_TEMP/e$i"; grep -c '\.go:' "$RUNNER_TEMP/o$i" || true
           done
           head -60 "$RUNNER_TEMP/e4"
+          echo "--- findings"; cut -c1-300 "$RUNNER_TEMP/o4" | head -20
+          for i in 1 2; do /usr/bin/time -f "golist$i wall=%e user=%U" go list -e -export -test -json=ImportPath,Error ./... >"$RUNNER_TEMP/gl$i.json" 2>"$RUNNER_TEMP/gle$i" || true; tail -1 "$RUNNER_TEMP/gle$i"; done
+          for i in 1 2; do /usr/bin/time -f "golist-noexport$i wall=%e user=%U" go list -e -test -json=ImportPath ./... >/dev/null 2>"$RUNNER_TEMP/glx$i" || true; tail -1 "$RUNNER_TEMP/glx$i"; done
+          grep -B2 -A3 '"Error"' "$RUNNER_TEMP/gl2.json" | head -30
           du -sh "$C"/* || true
           find "$C/vx" -maxdepth 2 | head -20

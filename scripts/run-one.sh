@@ -27,9 +27,19 @@ reason() { # $1 = stderr/stdout file prefix
   grep -hvE '^\s*$' "$1".err "$1".out 2>/dev/null | grep -iE 'error|fatal|panic|cannot|unknown|failed|killed' | head -1 | cut -c1-200
 }
 
+# golangci-lint ranges over a map to build its revive rules, so when two revive rules report one line the survivor of
+# uniq-by-line changes between runs (vxc#1104). A line both tools report as revive compares as the line, not the rule.
+revive_line() { # $1 $2 = gl.norm vx.norm, rewritten in place
+  local k; k=$(mktemp)
+  for f in "$1" "$2"; do grep -E '\(revive\)$' "$f" | sed -E 's/^([^:]+:[0-9]+):.*/\1/' | LC_ALL=C sort -u; done | LC_ALL=C sort | uniq -d >"$k"
+  for f in "$1" "$2"; do
+    awk -F: 'NR==FNR{k[$0]=1;next} /\(revive\)$/ && ($1":"$2) in k {print $1":"$2": revive (rule order within a line is random in golangci-lint)";next} {print}' "$k" "$f" | LC_ALL=C sort -u >"$f.n"; mv "$f.n" "$f"
+  done; rm -f "$k"; }
+
 compare_lint() { # R moddir
   local R=$1 md=$2
   norm "$R/gl.out" "$md" >"$R/gl.norm"; norm "$R/vx.out" "$md" >"$R/vx.norm"
+  revive_line "$R/gl.norm" "$R/vx.norm"
   diff "$R/gl.norm" "$R/vx.norm" >"$R/lint.diff"
   norm "$R/gl.out" "$md" nonames >"$R/gl.nn"; norm "$R/vx.out" "$md" nonames >"$R/vx.nn"
   diff "$R/gl.nn" "$R/vx.nn" >"$R/lint.diff.nonames"; true

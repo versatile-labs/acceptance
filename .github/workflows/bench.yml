@@ -1,0 +1,117 @@
+name: bench
+on:
+  workflow_dispatch:
+    inputs:
+      vxc_tag:
+        description: 'Release tag holding the tools and the bench root'
+        default: 'vxc-be698daf'
+      corpora:
+        description: 'Regex over cobra, etcd, prometheus, hugo, kubernetes (empty = all)'
+        default: ''
+      pairs:
+        description: 'Regex over lint-cold, lint-warm, lint-hot, typed, fmt-<peer>, aa (empty = all but aa)'
+        default: '^(lint|typed|fmt)'
+      runs:
+        description: 'Measured runs per side (0 = the scenario count, 20)'
+        default: '0'
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: m
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.vxc_tag }}
+          CORPORA: ${{ inputs.corpora }}
+          PAIRS: ${{ inputs.pairs }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/root" && cd "$RUNNER_TEMP/root"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p bench-root.tar.gz
+          tar -xzf bench-root.tar.gz
+          cd "$GITHUB_WORKSPACE"
+          matrix=$(scripts/bench-groups.py "$RUNNER_TEMP/root/docs/benchmarks/scenarios.json" "$CORPORA" "$PAIRS")
+          echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
+          jq -r '.include[] | "\(.id): \(.n) groups"' <<<"$matrix"
+  bench:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      GOTOOLCHAIN: local
+      GOPROXY: https://proxy.golang.org
+      GOSUMDB: sum.golang.org
+      GROUPS_OF_JOB: ${{ matrix.groups }}
+    steps:
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: tools and bench root
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.vxc_tag }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin" "$RUNNER_TEMP/root" && cd "$RUNNER_TEMP/bin"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p vxc -p vxc-typed -p vxbench -p golangci-lint -p gofumpt -p goimports -p gci -p staticcheck -p META.json -p bench-root.tar.gz -p SHA256SUMS.bench
+          sha256sum -c --ignore-missing SHA256SUMS.bench
+          chmod +x vxc vxc-typed vxbench golangci-lint gofumpt goimports gci staticcheck
+          tar -xzf bench-root.tar.gz -C "$RUNNER_TEMP/root"
+          : >"$RUNNER_TEMP/root/docs/benchmarks/history.jsonl"
+          : >"$RUNNER_TEMP/root/docs/benchmarks/aa-history.jsonl"
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+          echo "VX_CORPORA=$RUNNER_TEMP/corpus" >>"$GITHUB_ENV"
+          echo "VX_BENCH_CACHE=$RUNNER_TEMP/caches" >>"$GITHUB_ENV"
+      - name: runner info
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          {
+            echo "job: ${{ matrix.id }}  run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "image: ${ImageOS:-} ${ImageVersion:-}"
+            echo "nproc: $(nproc)"; lscpu | grep -E 'Model name|Thread|Core|Socket|MHz|L3' || true
+            echo "kernel: $(uname -r)"; echo "loadavg: $(cat /proc/loadavg)"
+            echo "go: $(go version)"; echo "golangci-lint: $(golangci-lint version 2>&1 | head -1)"
+            grep -E 'MemTotal|MemAvailable|SwapTotal' /proc/meminfo
+            echo "perf_event_paranoid: $(cat /proc/sys/kernel/perf_event_paranoid 2>&1)"
+            echo "top before:"; ps -eo pcpu,pmem,comm --sort=-pcpu | head -6
+          } | tee "$RUNNER_TEMP/out/runner.txt"
+      - name: corpus
+        run: |
+          corpus=${{ matrix.corpus }}
+          url=$(jq -r --arg c "$corpus" '.corpora[$c].repo' "$RUNNER_TEMP/root/docs/benchmarks/scenarios.json")
+          commit=$(jq -r --arg c "$corpus" '.corpora[$c].commit' "$RUNNER_TEMP/root/docs/benchmarks/scenarios.json")
+          git clone -q --filter=blob:none --no-checkout "$url" "$VX_CORPORA/$corpus"
+          git -C "$VX_CORPORA/$corpus" checkout -q --detach "$commit"
+          (cd "$VX_CORPORA/$corpus" && go mod download)
+      - name: measure
+        run: |
+          cd "$RUNNER_TEMP/root"
+          extra=""; hist=docs/benchmarks/history.jsonl
+          if [ "${{ inputs.runs }}" != "0" ]; then extra="-runs ${{ inputs.runs }}"; fi
+          if [ "${{ matrix.pair }}" = aa ]; then extra="-runs 20"; hist=docs/benchmarks/aa-history.jsonl; fi
+          : >"$RUNNER_TEMP/out/failed.txt"
+          IFS=';' read -ra G <<<"$GROUPS_OF_JOB"
+          for g in "${G[@]}"; do
+            echo "::group::$g (load $(cut -d' ' -f1 /proc/loadavg))"
+            # shellcheck disable=SC2086
+            vxbench scenario run -root . -bins "$RUNNER_TEMP/bin" -hosted -interleave -history "$hist" -session "gha-${GITHUB_RUN_ID}" $extra $g 2>&1 | tee -a "$RUNNER_TEMP/out/run.log" || echo "$g" >>"$RUNNER_TEMP/out/failed.txt"
+            echo "::endgroup::"
+          done
+          cp "$hist" "$RUNNER_TEMP/out/history-${{ matrix.id }}.jsonl"
+          { echo "### ${{ matrix.id }}"; cut -f1,2,4,5,6 "$RUNNER_TEMP/out/run.log" | grep -E '^[a-z0-9-]+	' | sed 's/^/- /'; echo; echo "failed: $(wc -l <"$RUNNER_TEMP/out/failed.txt")"; } >>"$GITHUB_STEP_SUMMARY"
+          test ! -s "$RUNNER_TEMP/out/failed.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-${{ matrix.id }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: warn
+          retention-days: 90

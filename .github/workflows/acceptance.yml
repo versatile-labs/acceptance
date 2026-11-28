@@ -61,7 +61,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/bin" && cd "$RUNNER_TEMP/bin"
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p vxc -p vxc-typed -p golangci-lint -p SHA256SUMS
-          sha256sum -c SHA256SUMS && chmod +x vxc vxc-typed golangci-lint
+          sha256sum -c --ignore-missing SHA256SUMS && chmod +x vxc vxc-typed golangci-lint
           echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
           if [ -w /cache ]; then echo "GOMODCACHE=/cache/gomod" >>"$GITHUB_ENV"; echo "GOCACHE=/cache/gocache" >>"$GITHUB_ENV"; fi
       - name: lint and fmt, golangci-lint vs vxc

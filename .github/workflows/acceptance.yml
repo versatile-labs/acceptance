@@ -14,7 +14,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: acceptance
+  group: acceptance-${{ inputs.vxc_tag }}-${{ inputs.repos }}
   cancel-in-progress: false
 jobs:
   prepare:

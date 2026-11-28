@@ -66,7 +66,8 @@ left() { echo $((DEADLINE - $(date +%s))); }
 lintenv() { # tool
   if [[ $1 == gl ]]; then export GOCACHE=$C/go-gl GOLANGCI_LINT_CACHE=$C/gl; else export GOCACHE=$C/go-vx GOLANGCI_LINT_CACHE=$C/glvx; fi; }
 GLRUN=(golangci-lint run -c "$cfgabs" --show-stats=false --output.text.print-issued-lines=false --output.text.colors=false --max-issues-per-linter=0 --max-same-issues=0 ./...)
-VXRUN=(vxc lint -config "$cfgabs" -cache-dir "$C/vx" ./...)
+VXCAPS=(); vxc lint -h 2>&1 | grep -q -- '-max-same-issues' && VXCAPS=(-max-same-issues=0 -max-issues-per-linter=0)
+VXRUN=(vxc lint "${VXCAPS[@]}" -config "$cfgabs" -cache-dir "$C/vx" ./...)
 prep() { # kind(lint|fmt) tool phase
   local k=$1 t=$2 p=$3
   if [[ $k == lint ]]; then lintenv "$t"; else

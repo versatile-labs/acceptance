@@ -101,7 +101,8 @@ unit_main() {
   export GOLANGCI_LINT_CACHE="$CACHE/$u"
   tm "$R" gl golangci-lint run -c "$cfgabs" --show-stats=false --output.text.print-issued-lines=false --output.text.colors=false --max-issues-per-linter=0 --max-same-issues=0 ./...
   echo "[$(date +%T)] $u: vxc lint"
-  tm "$R" vx vxc lint -config "$cfgabs" -cache-dir "$CACHE/$u-vx" ./...
+  local caps=(); vxc lint -h 2>&1 | grep -q -- '-max-same-issues' && caps=(-max-same-issues=0 -max-issues-per-linter=0)
+  tm "$R" vx vxc lint "${caps[@]}" -config "$cfgabs" -cache-dir "$CACHE/$u-vx" ./...
   compare_lint "$R" "$md"
   lv=$(verdict_lint "$R")
   if grep -qE '^[[:space:]]+custom:[[:space:]]*$' "$cfgabs" && grep -qE 'type:[[:space:]]*(module|goplugin)' "$cfgabs"; then

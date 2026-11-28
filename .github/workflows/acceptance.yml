@@ -7,7 +7,7 @@ on:
         default: ''
       vxc_tag:
         description: 'Release tag holding vxc, vxc-typed, golangci-lint'
-        default: 'vxc-72848924'
+        default: 'vxc-715dafd5'
       tool_timeout:
         description: 'Seconds per tool run'
         default: '2700'
@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   prepare:
-    runs-on: [self-hosted, vxc-accept]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
@@ -36,17 +36,17 @@ jobs:
           jq -r '.include|length' matrix.json | sed 's/^/repos: /'
   unit:
     needs: prepare
-    runs-on: [self-hosted, vxc-accept]
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 10
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     env:
       GOTOOLCHAIN: local
       GOPROXY: https://proxy.golang.org
       GOSUMDB: sum.golang.org
-      GOMAXPROCS: '2'
+      GOMAXPROCS: '4'
       UNIT_TIMEOUT: ${{ inputs.tool_timeout }}
     steps:
       - uses: actions/checkout@v4
@@ -81,7 +81,7 @@ jobs:
   report:
     needs: [prepare, unit]
     if: always() && needs.prepare.result == 'success'
-    runs-on: [self-hosted, vxc-accept]
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

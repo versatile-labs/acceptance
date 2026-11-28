@@ -43,7 +43,7 @@ jobs:
       max-parallel: 10
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     env:
-      GOTOOLCHAIN: local
+      GOTOOLCHAIN: auto
       GOPROXY: https://proxy.golang.org
       GOSUMDB: sum.golang.org
       GOMAXPROCS: '4'

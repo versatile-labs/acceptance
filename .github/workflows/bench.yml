@@ -4,7 +4,7 @@ on:
     inputs:
       vxc_tag:
         description: 'Release tag holding the tools and the bench root'
-        default: 'vxc-be698daf'
+        default: 'vxc-715dafd5'
       corpora:
         description: 'Regex over cobra, etcd, prometheus, hugo, kubernetes (empty = all)'
         default: ''

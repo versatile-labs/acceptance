@@ -35,8 +35,13 @@ compare_lint() { # R moddir
   diff "$R/gl.nn" "$R/vx.nn" >"$R/lint.diff.nonames"; true
 }
 
-verdict_lint() { local R=$1 g v
+cfgerr() { sed -E 's/^(The command is terminated due to an error|Error): //' "$1" 2>/dev/null | grep -m1 -E "^(unknown|invalid|failed)" ; }
+
+verdict_lint() { local R=$1 g v e
   g=$(cat "$R/gl.rc"); v=$(cat "$R/vx.rc")
+  if [[ $g == "$v" && $g != 0 && $g != 1 ]]; then
+    e=$(cfgerr "$R/gl.err"); [[ -n $e && $e == "$(cfgerr "$R/vx.err")" ]] && { echo SAME; return; }
+  fi
   if [[ $g != 0 && $g != 1 ]] || [[ $v != 0 && $v != 1 ]]; then echo ERROR; return; fi
   if [[ -s $R/lint.diff ]] || [[ $g != "$v" ]]; then echo DIFF; else echo SAME; fi; }
 

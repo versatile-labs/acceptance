@@ -44,7 +44,9 @@ NAMES = {"lint-cold": "vxlint cold (no cache)", "lint-warm": "vxlint warm (build
 recs = []
 for p in sorted(glob.glob(os.path.join(sys.argv[1], "**", "record.json"), recursive=True)):
     try:
-        recs.append(json.load(open(p)))
+        rec = json.load(open(p))
+        rec["_dir"] = os.path.dirname(p)
+        recs.append(rec)
     except Exception as e:
         print("unreadable", p, e, file=sys.stderr)
 out = sys.argv[2]
@@ -70,6 +72,33 @@ def cell(r, k, p):
     return d
 
 
+import re, collections
+
+
+def causes(d):
+    """Counts the findings only golangci-lint reports (gl) or only vxc reports (vx), by linter and, for govet, analyzer."""
+    c = collections.Counter()
+    path = os.path.join(d, "raw", "lint.diff.trim")
+    if not os.path.exists(path):
+        return {}, False
+    txt = open(path).read()
+    for line in txt.splitlines():
+        m = re.match(r"^([<>]) \S+\.go:\d+(?::\d+)?: (.*?) \(([a-z0-9_-]+)\)$", line)
+        if not m:
+            continue
+        side, msg, lin = m.groups()
+        a = re.match(r"^([a-z]+): ", msg) if lin == "govet" else None
+        c[("golangci-lint only" if side == "<" else "vxc only", lin + (":" + a.group(1) if a else ""))] += 1
+    return {f"{a} / {b}": n for (a, b), n in sorted(c.items())}, len(txt) >= 19000
+
+
+def fmt_files(d):
+    path = os.path.join(d, "raw", "fmt.diff")
+    if not os.path.exists(path):
+        return 0
+    return sum(1 for l in open(path) if l.startswith(("< diff --git", "> diff --git")))
+
+
 rows = []
 for r in recs:
     lint, fmt = r.get("lint") or {}, r.get("fmt") or {}
@@ -79,6 +108,10 @@ for r in recs:
            "lint_equal": lint.get("equal"), "fmt_equal": fmt.get("equal"),
            "lint_findings": [lint.get("golangci_findings"), lint.get("vxc_findings")],
            "notes": r.get("notes", []), "skipped": r.get("skipped", []), "cells": {}}
+    if r.get("lint", {}).get("equal") is False:
+        row["lint_causes"], row["lint_causes_truncated"] = causes(r["_dir"])
+    if r.get("fmt", {}).get("equal") is False:
+        row["fmt_differing_files"] = fmt_files(r["_dir"])
     for k, p in CELLS:
         c = cell(r, k, p)
         if c:
@@ -143,11 +176,25 @@ L += [f"- {rp}: {', '.join(ks)}" for rp, ks in sorted(slow.items())] or ["None."
 L += ["", "## Repositories that differ or errored", ""]
 bad = sorted((r for r in rows if r["status"] != "OK"), key=lambda r: r["repo"])
 for r in bad:
-    d = (f"lint equal={r['lint_equal']} ({r['lint_findings'][0]} golangci-lint vs {r['lint_findings'][1]} vxc findings), "
-         f"fmt equal={r['fmt_equal']}")
-    L.append(f"- {r['repo']}: {r['status']}; {r.get('reason') or d}")
+    if r["status"] == "ERROR":
+        L.append(f"- {r['repo']}: ERROR; {r.get('reason') or 'a tool failed, see the record'}")
+        continue
+    parts = []
+    if r["lint_equal"] is False:
+        cz = r.get("lint_causes") or {}
+        parts.append(f"lint ({r['lint_findings'][0]} golangci-lint vs {r['lint_findings'][1]} vxc findings): " + (", ".join(f"{k} x{v}" for k, v in cz.items()) or "no parsable cause")
+                     + (" (diff truncated, counts are lower bounds)" if r.get("lint_causes_truncated") else ""))
+    if r["fmt_equal"] is False:
+        parts.append(f"fmt: {r.get('fmt_differing_files', 0)} file diff lines differ between the formatters")
+    L.append(f"- {r['repo']}: " + "; ".join(parts))
 if not bad:
     L.append("None.")
+bycause = collections.Counter()
+for r in rows:
+    for k in (r.get("lint_causes") or {}):
+        bycause[k] += 1
+if bycause:
+    L += ["", "### Differences by cause (repositories affected)", ""] + [f"- {k}: {n}" for k, n in bycause.most_common()]
 L += ["", "## Per repository", "",
       "Wall medians, golangci-lint / vxc (ratio). Times in parentheses: output differs, not counted.", "",
       "| Repo | Go files | Mode | Lint cold | Lint warm | Lint hot | Fmt cold | Fmt hot | Lint | Fmt |",
@@ -170,6 +217,8 @@ for r in sorted(rows, key=lambda r: -(r["go_files"] or 0)):
     L.append(f"| {r['repo']} | {r['go_files'] or '-'} | {r['mode'] or '-'} | "
              + " | ".join(cs(r, k) for k in ("lint-cold", "lint-warm", "lint-hot", "fmt-cold", "fmt-hot"))
              + f" | {vd(r['lint_equal'])} | {vd(r['fmt_equal'])} |")
+L += ["", "## How to read hot", "",
+      "Hot is an unchanged rerun of the real configuration with every cache kept. vxc serves the syntax rules from its result cache, but the typed analyzers (govet, staticcheck and the like) run again each time, so on a repository with typed linters hot is close to warm. The bench.yml rerun scenario uses `-no-config -rules no-init,forbid-call,deny-import` (syntax rules only), which is why it shows a much larger ratio."]
 nts = [(r["repo"], t) for r in rows for t in r["notes"] + r["skipped"]]
 if nts:
     L += ["", "## Notes", ""] + [f"- {a}: {b}" for a, b in nts]

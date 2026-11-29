@@ -6,3 +6,47 @@ Private. Runs `golangci-lint` v2.15.0 and `vxc lint` / `vxc fmt` over the 90 for
 - Tools come from the release `vxc-<shortsha>` (vxc, vxc-typed, golangci-lint built with go1.27.3, SHA256SUMS). Go 1.27.3 with `GOTOOLCHAIN=auto` for every repository, so a go.mod that needs a newer Go gets the same toolchain for both tools. The vxfmt config is written beside the golangci-lint config. A config with no formatter gives fmt `N/A`; a config with a custom plugin gives `LIMIT` (known limit, not counted).
 - Jobs run on `[self-hosted, vxc-accept]` ephemeral runners; `scripts/runner-loop.sh` mints a JIT config per job.
 - Per-repo logic: `scripts/run-one.sh`; the report: `scripts/aggregate.sh` (every DIFF and ERROR listed).
+
+## vxaccept
+
+A second, separate workflow, `vxaccept.yml`, runs vxc's own acceptance harness (`vxaccept`, from vxc's `bench/cmd/vxaccept` and `accept/`) on GitHub-hosted `ubuntu-latest` runners: golangci-lint 2.15.0 against vxc reading the `.golangci.yml` (`vxc-readthrough`) and vxc after `vxc migrate` (`vxc-migrate`), on the repositories pinned in that vxc commit's `accept/repos.jsonl`. It changes none of the workflows, scripts or releases above; its files are `.github/workflows/vxaccept.yml` and `scripts/vxaccept/`, and its releases are tagged `vxaccept-<shortsha>`.
+
+- Release: `VXC_SRC=<vxc checkout> TMPDIR=<dir> scripts/vxaccept/release.sh <vxc commit>` (Go 1.27.3) builds `vxc`, `vxc-typed`, `vxlint`, `vxfmt` and `vxaccept` with `CGO_ENABLED=0 -trimpath -buildvcs=true` (so `go version -m` shows the commit), packs the commit's `accept/` folder as `accept.tar.gz`, writes `META.json` and `SHA256SUMS`, and publishes the pre-release `vxaccept-<shortsha>`. golangci-lint is not in the release: every job downloads 2.15.0 from its official release and checks it against its checksums file.
+- Run: `gh workflow run vxaccept.yml -R versatile-labs/acceptance -f vxc_tag=vxaccept-<shortsha> -f repos='^(junegunn/fzf|labstack/echo|spf13/cobra)$'` (empty `repos` = every repository that is not excluded). `baseline` names a local run under `accept/results/` of that commit to compare with.
+- Jobs: `plan` builds the matrix from `accept/repos.jsonl` of the release (large repositories first, with a disk cleanup); one job per repository, 15 at a time (the org shares 20 hosted jobs with the other workflows), runs `scripts/vxaccept/cell.sh` as separate steps: `header`, then one step per side with `vxaccept side` (`golangci`, `vxc-readthrough`, `vxc-migrate`, each `continue-on-error`, so a failing side never stops the others), then `compare`, the only step that decides the verdict; `aggregate` runs `vxaccept all -reuse -reuse-failed` over the downloaded side outputs (`scripts/vxaccept/aggregate.sh`), so `summary.json` and `report.md` are the harness's own, with that commit's `known-differences.jsonl` and `causes.jsonl`.
+- Results: the artifact `vxaccept-results` holds `summary.json`, `report.md`, `runs.json` (one entry per job: class, reason, wall time, artifact link), `infra-failed.json` and `vs-baseline.md` (verdicts against the local run); `vs-baseline.md` is also the run's summary page.
+
+### Classes
+
+Each side gets its own class in `sides/<side>.status.json` (also under `ci` in its side JSON and in the job summary): `ok`, `crash` (the tool exited with a failure or panicked), `timeout`, `OOM` or `environment` (missing C header, network, disk, a clone that failed, a side that did not run), with its exit code, wall time, CPU time, peak RSS and number of findings. The cell then gets one class in its `status.json`: `identical`, `real difference`, `missing C header`, `environment`, `tool crash`, `timeout` or `OOM`. `timeout` (the cell's 330 minute budget, a side's share of it, or the harness's 90 minute step limit), `OOM` (the kernel OOM killer, or a step killed by a signal) and an `environment` failure with no comparison are infra-failed: they are left out of `summary.json`, listed in `infra-failed.json` and at the end of `report.md`, and never counted as a verdict. A job is red for every cell class except `identical` and `real difference`.
+
+The aggregate adds a robustness table per tool (how many repositories each side ran clean, crashed, timed out, went OOM or failed on the environment) and a table of the repositories where one tool completes and the other fails, in both directions (for example golangci-lint failing to type-check where vxc completes).
+
+Timings (wall, CPU, peak RSS) are indicative only: GitHub-hosted runners are shared and noisy. Performance claims come from vxc's local measurement queue, never from these runs.
+
+### When a job fails
+
+Each job prints a header first (release, vxc commit, the SHA256 of each binary, `go version -m` of vxc and vxc-typed, golangci-lint and Go versions, `go env`, the repository and its pinned commit, the runner image, CPUs, RAM and disk, and the exact `vxaccept` command line) and writes a job summary with the verdicts, the class and reason, the top differences and the repro command. Its artifact `vxaccept-<owner>__<name>` is uploaded even when the job fails or is cancelled, and kept 30 days:
+
+| File | Holds |
+| --- | --- |
+| `header.txt` | The header above |
+| `status.json` | Cell class, reason, wall time, verdicts, and the status of each side |
+| `sides/` | Per side: `status.json` (class, exit, wall, CPU, peak RSS, findings), `steps.tsv`, `errors.txt`, stdout, stderr, dmesg and OOM lines |
+| `out/` | The side outputs (`golangci.json`, `vxc-readthrough.json`, `vxc-migrate.json`) and the comparisons, every difference included |
+| `logs/` | stdout and stderr of every step: golangci-lint lint, fmt and migrate, vxlint on both vxc sides, vxc migrate, vxlint migrate and vxfmt migrate, vxfmt |
+| `vxc.yml` | The config `vxc migrate` wrote |
+| `errors.txt` | The lint errors of each side, `go list` and loader errors included |
+| `steps.tsv` | Exit code, wall time, CPU time and peak RSS of every step of every side, as the harness measured them |
+| `dmesg.txt`, `oom.txt` | The kernel log of the job, and its OOM killer lines |
+| `repro.sh` | Reruns that cell, or one side of it, locally with the same release and commits |
+
+To continue locally (linux/amd64, with curl, jq, git and Go 1.27.3 on PATH):
+
+```sh
+gh run download <run id> -R versatile-labs/acceptance -n vxaccept-<owner>__<name> -D cell
+bash cell/<owner>__<name>/repro.sh work                  # the three sides and the comparisons
+bash cell/<owner>__<name>/repro.sh work vxc-migrate      # one side only
+```
+
+`repro.sh` downloads `scripts/vxaccept/tools.sh` at the commit the job ran, fetches and verifies the same release and golangci-lint, and runs the same `vxaccept one` (or `vxaccept side` for one side); the outputs land in `work/cache/out/<owner>__<name>/`. The `debug` input traces the scripts and prints every log in the job log; for the runner's own debug log, use "Re-run jobs" with "Enable debug logging".

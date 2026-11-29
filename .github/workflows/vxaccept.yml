@@ -1,0 +1,128 @@
+name: vxaccept
+on:
+  workflow_dispatch:
+    inputs:
+      vxc_tag:
+        description: 'Release vxaccept-<shortsha> holding the tools (scripts/vxaccept/release.sh)'
+        required: true
+      repos:
+        description: 'Regex over owner/name of accept/repos.jsonl (empty = every repository that is not excluded)'
+        default: ''
+      baseline:
+        description: 'Local run under accept/results/ of that vxc commit to compare the verdicts with'
+        default: '2026-11-28-rerun2'
+      debug:
+        description: 'Trace the scripts and print every log of vxaccept in the job log'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+env:
+  TAG: ${{ inputs.vxc_tag }}
+  DEBUG: ${{ inputs.debug && '1' || '' }}
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+      count: ${{ steps.m.outputs.count }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: m
+        env:
+          FILTER: ${{ inputs.repos }}
+        run: |
+          scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/tools" accept
+          scripts/vxaccept/plan.sh "$RUNNER_TEMP/tools/root/vxc" "$FILTER" >matrix.json
+          echo "matrix=$(cat matrix.json)" >>"$GITHUB_OUTPUT"
+          echo "count=$(jq '.include | length' matrix.json)" >>"$GITHUB_OUTPUT"
+          jq -r '"repositories: \(.include | length), large: \([.include[] | select(.big)] | length)"' matrix.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vxaccept-plan
+          path: matrix.json
+          retention-days: 30
+  run:
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    name: ${{ matrix.repo }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 15
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: free disk
+        if: matrix.big
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h / | tail -1
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: tools
+        run: scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/tools"
+      - name: header
+        env: &cell
+          REPO: ${{ matrix.repo }}
+          TOOLS: ${{ runner.temp }}/tools
+          OUT: ${{ runner.temp }}/vxaccept-out
+          BUDGET_MIN: '330'
+        run: scripts/vxaccept/cell.sh header "$REPO"
+      - name: golangci side
+        continue-on-error: true
+        env: *cell
+        run: scripts/vxaccept/cell.sh side golangci "$REPO"
+      - name: vxc-readthrough side
+        continue-on-error: true
+        env: *cell
+        run: scripts/vxaccept/cell.sh side vxc-readthrough "$REPO"
+      - name: vxc-migrate side
+        continue-on-error: true
+        env: *cell
+        run: scripts/vxaccept/cell.sh side vxc-migrate "$REPO"
+      - name: compare
+        env: *cell
+        run: scripts/vxaccept/cell.sh compare "$REPO"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vxaccept-${{ matrix.slug }}
+          path: ${{ runner.temp }}/vxaccept-out
+          if-no-files-found: warn
+          retention-days: 30
+  aggregate:
+    needs: [plan, run]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - run: scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/tools"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: vxaccept-*
+          path: records
+      - name: aggregate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TOOLS: ${{ runner.temp }}/tools
+          BASELINE: ${{ inputs.baseline }}
+        run: scripts/vxaccept/aggregate.sh records records/vxaccept-plan/matrix.json results "$BASELINE"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vxaccept-results
+          path: results
+          retention-days: 30

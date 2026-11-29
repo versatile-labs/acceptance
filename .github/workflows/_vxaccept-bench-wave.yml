@@ -1,0 +1,162 @@
+name: vxaccept-bench-wave
+on:
+  workflow_call:
+    inputs:
+      vxc_tag:
+        required: true
+        type: string
+      run_num:
+        required: true
+        type: number
+      chunk1:
+        required: true
+        type: string
+      chunk2:
+        required: false
+        default: '{"include":[]}'
+        type: string
+      chunk3:
+        required: false
+        default: '{"include":[]}'
+        type: string
+      debug:
+        required: false
+        default: false
+        type: boolean
+permissions:
+  contents: read
+env:
+  TAG: ${{ inputs.vxc_tag }}
+  DEBUG: ${{ inputs.debug && '1' || '' }}
+jobs:
+  chunk_1:
+    if: inputs.chunk1 != '{"include":[]}' && inputs.chunk1 != ''
+    name: r${{ inputs.run_num }} ${{ matrix.r }} (${{ matrix.t }}${{ matrix.l == 'aa' && ' aa' || '' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 15
+      matrix: ${{ fromJSON(inputs.chunk1) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: free disk
+        if: matrix.b
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h / | tail -1
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: golangci-lint-go1.27.3
+          path: ${{ runner.temp }}/golangci
+      - name: tools
+        env:
+          GOLANGCI_BIN: ${{ runner.temp }}/golangci/golangci-lint
+        run: scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/tools"
+      - name: measure
+        env:
+          TOOLS: ${{ runner.temp }}/tools
+          OUT: ${{ runner.temp }}/vxbench-out
+          WORK_ROOT: ${{ runner.temp }}/vxbench-work
+          RUNNER_LABEL: ubuntu-latest
+          PHASE_TIMEOUT_MIN: '150'
+        run: scripts/vxaccept/bench.sh "${{ matrix.r }}" "${{ matrix.t }}" "${{ inputs.run_num }}" "${{ matrix.l }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vxbench-r${{ inputs.run_num }}-${{ matrix.s }}-${{ matrix.t }}-${{ matrix.l }}
+          path: ${{ runner.temp }}/vxbench-out
+          if-no-files-found: warn
+          retention-days: 30
+  chunk_2:
+    needs: chunk_1
+    if: ${{ !cancelled() && inputs.chunk2 != '{"include":[]}' && inputs.chunk2 != '' }}
+    name: r${{ inputs.run_num }} ${{ matrix.r }} (${{ matrix.t }}${{ matrix.l == 'aa' && ' aa' || '' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 15
+      matrix: ${{ fromJSON(inputs.chunk2) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: free disk
+        if: matrix.b
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h / | tail -1
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: golangci-lint-go1.27.3
+          path: ${{ runner.temp }}/golangci
+      - name: tools
+        env:
+          GOLANGCI_BIN: ${{ runner.temp }}/golangci/golangci-lint
+        run: scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/tools"
+      - name: measure
+        env:
+          TOOLS: ${{ runner.temp }}/tools
+          OUT: ${{ runner.temp }}/vxbench-out
+          WORK_ROOT: ${{ runner.temp }}/vxbench-work
+          RUNNER_LABEL: ubuntu-latest
+          PHASE_TIMEOUT_MIN: '150'
+        run: scripts/vxaccept/bench.sh "${{ matrix.r }}" "${{ matrix.t }}" "${{ inputs.run_num }}" "${{ matrix.l }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vxbench-r${{ inputs.run_num }}-${{ matrix.s }}-${{ matrix.t }}-${{ matrix.l }}
+          path: ${{ runner.temp }}/vxbench-out
+          if-no-files-found: warn
+          retention-days: 30
+  chunk_3:
+    needs: [chunk_1, chunk_2]
+    if: ${{ !cancelled() && inputs.chunk3 != '{"include":[]}' && inputs.chunk3 != '' }}
+    name: r${{ inputs.run_num }} ${{ matrix.r }} (${{ matrix.t }}${{ matrix.l == 'aa' && ' aa' || '' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 15
+      matrix: ${{ fromJSON(inputs.chunk3) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: free disk
+        if: matrix.b
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h / | tail -1
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: golangci-lint-go1.27.3
+          path: ${{ runner.temp }}/golangci
+      - name: tools
+        env:
+          GOLANGCI_BIN: ${{ runner.temp }}/golangci/golangci-lint
+        run: scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/tools"
+      - name: measure
+        env:
+          TOOLS: ${{ runner.temp }}/tools
+          OUT: ${{ runner.temp }}/vxbench-out
+          WORK_ROOT: ${{ runner.temp }}/vxbench-work
+          RUNNER_LABEL: ubuntu-latest
+          PHASE_TIMEOUT_MIN: '150'
+        run: scripts/vxaccept/bench.sh "${{ matrix.r }}" "${{ matrix.t }}" "${{ inputs.run_num }}" "${{ matrix.l }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vxbench-r${{ inputs.run_num }}-${{ matrix.s }}-${{ matrix.t }}-${{ matrix.l }}
+          path: ${{ runner.temp }}/vxbench-out
+          if-no-files-found: warn
+          retention-days: 30

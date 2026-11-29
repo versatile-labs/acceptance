@@ -141,7 +141,7 @@ cmd_side() {
   {
     echo "#### $s: $class"
     echo
-    echo "| Exit | Wall | CPU | Peak RSS | Findings | Lint exit |"
+    echo "| Exit | Wall (same runner, sequential: not a speed comparison) | CPU (same runner, sequential: not a speed comparison) | Peak RSS (same runner, sequential: not a speed comparison) | Findings | Lint exit |"
     echo "| --- | --- | --- | --- | --- | --- |"
     jq -r '"| \(.exit) | \(.wallS)s | \(if .cpuMs then "\(.cpuMs / 1000 | floor)s" else "-" end) | \(if .peakRssKiB then "\(.peakRssKiB / 1024 | floor) MiB" else "-" end) | \(.findings // "-") | \(.lintExit // "-") |"' <<<"$ci"
     [ -n "$reason" ] && echo && echo "Reason: $reason"
@@ -230,7 +230,7 @@ REPRO
   {
     echo "### $repo: $class"
     echo
-    echo "| Side | Class | Exit | Wall | CPU | Peak RSS | Findings |"
+    echo "| Side | Class | Exit | Wall (same runner, sequential: not a speed comparison) | CPU (same runner, sequential: not a speed comparison) | Peak RSS (same runner, sequential: not a speed comparison) | Findings |"
     echo "| --- | --- | --- | --- | --- | --- | --- |"
     jq -r '.[] | "| \(.side) | \(.class) | \(.exit // "-") | \(if .wallS then "\(.wallS)s" else "-" end) | \(if .cpuMs then "\(.cpuMs / 1000 | floor)s" else "-" end) | \(if .peakRssKiB then "\(.peakRssKiB / 1024 | floor) MiB" else "-" end) | \(.findings // "-") |"' <<<"$sc"
     echo
@@ -239,7 +239,7 @@ REPRO
     echo "| vxc-readthrough | $v_read |"
     echo "| vxc-migrate | $v_mig |"
     echo
-    echo "- vxc \`${vxc_commit:0:12}\` from \`$tag\`, repository at \`${pin:0:12}\`, cell wall ${wall}s (timings are indicative: shared runners)"
+    echo "- vxc \`${vxc_commit:0:12}\` from \`$tag\`, repository at \`${pin:0:12}\`, cell wall ${wall}s (same runner, sequential: not a speed comparison; use \`vxaccept-bench.yml\` for speed and memory)"
     [ -n "$reason" ] && echo "- reason: $reason"
     for p in vxc-readthrough vxc-migrate; do
       f="$out/out/comparison-$p.json"

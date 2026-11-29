@@ -22,7 +22,17 @@ Each side gets its own class in `sides/<side>.status.json` (also under `ci` in i
 
 The aggregate adds a robustness table per tool (how many repositories each side ran clean, crashed, timed out, went OOM or failed on the environment) and a table of the repositories where one tool completes and the other fails, in both directions (for example golangci-lint failing to type-check where vxc completes).
 
-Timings (wall, CPU, peak RSS) are indicative only: GitHub-hosted runners are shared and noisy. Performance claims come from vxc's local measurement queue, never from these runs.
+Timings in `vxaccept.yml` are from the same runner, run sequentially (`golangci` first, then `vxc` with warm caches): they are not a speed comparison. Use `vxaccept-bench.yml` for fair speed and memory measurements.
+
+### Fair speed and memory benchmark (`vxaccept-bench.yml`)
+
+`vxaccept-bench.yml` measures wall time, CPU time and peak RSS (`/usr/bin/time -v`) with separate GitHub-hosted `ubuntu-latest` jobs per repository × tool × run, reusing the same `vxaccept-<shortsha>` release assets and building `golangci-lint` 2.15.0 from source with Go 1.27.3:
+
+- **Inputs:** `vxc_tag` (required), `repos` (regex, empty = all), `exclude` (regex), `runs` (1 to 5, default 3), `parity_run_id` (optional `vxaccept.yml` run ID to validate findings against; auto-discovered if omitted), `debug`.
+- **Isolation and caches:** `go mod download` (and any `GOTOOLCHAIN` download) runs identically outside the timing on both sides. The cold measurement starts with empty `GOCACHE`, `GOLANGCI_LINT_CACHE` and `XDG_CACHE_HOME`; the warm measurement immediately repeats the same command on that tool's own warm caches.
+- **Interleaved waves and matrix limits:** runs execute in interleaved waves (`run_1`, `run_2`, …, `run_N`, alternating tool order per wave) via `_vxaccept-bench-wave.yml`, chunked to stay well under the 256-job matrix cap, with `max-parallel: 15`.
+- **Fairness checks:** every measured run records its findings and runner hardware (CPU model, vCPU count, RAM). `scripts/vxaccept/bench-aggregate.py` marks any repository whose parity verdict is not `identical` or whose measured findings/exit differ from the parity run as `not comparable` (excluded from medians), excludes jobs that landed on a different CPU model and lists them, and runs an A/A check on `gohugoio/hugo` (same tool twice per wave) to measure runner noise and classify ratios within the noise band as ties.
+- **Results:** `vxbench-results` holds `bench-summary.json`, `bench-report.md` (also written to the step summary) and `all-records.json`.
 
 ### When a job fails
 

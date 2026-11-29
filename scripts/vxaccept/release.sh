@@ -24,18 +24,56 @@ trap cleanup EXIT
 git -C "$src" worktree add -q --detach "$work/src" "$commit"
 mkdir -p "$work/dist"
 
-bins=(vxc vxc-typed vxlint vxfmt vxaccept)
-(
-  cd "$work/src"
-  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOTOOLCHAIN=local GOFLAGS='' \
-    go build -trimpath -buildvcs=true -o "$work/dist/" \
-    ./cmd/vxc ./cmd/vxc/vxc-typed ./lint/cmd/vxlint ./fmt/cmd/vxfmt ./bench/cmd/vxaccept
-)
-for b in "${bins[@]}"; do
+root_bins=(vxc vxc-typed vxlint vxfmt)
+bins=("${root_bins[@]}" vxaccept)
+build_env=(CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOTOOLCHAIN=local GOFLAGS='')
+
+check_clean_tree() {
+  local dirty
+  dirty=$(git -C "$work/src" status --porcelain --untracked-files=all | grep -vE '^\?\? (.*/)?go\.work\.sum$' || true)
+  [ -z "$dirty" ] || die "worktree was modified during build: $dirty"
+}
+
+check_bin() {
+  local b=$1 allow_go_work_sum=${2:-0} info sums
   info=$(go version -m "$work/dist/$b")
   grep -q "vcs.revision=$commit" <<<"$info" || die "$b does not carry vcs.revision=$commit"
-  grep -q "vcs.modified=false" <<<"$info" || die "$b was built from a modified tree"
-done
+  if grep -q "vcs.modified=false" <<<"$info"; then
+    return 0
+  fi
+  if [ "$allow_go_work_sum" = 1 ]; then
+    check_clean_tree
+    sums=$(git -C "$work/src" status --porcelain --untracked-files=all | grep -E '^\?\? (.*/)?go\.work\.sum$' || true)
+    [ -n "$sums" ] && return 0
+  fi
+  die "$b was built from a modified tree"
+}
+
+if [ -f "$work/src/bench/go.work" ]; then
+  (
+    cd "$work/src"
+    env "${build_env[@]}" \
+      go build -trimpath -buildvcs=true -o "$work/dist/" \
+      ./cmd/vxc ./cmd/vxc/vxc-typed ./lint/cmd/vxlint ./fmt/cmd/vxfmt
+  )
+  for b in "${root_bins[@]}"; do check_bin "$b"; done
+  (
+    cd "$work/src"
+    env "${build_env[@]}" GOWORK="$work/src/bench/go.work" \
+      go build -trimpath -buildvcs=true -o "$work/dist/" \
+      ./bench/cmd/vxaccept
+  )
+  check_bin vxaccept 1
+else
+  (
+    cd "$work/src"
+    env "${build_env[@]}" \
+      go build -trimpath -buildvcs=true -o "$work/dist/" \
+      ./cmd/vxc ./cmd/vxc/vxc-typed ./lint/cmd/vxlint ./fmt/cmd/vxfmt ./bench/cmd/vxaccept
+  )
+  for b in "${bins[@]}"; do check_bin "$b"; done
+fi
+check_clean_tree
 
 git -C "$work/src" archive --format=tar.gz --prefix=vxc/ -o "$work/dist/accept.tar.gz" "$commit" accept
 

@@ -198,9 +198,9 @@ cmd_compare() {
 
   jq -n --arg repo "$repo" --arg slug "$slug" --arg commit "$pin" --arg vxc "$vxc_commit" --arg tag "$tag" \
     --arg class "$class" --arg reason "$reason" --argjson infra "$infra" --argjson wall "$wall" \
-    --arg read "$v_read" --arg mig "$v_mig" --argjson sides "$sc" \
+    --arg read "$v_read" --arg mig "$v_mig" --argjson sides "$sc" --arg ranOn "${RAN_ON:-$([ -n "${GITHUB_ACTIONS:-}" ] && echo actions || echo local)}" \
     '{repo: $repo, slug: $slug, commit: $commit, vxcCommit: $vxc, tag: $tag, class: $class, reason: $reason,
-      infraFailed: $infra, wallS: $wall, verdicts: {"vxc-readthrough": $read, "vxc-migrate": $mig}, sides: $sides}' >"$out/status.json"
+      infraFailed: $infra, ranOn: $ranOn, wallS: $wall, verdicts: {"vxc-readthrough": $read, "vxc-migrate": $mig}, sides: $sides}' >"$out/status.json"
 
   cat >"$out/repro.sh" <<REPRO
 #!/usr/bin/env bash

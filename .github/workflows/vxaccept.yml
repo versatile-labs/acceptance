@@ -8,6 +8,9 @@ on:
       repos:
         description: 'Regex over owner/name of accept/repos.jsonl (empty = every repository that is not excluded)'
         default: ''
+      exclude:
+        description: 'Regex over owner/name of repositories to leave out (empty = none), for example the ones run on another machine'
+        default: ''
       baseline:
         description: 'Local run under accept/results/ of that vxc commit to compare the verdicts with'
         default: '2026-11-28-rerun2'
@@ -43,9 +46,10 @@ jobs:
       - id: m
         env:
           FILTER: ${{ inputs.repos }}
+          EXCLUDE: ${{ inputs.exclude }}
         run: |
           scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/tools" accept
-          scripts/vxaccept/plan.sh "$RUNNER_TEMP/tools/root/vxc" "$FILTER" >matrix.json
+          scripts/vxaccept/plan.sh "$RUNNER_TEMP/tools/root/vxc" "$FILTER" "$EXCLUDE" >matrix.json
           echo "matrix=$(cat matrix.json)" >>"$GITHUB_OUTPUT"
           echo "count=$(jq '.include | length' matrix.json)" >>"$GITHUB_OUTPUT"
           jq -r '"repositories: \(.include | length), large: \([.include[] | select(.big)] | length)"' matrix.json

@@ -29,6 +29,17 @@ jobs:
       count: ${{ steps.m.outputs.count }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: build golangci-lint 2.15.0 with go1.27.3
+        run: scripts/vxaccept/golangci.sh "$RUNNER_TEMP/golangci"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: golangci-lint-go1.27.3
+          path: ${{ runner.temp }}/golangci/golangci-lint
+          retention-days: 30
       - id: m
         env:
           FILTER: ${{ inputs.repos }}
@@ -64,7 +75,13 @@ jobs:
         with:
           go-version: '1.27.3'
           cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: golangci-lint-go1.27.3
+          path: ${{ runner.temp }}/golangci
       - name: tools
+        env:
+          GOLANGCI_BIN: ${{ runner.temp }}/golangci/golangci-lint
         run: scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/tools"
       - name: header
         env: &cell
@@ -109,7 +126,13 @@ jobs:
         with:
           go-version: '1.27.3'
           cache: false
-      - run: scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/tools"
+      - uses: actions/download-artifact@v4
+        with:
+          name: golangci-lint-go1.27.3
+          path: ${{ runner.temp }}/golangci
+      - env:
+          GOLANGCI_BIN: ${{ runner.temp }}/golangci/golangci-lint
+        run: scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/tools"
       - uses: actions/download-artifact@v4
         with:
           pattern: vxaccept-*

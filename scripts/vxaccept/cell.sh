@@ -59,6 +59,7 @@ cmd_header() {
       echo "== go version -m $b"; go version -m "$tools/$b" | grep -E '^\S|vcs\.|-trimpath|CGO_ENABLED'
     done
     echo "== golangci-lint"; "$tools/golangci-lint" version
+    echo "golangci-lint build: $(go version "$tools/golangci-lint" | cut -d' ' -f2-) sha256 $(sha256sum "$tools/golangci-lint" | cut -d' ' -f1)"
     echo "== go"; go version; go env
     echo "== runner"
     echo "os: $(. /etc/os-release && echo "$PRETTY_NAME") image: ${ImageOS:-?} ${ImageVersion:-?} kernel: $(uname -r)"
@@ -210,7 +211,10 @@ set -euo pipefail
 dir=\$(mkdir -p "\${1:-vxaccept-repro-$slug}" && cd "\${1:-vxaccept-repro-$slug}" && pwd)
 side=\${2:-}
 [ "\$(go env GOVERSION)" = go1.27.3 ] || echo "repro: warning: go is \$(go env GOVERSION), the job used go1.27.3" >&2
-curl -fsSL "https://raw.githubusercontent.com/$release_repo/$scripts_sha/scripts/vxaccept/tools.sh" -o "\$dir/tools.sh"
+for f in tools.sh golangci.sh; do
+  curl -fsSL "https://raw.githubusercontent.com/$release_repo/$scripts_sha/scripts/vxaccept/\$f" -o "\$dir/\$f"
+done
+chmod +x "\$dir/golangci.sh"
 bash "\$dir/tools.sh" "$release_repo" "$tag" "\$dir/tools"
 export ACCEPT_CACHE="\$dir/cache" ACCEPT_VXC_BIN="\$dir/tools" ACCEPT_VXC_COMMIT=$vxc_commit ACCEPT_GOLANGCI="\$dir/tools/golangci-lint"
 export PATH="\$dir/tools:\$PATH"

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Downloads and verifies the tools of one vxaccept release, and golangci-lint 2.15.0 from its official release.
+# Downloads and verifies the tools of one vxaccept release, and adds golangci-lint 2.15.0 built from source with the
+# run's Go (scripts/vxaccept/golangci.sh), or copied from GOLANGCI_BIN when a job already built it.
 # Usage: scripts/vxaccept/tools.sh <owner/repo of the release> <tag> <dest> [accept]
 # With "accept", only the accept/ folder and META.json are fetched (enough to plan a run).
 set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
 
 repo=${1:?}; tag=${2:?}; dest=${3:?}; mode=${4:-all}
 gl=2.15.0
@@ -20,11 +22,9 @@ rm -rf root && mkdir root && tar -xzf accept.tar.gz -C root
 [ "$mode" = accept ] && exit 0
 
 chmod +x vxc vxc-typed vxlint vxfmt vxaccept
-base=https://github.com/golangci/golangci-lint/releases/download/v$gl
-tgz=golangci-lint-$gl-linux-amd64.tar.gz
-fetch "$base/$tgz" "$tgz"
-fetch "$base/golangci-lint-$gl-checksums.txt" golangci-lint-checksums.txt
-grep " $tgz\$" golangci-lint-checksums.txt | sha256sum -c -
-tar -xzf "$tgz" --strip-components=1 "golangci-lint-$gl-linux-amd64/golangci-lint"
-rm -f "$tgz"
+if [ -n "${GOLANGCI_BIN:-}" ]; then
+  cp "$GOLANGCI_BIN" golangci-lint && chmod +x golangci-lint
+else
+  "$here/golangci.sh" .
+fi
 ./golangci-lint version | grep -q " $gl " || { echo "tools: golangci-lint is not $gl" >&2; exit 1; }

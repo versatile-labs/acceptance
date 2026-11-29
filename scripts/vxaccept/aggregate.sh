@@ -75,6 +75,10 @@ base="$root/accept/results/$baseline/summary.json"
   echo
   echo "Timings here are indicative only: GitHub-hosted runners are shared and noisy. Performance claims come from the local measurement queue, never from this run."
   echo
+  if [ "$(jq '[.[] | select(.ranOn == "local")] | length' "$out/runs.json")" -gt 0 ]; then
+    echo "Ran locally with the same release and golangci-lint binary, not on a runner: $(jq -r '[.[] | select(.ranOn == "local") | .repo] | join(", ")' "$out/runs.json")."
+    echo
+  fi
   echo "## Headline"
   echo
   echo "| Path | Identical | Different | Failed |"
@@ -136,9 +140,9 @@ base="$root/accept/results/$baseline/summary.json"
   echo
   echo "## Every repository"
   echo
-  echo "| Repository | vxc-readthrough | vxc-migrate | Class | Sides (golangci / readthrough / migrate) | Wall | Artifact |"
-  echo "| --- | --- | --- | --- | --- | --- | --- |"
-  jq -r 'sort_by(.repo | ascii_downcase)[] | "| \(.repo) | \(.verdicts["vxc-readthrough"] // "-") | \(.verdicts["vxc-migrate"] // "-") | \(.class) | \([.sides.golangci, .sides["vxc-readthrough"], .sides["vxc-migrate"]] | map(if . then "\(.class) \(.wallS // "-")s" else "-" end) | join(" / ")) | \(if .wallS then "\(.wallS / 60 | floor)m\(.wallS % 60)s" else "-" end) | [\(.artifact)](\(.artifactUrl)) |"' "$out/runs.json"
+  echo "| Repository | vxc-readthrough | vxc-migrate | Class | Ran on | Sides (golangci / readthrough / migrate) | Wall | Artifact |"
+  echo "| --- | --- | --- | --- | --- | --- | --- | --- |"
+  jq -r 'sort_by(.repo | ascii_downcase)[] | "| \(.repo) | \(.verdicts["vxc-readthrough"] // "-") | \(.verdicts["vxc-migrate"] // "-") | \(.class) | \(.ranOn // "actions") | \([.sides.golangci, .sides["vxc-readthrough"], .sides["vxc-migrate"]] | map(if . then "\(.class) \(.wallS // "-")s" else "-" end) | join(" / ")) | \(if .wallS then "\(.wallS / 60 | floor)m\(.wallS % 60)s" else "-" end) | [\(.artifact)](\(.artifactUrl)) |"' "$out/runs.json"
 } >"$out/vs-baseline.md"
 
 jq '[.[] | select(.infraFailed)]' "$out/runs.json" >"$out/infra-failed.json"

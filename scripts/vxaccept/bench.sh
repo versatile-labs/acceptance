@@ -563,5 +563,6 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   } >>"$GITHUB_STEP_SUMMARY"
 fi
 
-# Clean up heavy workspace so runner disk stays free.
+# Clean up heavy workspace so runner disk stays free; the module cache is read-only.
+chmod -R u+w "$work_root" 2>/dev/null || true
 rm -rf "$work_root"

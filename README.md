@@ -22,7 +22,19 @@ Each side gets its own class in `sides/<side>.status.json` (also under `ci` in i
 
 The aggregate adds a robustness table per tool (how many repositories each side ran clean, crashed, timed out, went OOM or failed on the environment) and a table of the repositories where one tool completes and the other fails, in both directions (for example golangci-lint failing to type-check where vxc completes).
 
-Timings (wall, CPU, peak RSS) are indicative only: GitHub-hosted runners are shared and noisy. Performance claims come from vxc's local measurement queue, never from these runs.
+Timings in `vxaccept.yml` are from the same runner, run sequentially (`golangci` first, then `vxc` with warm caches): they are not a speed comparison. Use `vxaccept-bench.yml` for fair speed and memory measurements.
+
+### Fair speed and memory benchmark (`vxaccept-bench.yml`)
+
+`vxaccept-bench.yml` measures wall time, CPU time and peak memory of the whole process tree (cgroup v2 `memory.peak`, page cache included; the largest single-process RSS from `/usr/bin/time -v` is kept next to it) with separate GitHub-hosted `ubuntu-latest` jobs per repository × tool × run, reusing the same `vxaccept-<shortsha>` release assets and building `golangci-lint` 2.15.0 from source with Go 1.27.3:
+
+- **Inputs:** `vxc_tag` (required), `repos` (regex, empty = all), `exclude` (regex), `runs` (2 to 5, default 3), `parity_run_id` (optional `vxaccept.yml` run ID to validate findings against; auto-discovered if omitted), `debug`.
+- **Isolation and caches:** `go mod download` (and any `GOTOOLCHAIN` download) runs identically outside the timing on both sides; the timed runs then use `GOPROXY=off` and a pinned `GOTOOLCHAIN` (`local`, or the exact toolchain already downloaded), so a missing module fails on the spot instead of costing one side network time. The cold measurement starts with empty `GOCACHE`, `GOLANGCI_LINT_CACHE` and `XDG_CACHE_HOME`; the warm measurement immediately repeats the same command on that tool's own warm caches. Warm ratios therefore compare each tool running on its own cache, not like-for-like work.
+- **Process tree and delegation:** every timed command runs in its own cgroup v2 scope (`systemd-run --scope`), so memory covers `vxlint` plus the `golangci-lint` it spawns when it delegates. Each record says whether `vxlint` delegated; the report marks those repositories with `*` because their time and memory include a full `golangci-lint` run.
+- **Tool failures:** a timeout, OOM (from the scope's `memory.events`, not `dmesg`) or crash of one tool is a result: the repository becomes `tool-failed`, and per-tool counts by phase and reason are in the headline of the report.
+- **Waves and matrix limits:** runs execute in waves (`run_1`, `run_2`, …, `run_N`; every job is its own runner, so job order has no effect) via `_vxaccept-bench-wave.yml`, chunked to stay well under the 256-job matrix cap, with `max-parallel: 15`. At least 2 runs per repository and tool are required.
+- **Fairness checks:** every measured run records its findings and runner hardware (CPU model, vCPU count, RAM). `scripts/vxaccept/bench-aggregate.py` marks any repository whose parity verdict is not `identical` or whose measured findings/exit differ from the parity run as `not comparable` (excluded from medians), excludes jobs that landed on a different CPU model or not on 4 vCPUs and lists them, and runs A/A checks on `gohugoio/hugo` (big) and `spf13/cobra` (small), the same tool twice per wave, to measure runner noise (floored at 5%) and classify ratios within the noise band as ties. Without an A/A band the report says "noise band not measured, verdicts not assessed" and classifies nothing as faster or slower. A repository needs at least 2 valid runs per tool.
+- **Results:** `vxbench-results` holds `bench-summary.json`, `bench-report.md` (also written to the step summary) and `all-records.json`.
 
 ### When a job fails
 

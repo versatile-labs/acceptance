@@ -73,7 +73,7 @@ base="$root/accept/results/$baseline/summary.json"
   echo
   echo "Run: $run_url. vxc \`$ACCEPT_VXC_COMMIT\`, release \`$(jq -r .tag "$tools/META.json")\`, $(jq length "$out/runs.json") repositories.${started:+ Started $started, aggregated $(date -u +%Y-%m-%dT%H:%M:%SZ) ($(( ($(date -u +%s) - $(date -u -d "$started" +%s)) / 60 )) min wall).}"
   echo
-  echo "Timings here are indicative only: GitHub-hosted runners are shared and noisy. Performance claims come from the local measurement queue, never from this run."
+  echo "Timings here are from the same runner, run sequentially (golangci-lint first, then vxc with warm caches): not a speed comparison. Use \`vxaccept-bench.yml\` for fair speed and memory measurements."
   echo
   if [ "$(jq '[.[] | select(.ranOn == "local")] | length' "$out/runs.json")" -gt 0 ]; then
     echo "Ran locally with the same release and golangci-lint binary, not on a runner: $(jq -r '[.[] | select(.ranOn == "local") | .repo] | join(", ")' "$out/runs.json")."
@@ -140,9 +140,9 @@ base="$root/accept/results/$baseline/summary.json"
   echo
   echo "## Every repository"
   echo
-  echo "| Repository | vxc-readthrough | vxc-migrate | Class | Ran on | Sides (golangci / readthrough / migrate) | Wall | Artifact |"
+  echo "| Repository | vxc-readthrough | vxc-migrate | Class | Ran on | Sides (golangci / readthrough / migrate) | Cell wall (same runner, sequential: not a speed comparison) | Artifact |"
   echo "| --- | --- | --- | --- | --- | --- | --- | --- |"
-  jq -r 'sort_by(.repo | ascii_downcase)[] | "| \(.repo) | \(.verdicts["vxc-readthrough"] // "-") | \(.verdicts["vxc-migrate"] // "-") | \(.class) | \(.ranOn // "actions") | \([.sides.golangci, .sides["vxc-readthrough"], .sides["vxc-migrate"]] | map(if . then "\(.class) \(.wallS // "-")s" else "-" end) | join(" / ")) | \(if .wallS then "\(.wallS / 60 | floor)m\(.wallS % 60)s" else "-" end) | [\(.artifact)](\(.artifactUrl)) |"' "$out/runs.json"
+  jq -r 'sort_by(.repo | ascii_downcase)[] | "| \(.repo) | \(.verdicts["vxc-readthrough"] // "-") | \(.verdicts["vxc-migrate"] // "-") | \(.class) | \(.ranOn // "actions") | \([.sides.golangci, .sides["vxc-readthrough"], .sides["vxc-migrate"]] | map(if . then .class else "-" end) | join(" / ")) | \(if .wallS then "\(.wallS / 60 | floor)m\(.wallS % 60)s" else "-" end) | [\(.artifact)](\(.artifactUrl)) |"' "$out/runs.json"
 } >"$out/vs-baseline.md"
 
 jq '[.[] | select(.infraFailed)]' "$out/runs.json" >"$out/infra-failed.json"

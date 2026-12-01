@@ -1,0 +1,181 @@
+name: vxaccept-bench
+on:
+  workflow_dispatch:
+    inputs:
+      vxc_tag:
+        description: 'Release vxaccept-<shortsha> holding the tools (scripts/vxaccept/release.sh)'
+        required: true
+      repos:
+        description: 'Regex over owner/name of accept/repos.jsonl (empty = every repository that is not excluded)'
+        default: ''
+      exclude:
+        description: 'Regex over owner/name of repositories to leave out (empty = none)'
+        default: ''
+      runs:
+        description: 'Number of runs per repository and tool (2 to 5, default 3)'
+        default: '3'
+      parity_run_id:
+        description: 'Optional vxaccept.yml run ID to compare findings against (empty = auto-discover latest for vxc_tag)'
+        default: ''
+      debug:
+        description: 'Trace scripts in job logs'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+env:
+  TAG: ${{ inputs.vxc_tag }}
+  DEBUG: ${{ inputs.debug && '1' || '' }}
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      count: ${{ steps.m.outputs.count }}
+      runs: ${{ steps.m.outputs.runs }}
+      odd_c1: ${{ steps.m.outputs.odd_c1 }}
+      odd_c2: ${{ steps.m.outputs.odd_c2 }}
+      odd_c3: ${{ steps.m.outputs.odd_c3 }}
+      even_c1: ${{ steps.m.outputs.even_c1 }}
+      even_c2: ${{ steps.m.outputs.even_c2 }}
+      even_c3: ${{ steps.m.outputs.even_c3 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: build golangci-lint 2.15.0 with go1.27.3
+        run: scripts/vxaccept/golangci.sh "$RUNNER_TEMP/golangci"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: golangci-lint-go1.27.3
+          path: ${{ runner.temp }}/golangci/golangci-lint
+          retention-days: 30
+      - id: m
+        env:
+          FILTER: ${{ inputs.repos }}
+          EXCLUDE: ${{ inputs.exclude }}
+          RUNS: ${{ inputs.runs }}
+        run: |
+          scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/tools" accept
+          scripts/vxaccept/bench-plan.sh "$RUNNER_TEMP/tools/root/vxc" "$FILTER" "$EXCLUDE" "$RUNS" >plan.json
+          echo "count=$(jq -r '.count' plan.json)" >>"$GITHUB_OUTPUT"
+          echo "runs=$(jq -r '.runs' plan.json)" >>"$GITHUB_OUTPUT"
+          for side in odd even; do
+            for c in c1 c2 c3; do
+              echo "${side}_${c}=$(jq -c ".${side}.${c}" plan.json)" >>"$GITHUB_OUTPUT"
+            done
+          done
+          jq -r '"repositories: \(.count), runs: \(.runs), wave jobs: \(.waveSize), aaIncluded: \(.aaIncluded)"' plan.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vxbench-plan
+          path: plan.json
+          retention-days: 30
+
+  run_1:
+    needs: plan
+    if: needs.plan.outputs.count != '0' && fromJSON(needs.plan.outputs.runs) >= 1
+    uses: ./.github/workflows/_vxaccept-bench-wave.yml
+    with:
+      vxc_tag: ${{ inputs.vxc_tag }}
+      run_num: 1
+      chunk1: ${{ needs.plan.outputs.odd_c1 }}
+      chunk2: ${{ needs.plan.outputs.odd_c2 }}
+      chunk3: ${{ needs.plan.outputs.odd_c3 }}
+      debug: ${{ inputs.debug }}
+
+  run_2:
+    needs: [plan, run_1]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.count != '0' && fromJSON(needs.plan.outputs.runs) >= 2 }}
+    uses: ./.github/workflows/_vxaccept-bench-wave.yml
+    with:
+      vxc_tag: ${{ inputs.vxc_tag }}
+      run_num: 2
+      chunk1: ${{ needs.plan.outputs.even_c1 }}
+      chunk2: ${{ needs.plan.outputs.even_c2 }}
+      chunk3: ${{ needs.plan.outputs.even_c3 }}
+      debug: ${{ inputs.debug }}
+
+  run_3:
+    needs: [plan, run_2]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.count != '0' && fromJSON(needs.plan.outputs.runs) >= 3 }}
+    uses: ./.github/workflows/_vxaccept-bench-wave.yml
+    with:
+      vxc_tag: ${{ inputs.vxc_tag }}
+      run_num: 3
+      chunk1: ${{ needs.plan.outputs.odd_c1 }}
+      chunk2: ${{ needs.plan.outputs.odd_c2 }}
+      chunk3: ${{ needs.plan.outputs.odd_c3 }}
+      debug: ${{ inputs.debug }}
+
+  run_4:
+    needs: [plan, run_3]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.count != '0' && fromJSON(needs.plan.outputs.runs) >= 4 }}
+    uses: ./.github/workflows/_vxaccept-bench-wave.yml
+    with:
+      vxc_tag: ${{ inputs.vxc_tag }}
+      run_num: 4
+      chunk1: ${{ needs.plan.outputs.even_c1 }}
+      chunk2: ${{ needs.plan.outputs.even_c2 }}
+      chunk3: ${{ needs.plan.outputs.even_c3 }}
+      debug: ${{ inputs.debug }}
+
+  run_5:
+    needs: [plan, run_4]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.count != '0' && fromJSON(needs.plan.outputs.runs) >= 5 }}
+    uses: ./.github/workflows/_vxaccept-bench-wave.yml
+    with:
+      vxc_tag: ${{ inputs.vxc_tag }}
+      run_num: 5
+      chunk1: ${{ needs.plan.outputs.odd_c1 }}
+      chunk2: ${{ needs.plan.outputs.odd_c2 }}
+      chunk3: ${{ needs.plan.outputs.odd_c3 }}
+      debug: ${{ inputs.debug }}
+
+  aggregate:
+    needs: [plan, run_1, run_2, run_3, run_4, run_5]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.count != '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: release metadata
+        run: scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/tools" accept
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: vxbench-*
+          path: records
+      - name: fetch parity reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARITY_RUN_ID: ${{ inputs.parity_run_id }}
+        run: |
+          scripts/vxaccept/bench-fetch-parity.sh \
+            "$GITHUB_REPOSITORY" \
+            "$TAG" \
+            records/vxbench-plan/plan.json \
+            "$RUNNER_TEMP/tools" \
+            "$RUNNER_TEMP/parity" \
+            "$PARITY_RUN_ID"
+      - name: aggregate
+        run: |
+          python3 scripts/vxaccept/bench-aggregate.py \
+            --records records \
+            --plan records/vxbench-plan/plan.json \
+            --parity "$RUNNER_TEMP/parity/summary.json" \
+            --parity-source "$(cat "$RUNNER_TEMP/parity/source.txt")" \
+            --meta "$RUNNER_TEMP/tools/META.json" \
+            --out results \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vxbench-results
+          path: results
+          retention-days: 30

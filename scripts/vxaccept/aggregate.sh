@@ -49,6 +49,7 @@ printf '%s\n' "${rows[@]}" | jq -sc --argjson links "$links" --arg run "$run_url
 
 all=$(jq -r 'select((.exclude // "") == "") | .repo' "$root/accept/repos.jsonl" | sort)
 mine=$(printf '%s\n' "${ok[@]}" | sort)
+code=0
 args=(all -root "$root" -reuse -reuse-failed -date "$label")
 [ "$all" = "$mine" ] || args+=(-only "$(printf '%s\n' "${ok[@]}" | paste -sd, -)")
 if [ ${#ok[@]} -gt 0 ]; then
@@ -81,9 +82,9 @@ base="$root/accept/results/$baseline/summary.json"
   fi
   echo "## Headline"
   echo
-  echo "| Path | Identical | Different | Failed |"
-  echo "| --- | --- | --- | --- |"
-  jq -r '.headline[]? | "| \(.path) | \(.identical) | \(.different) | \(.failed) |"' "$out/summary.json"
+  echo "| Path | Identical | Known | Different | Failed |"
+  echo "| --- | --- | --- | --- | --- |"
+  jq -r '.headline[]? | "| \(.path) | \(.identical) | \(.known // 0) | \(.different) | \(.failed) |"' "$out/summary.json"
   echo
   echo "## Classes"
   echo
@@ -114,12 +115,12 @@ base="$root/accept/results/$baseline/summary.json"
     echo
     echo "## Against local \`$baseline\`"
     echo
-    echo "A verdict is \`failed\` when the comparison has a failed side. Only the cells that differ are listed."
+    echo "A verdict is \`failed\` when the comparison has a failed side; \`known\` counts as \`identical\` here, because the local run is older than the known verdict. Only the cells that differ are listed."
     echo
     echo "| Repository | Path | Local | Actions | Class | Reason |"
     echo "| --- | --- | --- | --- | --- | --- |"
     jq -rn --slurpfile b "$base" --slurpfile n "$out/summary.json" --slurpfile r "$out/runs.json" '
-      def v: if (.failed // []) | length > 0 then "failed" else .verdict end;
+      def v: if .verdict == "known" then "identical" elif (.failed // []) | length > 0 then "failed" else .verdict end;
       ($b[0].repos // [] | map({key: "\(.repo) \(.path)", value: v}) | from_entries) as $local
       | ($n[0].repos // [] | map({key: "\(.repo) \(.path)", value: v}) | from_entries) as $gha
       | $r[0][] as $row
@@ -130,7 +131,7 @@ base="$root/accept/results/$baseline/summary.json"
       | "| \($row.repo) | \($p) | \($l) | \($g) | \($row.class) | \(($row.reason // "") | gsub("\\|"; "/") | .[:200]) |"'
     echo
     jq -rn --slurpfile b "$base" --slurpfile n "$out/summary.json" --slurpfile r "$out/runs.json" '
-      def v: if (.failed // []) | length > 0 then "failed" else .verdict end;
+      def v: if .verdict == "known" then "identical" elif (.failed // []) | length > 0 then "failed" else .verdict end;
       ($b[0].repos // [] | map({key: "\(.repo) \(.path)", value: v}) | from_entries) as $local
       | ($n[0].repos // [] | map({key: "\(.repo) \(.path)", value: v}) | from_entries) as $gha
       | [$r[0][] as $row | ["vxc-readthrough", "vxc-migrate"][] as $p
@@ -158,3 +159,4 @@ if [ "$(jq length "$out/infra-failed.json")" -gt 0 ]; then
 fi
 [ -n "${GITHUB_STEP_SUMMARY:-}" ] && cat "$out/vs-baseline.md" >>"$GITHUB_STEP_SUMMARY"
 echo "aggregate: wrote $out"
+if [ "$code" -ne 0 ]; then echo "aggregate: vxaccept exited $code, a repository has a difference no known or accepted cause explains" >&2; exit 1; fi

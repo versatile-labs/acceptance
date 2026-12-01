@@ -5,7 +5,7 @@
 #   cell.sh compare <owner/name>       the comparisons, the verdict, the class, status.json, repro.sh, job summary
 # Env: TOOLS (scripts/vxaccept/tools.sh output), TAG, OUT (artifact dir), BUDGET_MIN (whole cell, default 330), DEBUG.
 # Exit: side always 0 unless the script itself breaks (its status is in its JSON); compare 0 when the cell gave a
-# verdict (identical or real difference), 1 otherwise.
+# verdict (identical, known or real difference), 1 otherwise.
 set -uo pipefail
 [ -n "${DEBUG:-}" ] && set -x
 
@@ -183,6 +183,9 @@ cmd_compare() {
     [ -n "$reason" ] || reason="no comparison"
   elif [ "$v_read" = identical ] && [ "$v_mig" = identical ]; then
     class=identical
+  elif [ "$v_read" != different ] && [ "$v_mig" != different ]; then
+    class=known
+    reason=$(jq -r '"\(.path): " + ([.differences[] | select(.class == "known")] | length | tostring) + " known"' "$out"/out/comparison-*.json 2>/dev/null | paste -sd';' -)
   elif m=$(jq -r '[.[] | select(.reason | test("missing C header")) | "\(.side): \(.reason)"] | join("; ")' <<<"$sc") && [ -n "$m" ]; then
     class="missing C header"; reason=$m
   elif m=$(jq -r '[.[] | select(.class == "environment") | "\(.side): \(.reason)"] | join("; ")' <<<"$sc") && [ -n "$m" ]; then
@@ -256,7 +259,7 @@ REPRO
   fi
   rm -f "$start_file"
   echo "cell: $repo class=$class readthrough=$v_read migrate=$v_mig wall=${wall}s${reason:+ reason=$reason}"
-  case "$class" in identical|"real difference") return 0 ;; *) return 1 ;; esac
+  case "$class" in identical|known|"real difference") return 0 ;; *) return 1 ;; esac
 }
 
 case "$mode" in

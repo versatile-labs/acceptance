@@ -12,7 +12,7 @@ on:
         description: 'Regex over owner/name of repositories to leave out (empty = none)'
         default: ''
       runs:
-        description: 'Number of interleaved runs per repository and tool (1 to 5, default 3)'
+        description: 'Number of runs per repository and tool (2 to 5, default 3)'
         default: '3'
       parity_run_id:
         description: 'Optional vxaccept.yml run ID to compare findings against (empty = auto-discover latest for vxc_tag)'

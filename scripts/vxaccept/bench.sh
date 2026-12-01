@@ -7,7 +7,7 @@
 #   OUT               artifact output directory
 #   WORK_ROOT         scratch workspace root (default: $RUNNER_TEMP/vxbench-work)
 #   RUNNER_LABEL      runner label recorded in record.json (default: ubuntu-latest)
-#   PHASE_TIMEOUT_MIN timeout per measured lint run in minutes (default: 150)
+#   PHASE_TIMEOUT_MIN timeout per measured lint run in minutes (default: 140)
 #   DEBUG             set non-empty to trace
 set -uo pipefail
 [ -n "${DEBUG:-}" ] && set -x
@@ -31,9 +31,11 @@ tag=${TAG:?set TAG}
 out=${OUT:?set OUT}
 work_root=${WORK_ROOT:-${RUNNER_TEMP:?set RUNNER_TEMP or WORK_ROOT}/vxbench-work}
 runner_label=${RUNNER_LABEL:-ubuntu-latest}
-timeout_min=${PHASE_TIMEOUT_MIN:-150}
+timeout_min=${PHASE_TIMEOUT_MIN:-140}
 slug=${repo//\//__}
 root=$tools/root/vxc
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+expected_vcpus=4
 
 mkdir -p "$out" "$work_root"
 
@@ -62,6 +64,9 @@ if [ -z "$cpu_model" ]; then
   cpu_model=$(awk -F': *' '/^model name/ { print $2; exit }' /proc/cpuinfo 2>/dev/null || echo "unknown")
 fi
 vcpus=$(nproc)
+if [ "$vcpus" != "$expected_vcpus" ]; then
+  echo "::warning::bench: nproc=$vcpus, expected $expected_vcpus: this job is recorded and excluded from the medians"
+fi
 ram_mib=$(awk '/^MemTotal:/ { printf "%d", $2/1024 }' /proc/meminfo)
 os_pretty=$(. /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-unknown}" || echo "unknown")
 kernel=$(uname -r)
@@ -155,6 +160,7 @@ if [ -f "$workdir/go.mod" ] || [ -f "$workdir/go.work" ]; then
 fi
 mod_wall=$(( $(date +%s) - t_mod0 ))
 echo "bench: go mod download exit=$mod_exit wall=${mod_wall}s"
+[ "$mod_exit" = 0 ] || { echo "bench: go mod download failed, refusing to time with an open network" >&2; exit 1; }
 
 # Migrate v1 config on golangci side outside timing (same setup as parity).
 migrate_exit=0
@@ -187,14 +193,34 @@ for d in "$GOCACHE" "$GOLANGCI_LINT_CACHE" "$XDG_CACHE_HOME"; do
   fi
 done
 
-dmesg_lines() { (sudo -n dmesg 2>/dev/null || true) | wc -l; }
-dmesg_since() {
-  if sudo -n true 2>/dev/null; then
-    sudo -n dmesg -T | tail -n +"$(($1 + 1))"
-  else
-    true
-  fi
+effective_gover=$(cd "$workdir" && go env GOVERSION)
+runner_gover=$(go env GOVERSION)
+if [ "$effective_gover" = "$runner_gover" ]; then
+  export GOTOOLCHAIN=local
+else
+  export GOTOOLCHAIN=$effective_gover
+fi
+export GOPROXY=off
+echo "bench: timed runs offline: GOPROXY=off GOTOOLCHAIN=$GOTOOLCHAIN" | tee -a "$out/header.txt"
+
+scope=()
+mem_source=none
+probe_scope() {
+  local peak="$work_root/probe.peak" ev="$work_root/probe.events"
+  rm -f "$peak" "$ev"
+  "$@" "$here/cgrun.sh" "$peak" "$ev" -- true >/dev/null 2>&1 && [ -s "$peak" ] && [ -s "$ev" ]
 }
+if [ "$(stat -fc %T /sys/fs/cgroup 2>/dev/null)" = cgroup2fs ] && command -v systemd-run >/dev/null; then
+  sys_scope=(sudo -n -E env "PATH=$PATH" systemd-run --scope --quiet --collect --uid="$(id -u)" --gid="$(id -g)" -p MemoryAccounting=yes --)
+  usr_scope=(env "XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" systemd-run --user --scope --quiet --collect -p MemoryAccounting=yes --)
+  if probe_scope "${usr_scope[@]}"; then
+    scope=("${usr_scope[@]}"); mem_source=cgroup-user
+  elif probe_scope "${sys_scope[@]}"; then
+    scope=("${sys_scope[@]}"); mem_source=cgroup-system
+  fi
+fi
+echo "bench: memory accounting: $mem_source" | tee -a "$out/header.txt"
+[ "$mem_source" != none ] || echo "::warning::bench: no cgroup v2 scope available, tree peak memory and OOM are not measured"
 
 run_phase() {
   local phase=$1
@@ -202,13 +228,23 @@ run_phase() {
   local time_file="$out/${phase}.time"
   local stdout_file="$out/${phase}.stdout"
   local stderr_file="$out/${phase}.stderr"
-  local dmesg_file="$out/${phase}.dmesg.txt"
-  local oom_file="$out/${phase}.oom.txt"
+  local peak_file="$out/${phase}.memory.peak"
+  local events_file="$out/${phase}.memory.events"
+  local deleg_file="$out/${phase}.delegated"
   local metrics_file="$out/${phase}.metrics.json"
 
-  rm -f "$raw_json" "$time_file" "$stdout_file" "$stderr_file" "$dmesg_file" "$oom_file" "$metrics_file"
-  local d0; d0=$(dmesg_lines)
+  rm -f "$raw_json" "$time_file" "$stdout_file" "$stderr_file" "$peak_file" "$events_file" "$deleg_file" "$metrics_file"
   local code=0
+  local runner=()
+  if [ "$mem_source" != none ]; then
+    runner=("${scope[@]}" "$here/cgrun.sh" "$peak_file" "$events_file" --)
+  fi
+
+  local poller=""
+  if [ "$tool" = vxc ]; then
+    ( while :; do pgrep -x golangci-lint >/dev/null && : >"$deleg_file"; sleep 0.3; done ) &
+    poller=$!
+  fi
 
   if [ "$tool" = golangci ]; then
     local gl_args=(run)
@@ -227,7 +263,7 @@ run_phase() {
       ./...
     )
     echo "bench: [$phase] golangci-lint ${gl_args[*]}"
-    (cd "$workdir" && /usr/bin/time -v -o "$time_file" timeout --signal=INT --kill-after=120 "${timeout_min}m" golangci-lint "${gl_args[@]}") \
+    (cd "$workdir" && "${runner[@]}" /usr/bin/time -v -o "$time_file" timeout --signal=INT --kill-after=120 "${timeout_min}m" golangci-lint "${gl_args[@]}") \
       >"$stdout_file" 2>"$stderr_file"
     code=$?
   else
@@ -242,27 +278,47 @@ run_phase() {
       .
     )
     echo "bench: [$phase] vxlint ${vx_args[*]}"
-    (cd "$workdir" && /usr/bin/time -v -o "$time_file" timeout --signal=INT --kill-after=120 "${timeout_min}m" vxlint "${vx_args[@]}") \
+    (cd "$workdir" && "${runner[@]}" /usr/bin/time -v -o "$time_file" timeout --signal=INT --kill-after=120 "${timeout_min}m" vxlint "${vx_args[@]}") \
       >"$raw_json" 2>"$stderr_file"
     code=$?
     : >"$stdout_file"
   fi
 
-  dmesg_since "$d0" >"$dmesg_file"
-  grep -iE 'out of memory|oom-kill|oom_reaper|killed process' "$dmesg_file" >"$oom_file" || true
-  local oom=false
-  [ -s "$oom_file" ] && oom=true
+  if [ -n "$poller" ]; then
+    kill "$poller" 2>/dev/null
+    wait "$poller" 2>/dev/null
+  fi
+  local delegated=false
+  [ -e "$deleg_file" ] && delegated=true
 
-  python3 - "$tool" "$code" "$oom" "$time_file" "$raw_json" "$metrics_file" <<'PY'
+  python3 - "$tool" "$code" "$time_file" "$raw_json" "$metrics_file" "$peak_file" "$events_file" "$mem_source" "$delegated" "$timeout_min" <<'PY'
 import hashlib
 import json
 import os
 import re
 import sys
 
-tool, exit_str, oom_str, time_path, raw_path, out_path = sys.argv[1:7]
+tool, exit_str, time_path, raw_path, out_path, peak_path, events_path, mem_source, delegated_str, timeout_min = sys.argv[1:11]
 exit_code = int(exit_str)
-oom = oom_str == "true"
+delegated = delegated_str == "true"
+limit_s = int(timeout_min) * 60
+
+def read_text(path):
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+def parse_cgroup(peak_file, events_file):
+    res = {"treePeakMiB": None, "oomKills": None}
+    peak = read_text(peak_file).strip()
+    if peak.isdigit():
+        res["treePeakMiB"] = round(int(peak) / 1048576.0, 2)
+    m = re.search(r"^oom_kill\s+(\d+)", read_text(events_file), re.M)
+    if m:
+        res["oomKills"] = int(m.group(1))
+    return res
 
 FORMATTERS = {"gofmt", "gofumpt", "goimports", "gci", "golines"}
 
@@ -361,18 +417,25 @@ def parse_findings(path, tool_name):
 
 tm = parse_time(time_path)
 fm = parse_findings(raw_path, tool)
+cg = parse_cgroup(peak_path, events_path)
 
-if exit_code in (124, 137):
-    status = "timeout"
-elif oom:
-    status = "OOM"
+oom = bool(cg["oomKills"])
+timed_out = exit_code == 124 or (exit_code == 137 and tm["wallS"] is not None and tm["wallS"] >= limit_s - 5)
+
+if oom:
+    status, reason = "failed", "oom"
+elif timed_out:
+    status, reason = "failed", "timeout"
 elif exit_code in (0, 1) and fm["jsonValid"]:
-    status = "ok"
+    status, reason = "ok", None
 else:
-    status = "error"
+    status, reason = "failed", "crash"
 
-out = {"exit": exit_code, "status": status, "oom": oom}
+out = {"exit": exit_code, "status": status, "failReason": reason, "oom": oom, "memSource": mem_source,
+       "delegated": delegated if tool == "vxc" else None}
 out.update(tm)
+out.update(cg)
+out["memMiB"] = cg["treePeakMiB"]
 out.update(fm)
 with open(out_path, "w", encoding="utf-8") as f:
     json.dump(out, f, indent=2)
@@ -380,16 +443,16 @@ with open(out_path, "w", encoding="utf-8") as f:
 PY
 
   rm -f "$raw_json"
-  echo "bench: [$phase] $(jq -c '{status, exit, wallS, cpuS, rssMiB, findings, formatterFindings}' "$metrics_file")"
+  echo "bench: [$phase] $(jq -c '{status, failReason, exit, wallS, cpuS, memMiB, rssMiB, delegated, findings, formatterFindings}' "$metrics_file")"
 }
 
 # Cold run (empty GOCACHE, GOLANGCI_LINT_CACHE, XDG_CACHE_HOME).
 run_phase cold
 
-cold_status=$(jq -r .status "$out/cold.metrics.json")
-if [ "$cold_status" = timeout ] || [ "$cold_status" = OOM ]; then
-  jq -n --arg r "cold run status was $cold_status" \
-    '{exit: null, status: "skipped", reason: $r, oom: false, wallS: null, userS: null, sysS: null, cpuS: null, maxRssKiB: null, rssMiB: null, jsonValid: false, findings: null, formatterFindings: null, totalFindings: null, findingsSha256: null, byLinter: {}}' \
+cold_reason=$(jq -r '.failReason // ""' "$out/cold.metrics.json")
+if [ "$cold_reason" = timeout ] || [ "$cold_reason" = oom ]; then
+  jq -n --arg r "cold run failed: $cold_reason" \
+    '{exit: null, status: "skipped", failReason: null, reason: $r, oom: false, delegated: null, memSource: null, treePeakMiB: null, oomKills: null, memMiB: null, wallS: null, userS: null, sysS: null, cpuS: null, maxRssKiB: null, rssMiB: null, jsonValid: false, findings: null, formatterFindings: null, totalFindings: null, findingsSha256: null, byLinter: {}}' \
     >"$out/warm.metrics.json"
 else
   # Immediately repeat on THIS tool's own warm caches.
@@ -430,6 +493,8 @@ jq -n \
   --argjson cloneWallS "$clone_wall" \
   --argjson modExit "$mod_exit" \
   --argjson modWallS "$mod_wall" \
+  --arg memSource "$mem_source" \
+  --arg gotoolchain "$GOTOOLCHAIN" \
   --argjson migrateExit "$migrate_exit" \
   --arg runUrl "$run_url" \
   --slurpfile cold "$out/cold.metrics.json" \
@@ -463,6 +528,9 @@ jq -n \
       imageVersion: $imageVersion,
       kernel: $kernel
     },
+    memSource: $memSource,
+    vxlintDelegated: (if $tool == "vxc" then (($cold[0].delegated == true) or ($warm[0].delegated == true)) else null end),
+    offline: {goproxy: "off", gotoolchain: $gotoolchain},
     prep: {
       cloneWallS: $cloneWallS,
       modDownloadExit: $modExit,
@@ -479,7 +547,8 @@ jq -n \
       and $cold[0].exit == $warm[0].exit
     ),
     runUrl: $runUrl
-  }' >"$out/record.json"
+  }' >"$out/record.json" || rm -f "$out/record.json"
+[ -s "$out/record.json" ] || { echo "bench: record.json was not written" >&2; exit 1; }
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
@@ -487,9 +556,9 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo
     echo "CPU: \`$vcpus x $cpu_model\` | RAM: \`${ram_mib} MiB\` | Runner: \`$runner_label\` | Go: \`$effective_go\`"
     echo
-    echo "| Phase | Status | Exit | Wall (s) | CPU (s) | Peak RSS (MiB) | Findings | Formatter |"
-    echo "| --- | --- | --- | --- | --- | --- | --- | --- |"
-    jq -r '["cold", "warm"][] as $p | .[$p] | "| \($p) | \(.status) | \(.exit // "-") | \(.wallS // "-") | \(.cpuS // "-") | \(.rssMiB // "-") | \(.findings // "-") | \(.formatterFindings // "-") |"' "$out/record.json"
+    echo "| Phase | Status | Exit | Wall (s) | CPU (s) | Tree peak (MiB) | Max RSS (MiB) | Delegated | Findings | Formatter |"
+    echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+    jq -r '["cold", "warm"][] as $p | .[$p] | "| \($p) | \(.status)\(if .failReason then " (" + .failReason + ")" else "" end) | \(.exit // "-") | \(.wallS // "-") | \(.cpuS // "-") | \(.memMiB // "-") | \(.rssMiB // "-") | \(.delegated // "-") | \(.findings // "-") | \(.formatterFindings // "-") |"' "$out/record.json"
     echo
   } >>"$GITHUB_STEP_SUMMARY"
 fi

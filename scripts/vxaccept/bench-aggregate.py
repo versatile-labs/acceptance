@@ -10,9 +10,14 @@ Fairness rules enforced:
   for the A/A check), selects a single shared (cpuModel, vcpus) across both tools and excludes
   jobs that landed on a different CPU model from the medians, listing every excluded job.
   Also computes a global-modal-CPU-only cross-check across repositories.
-- Order and noise: reports min, median, max; evaluates the A/A check on gohugoio/hugo (same tool
-  twice across runs on the same CPU model) to determine the noise band and marks ratios within
-  the noise band as ties.
+- Noise: reports min, median, max; evaluates A/A checks (same tool twice across runs on the same
+  CPU model) on every repository that has "aa" records (a big and a small one) to determine the
+  noise band, floored at NOISE_FLOOR. With no A/A band no ratio is classified faster or slower.
+- Memory: the metric is the peak of the whole process tree (cgroup v2 memory.peak, page cache
+  included); the largest single-process RSS from `time -v` is kept next to it.
+- Tool failures: a timeout, OOM or crash of one tool is a result, counted per tool and phase in
+  the headline, never dropped. Repositories where vxlint delegated to golangci-lint are marked.
+- Runs: at least MIN_RUNS valid runs per side, on a runner with EXPECTED_VCPUS vCPUs.
 """
 
 import argparse
@@ -24,6 +29,13 @@ import statistics
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
+
+
+NOISE_FLOOR = 0.05
+MIN_RUNS = 2
+EXPECTED_VCPUS = 4
+METRICS = ("wall", "cpu", "mem")
+NOT_ASSESSED = "not assessed"
 
 
 def load_json(path):
@@ -57,16 +69,21 @@ def geo_mean(values):
     return round(math.exp(sum(math.log(v) for v in pos) / len(pos)), 4)
 
 
+def median_or_none(values):
+    vals = [v for v in values if v is not None]
+    return statistics.median(vals) if vals else None
+
+
+def rnd(v, digits=4):
+    return None if v is None else round(v, digits)
+
+
 def classify_ratio(ratio, noise):
     if ratio is None:
         return None
-    if noise is None or noise <= 0:
-        if ratio > 1.0:
-            return "vxc faster"
-        if ratio < 1.0:
-            return "vxc slower"
-        return "tie"
-    hi = 1.0 + noise
+    if noise is None:
+        return NOT_ASSESSED
+    hi = 1.0 + max(noise, NOISE_FLOOR)
     lo = 1.0 / hi
     if lo <= ratio <= hi:
         return "tie"
@@ -160,155 +177,205 @@ def compute_phase_block(gl_recs, vx_recs, phase, noise_for_phase):
         return {
             "wallS": stats_of([r[phase]["wallS"] for r in recs]),
             "cpuS": stats_of([r[phase]["cpuS"] for r in recs]),
-            "rssMiB": stats_of([r[phase]["rssMiB"] for r in recs]),
+            "memMiB": stats_of([r[phase].get("memMiB") for r in recs]),
+            "maxRssMiB": stats_of([r[phase].get("rssMiB") for r in recs]),
         }
 
     gl_b = tool_block(gl_recs)
     vx_b = tool_block(vx_recs)
+    def med(block, key):
+        return block[key]["median"] if block[key] else None
+
     ratios = {
-        "wall": safe_ratio(gl_b["wallS"]["median"] if gl_b["wallS"] else None, vx_b["wallS"]["median"] if vx_b["wallS"] else None),
-        "cpu": safe_ratio(gl_b["cpuS"]["median"] if gl_b["cpuS"] else None, vx_b["cpuS"]["median"] if vx_b["cpuS"] else None),
-        "rss": safe_ratio(gl_b["rssMiB"]["median"] if gl_b["rssMiB"] else None, vx_b["rssMiB"]["median"] if vx_b["rssMiB"] else None),
+        "wall": safe_ratio(med(gl_b, "wallS"), med(vx_b, "wallS")),
+        "cpu": safe_ratio(med(gl_b, "cpuS"), med(vx_b, "cpuS")),
+        "mem": safe_ratio(med(gl_b, "memMiB"), med(vx_b, "memMiB")),
     }
     verdicts = {
         m: classify_ratio(ratios[m], (noise_for_phase or {}).get(m))
-        for m in ("wall", "cpu", "rss")
+        for m in ("wall", "cpu", "mem")
     }
-    return {"golangci": gl_b, "vxc": vx_b, "ratio": ratios, "verdict": verdicts}
+    delegated = any(r.get("vxlintDelegated") for r in vx_recs)
+    return {"golangci": gl_b, "vxc": vx_b, "ratio": ratios, "verdict": verdicts, "vxlintDelegated": delegated}
 
 
 def compute_aa(records, parity_map, global_modal_key):
-    hugo_parity = parity_map.get("gohugoio/hugo")
+    aa_repos = sorted({r["repo"] for r in records if r.get("slot") == "aa"})
     result = {
-        "repo": "gohugoio/hugo",
-        "tools": {},
-        "noiseBand": {"cold": {"wall": None, "cpu": None, "rss": None}, "warm": {"wall": None, "cpu": None, "rss": None}},
+        "repos": {},
+        "noiseBand": {ph: {m: None for m in METRICS} for ph in ("cold", "warm")},
         "excludedJobs": [],
     }
-    dev_buckets = {
-        "cold": {"wall": [], "cpu": [], "rss": []},
-        "warm": {"wall": [], "cpu": [], "rss": []},
-    }
+    dev_buckets = {ph: {m: [] for m in METRICS} for ph in ("cold", "warm")}
+    fields = (("wall", "wallS"), ("cpu", "cpuS"), ("mem", "memMiB"))
 
-    for tool in ("golangci", "vxc"):
-        t_recs = [r for r in records if r["repo"] == "gohugoio/hugo" and r["tool"] == tool]
-        main_ok, aa_ok = [], []
-        excluded = []
-        for r in t_recs:
-            ok, reason = check_record_same_work(r, hugo_parity)
-            if not ok:
-                excluded.append({
-                    "repo": r["repo"], "run": r["run"], "tool": tool, "slot": r["slot"],
-                    "reason": f"same-work failed: {reason}",
-                    "cpuModel": cpu_key(r)[0], "vcpus": cpu_key(r)[1],
-                })
-                continue
-            if r["slot"] == "main":
-                main_ok.append(r)
-            elif r["slot"] == "aa":
-                aa_ok.append(r)
+    for aa_repo in aa_repos:
+        repo_parity = parity_map.get(aa_repo)
+        result["repos"][aa_repo] = {"tools": {}}
+        for tool in ("golangci", "vxc"):
+            t_recs = [r for r in records if r["repo"] == aa_repo and r["tool"] == tool]
+            main_ok, aa_ok = [], []
+            excluded = []
+            for r in t_recs:
+                ok, reason = check_record_same_work(r, repo_parity)
+                if not ok:
+                    excluded.append({
+                        "repo": r["repo"], "run": r["run"], "tool": tool, "slot": r["slot"],
+                        "reason": f"same-work failed: {reason}",
+                        "cpuModel": cpu_key(r)[0], "vcpus": cpu_key(r)[1],
+                    })
+                    continue
+                if r["slot"] == "main":
+                    main_ok.append(r)
+                elif r["slot"] == "aa":
+                    aa_ok.append(r)
 
-        shared_cpu = pick_shared_cpu(main_ok, aa_ok, global_modal_key)
-        if shared_cpu is None:
-            for r in main_ok + aa_ok:
-                excluded.append({
-                    "repo": r["repo"], "run": r["run"], "tool": tool, "slot": r["slot"],
-                    "reason": "no shared CPU model between main and aa",
-                    "cpuModel": cpu_key(r)[0], "vcpus": cpu_key(r)[1],
-                })
-            result["tools"][tool] = {
-                "cpuModel": None, "vcpus": None, "mainRuns": 0, "aaRuns": 0,
-                "cold": None, "warm": None, "excludedCount": len(excluded),
-            }
-            result["excludedJobs"].extend(excluded)
-            continue
-
-        m_use = sorted([r for r in main_ok if cpu_key(r) == shared_cpu], key=lambda x: x["run"])
-        a_use = sorted([r for r in aa_ok if cpu_key(r) == shared_cpu], key=lambda x: x["run"])
-        for r in main_ok + aa_ok:
-            if cpu_key(r) != shared_cpu:
-                excluded.append({
-                    "repo": r["repo"], "run": r["run"], "tool": tool, "slot": r["slot"],
-                    "reason": f"different CPU model (got {cpu_key(r)[0]}, selected {shared_cpu[0]})",
-                    "cpuModel": cpu_key(r)[0], "vcpus": cpu_key(r)[1],
-                    "ramMiB": (r.get("machine") or {}).get("ramMiB"),
-                })
-
-        # Pair by matching run number first, then pair remaining by order.
-        m_by_run = {r["run"]: r for r in m_use}
-        a_by_run = {r["run"]: r for r in a_use}
-        pairs = []
-        used_m, used_a = set(), set()
-        for rn in sorted(set(m_by_run) & set(a_by_run)):
-            pairs.append((m_by_run[rn], a_by_run[rn]))
-            used_m.add(rn)
-            used_a.add(rn)
-        rem_m = [r for r in m_use if r["run"] not in used_m]
-        rem_a = [r for r in a_use if r["run"] not in used_a]
-        for rm, ra in zip(rem_m, rem_a):
-            pairs.append((rm, ra))
-
-        t_entry = {
-            "cpuModel": shared_cpu[0],
-            "vcpus": shared_cpu[1],
-            "mainRuns": len(m_use),
-            "aaRuns": len(a_use),
-            "pairsCount": len(pairs),
-            "excludedCount": len(excluded),
-        }
-        for phase in ("cold", "warm"):
-            ph_entry = {}
-            for m_key, field in (("wall", "wallS"), ("cpu", "cpuS"), ("rss", "rssMiB")):
-                m_med = statistics.median([r[phase][field] for r in m_use if r[phase][field] is not None])
-                a_med = statistics.median([r[phase][field] for r in a_use if r[phase][field] is not None])
-                med_ratio = safe_ratio(m_med, a_med)
-                pair_ratios = [
-                    safe_ratio(rm[phase][field], ra[phase][field])
-                    for rm, ra in pairs
-                    if rm[phase][field] is not None and ra[phase][field] is not None
-                ]
-                pair_ratios = [x for x in pair_ratios if x is not None]
-                all_r = pair_ratios if pair_ratios else ([med_ratio] if med_ratio is not None else [])
-                # Symmetric relative deviation from 1.0: max(r, 1/r) - 1
-                devs = [max(r, 1.0 / r) - 1.0 for r in all_r if r > 0]
-                if med_ratio and med_ratio > 0:
-                    devs.append(max(med_ratio, 1.0 / med_ratio) - 1.0)
-                max_dev = round(max(devs), 4) if devs else None
-                if max_dev is not None:
-                    dev_buckets[phase][m_key].append(max_dev)
-                ph_entry[m_key] = {
-                    "mainMedian": round(m_med, 4),
-                    "aaMedian": round(a_med, 4),
-                    "medianRatio": med_ratio,
-                    "pairRatios": pair_ratios,
-                    "pairStats": stats_of(pair_ratios),
-                    "maxDeviation": max_dev,
+            shared_cpu = pick_shared_cpu(main_ok, aa_ok, global_modal_key)
+            if shared_cpu is None:
+                for r in main_ok + aa_ok:
+                    excluded.append({
+                        "repo": r["repo"], "run": r["run"], "tool": tool, "slot": r["slot"],
+                        "reason": "no shared CPU model between main and aa",
+                        "cpuModel": cpu_key(r)[0], "vcpus": cpu_key(r)[1],
+                    })
+                result["repos"][aa_repo]["tools"][tool] = {
+                    "cpuModel": None, "vcpus": None, "mainRuns": 0, "aaRuns": 0,
+                    "cold": None, "warm": None, "excludedCount": len(excluded),
                 }
-            t_entry[phase] = ph_entry
-        result["tools"][tool] = t_entry
-        result["excludedJobs"].extend(excluded)
+                result["excludedJobs"].extend(excluded)
+                continue
+
+            m_use = sorted([r for r in main_ok if cpu_key(r) == shared_cpu], key=lambda x: x["run"])
+            a_use = sorted([r for r in aa_ok if cpu_key(r) == shared_cpu], key=lambda x: x["run"])
+            for r in main_ok + aa_ok:
+                if cpu_key(r) != shared_cpu:
+                    excluded.append({
+                        "repo": r["repo"], "run": r["run"], "tool": tool, "slot": r["slot"],
+                        "reason": f"different CPU model (got {cpu_key(r)[0]}, selected {shared_cpu[0]})",
+                        "cpuModel": cpu_key(r)[0], "vcpus": cpu_key(r)[1],
+                        "ramMiB": (r.get("machine") or {}).get("ramMiB"),
+                    })
+
+            m_by_run = {r["run"]: r for r in m_use}
+            a_by_run = {r["run"]: r for r in a_use}
+            pairs = []
+            used_m, used_a = set(), set()
+            for rn in sorted(set(m_by_run) & set(a_by_run)):
+                pairs.append((m_by_run[rn], a_by_run[rn]))
+                used_m.add(rn)
+                used_a.add(rn)
+            rem_m = [r for r in m_use if r["run"] not in used_m]
+            rem_a = [r for r in a_use if r["run"] not in used_a]
+            for rm, ra in zip(rem_m, rem_a):
+                pairs.append((rm, ra))
+
+            t_entry = {
+                "cpuModel": shared_cpu[0],
+                "vcpus": shared_cpu[1],
+                "mainRuns": len(m_use),
+                "aaRuns": len(a_use),
+                "pairsCount": len(pairs),
+                "excludedCount": len(excluded),
+            }
+            for phase in ("cold", "warm"):
+                ph_entry = {}
+                for m_key, field in fields:
+                    m_med = median_or_none([r[phase].get(field) for r in m_use])
+                    a_med = median_or_none([r[phase].get(field) for r in a_use])
+                    med_ratio = safe_ratio(m_med, a_med)
+                    pair_ratios = [
+                        safe_ratio(rm[phase].get(field), ra[phase].get(field))
+                        for rm, ra in pairs
+                        if rm[phase].get(field) is not None and ra[phase].get(field) is not None
+                    ]
+                    pair_ratios = [x for x in pair_ratios if x is not None]
+                    all_r = pair_ratios if pair_ratios else ([med_ratio] if med_ratio is not None else [])
+                    devs = [max(r, 1.0 / r) - 1.0 for r in all_r if r > 0]
+                    if med_ratio and med_ratio > 0:
+                        devs.append(max(med_ratio, 1.0 / med_ratio) - 1.0)
+                    max_dev = round(max(devs), 4) if devs else None
+                    if max_dev is not None:
+                        dev_buckets[phase][m_key].append(max_dev)
+                    ph_entry[m_key] = {
+                        "mainMedian": rnd(m_med),
+                        "aaMedian": rnd(a_med),
+                        "medianRatio": med_ratio,
+                        "pairRatios": pair_ratios,
+                        "pairStats": stats_of(pair_ratios),
+                        "maxDeviation": max_dev,
+                    }
+                t_entry[phase] = ph_entry
+            result["repos"][aa_repo]["tools"][tool] = t_entry
+            result["excludedJobs"].extend(excluded)
 
     for phase in ("cold", "warm"):
-        for m_key in ("wall", "cpu", "rss"):
+        for m_key in METRICS:
             vals = dev_buckets[phase][m_key]
-            result["noiseBand"][phase][m_key] = round(max(vals), 4) if vals else None
-
+            result["noiseBand"][phase][m_key] = round(max(max(vals), NOISE_FLOOR), 4) if vals else None
+    result["assessed"] = all(
+        result["noiseBand"][ph][m] is not None for ph in ("cold", "warm") for m in ("wall", "cpu")
+    )
     return result
+
+
+FAIL_REASONS = ("timeout", "oom", "crash")
+LEGACY_REASONS = {"timeout": "timeout", "OOM": "oom", "error": "crash"}
+
+
+def collect_failures(recs):
+    out = []
+    for r in recs:
+        for phase in ("cold", "warm"):
+            ph = r.get(phase) or {}
+            st = ph.get("status")
+            if st == "failed":
+                reason = ph.get("failReason") or "crash"
+            elif st in LEGACY_REASONS:
+                reason = LEGACY_REASONS[st]
+            else:
+                continue
+            out.append({
+                "repo": r["repo"], "tool": r["tool"], "phase": phase, "reason": reason,
+                "run": r["run"], "slot": r.get("slot", "main"), "exit": ph.get("exit"),
+            })
+    return out
+
+
+def summarize_failures(failures):
+    out = {}
+    for tool in ("golangci", "vxc"):
+        items = [f for f in failures if f["tool"] == tool]
+        out[tool] = {
+            "repos": len({f["repo"] for f in items}),
+            "events": len(items),
+            "cold": sum(1 for f in items if f["phase"] == "cold"),
+            "warm": sum(1 for f in items if f["phase"] == "warm"),
+            "byReason": {k: sum(1 for f in items if f["reason"] == k) for k in FAIL_REASONS},
+            "items": items,
+        }
+    return out
 
 
 def summarize_overall(repo_entries):
     comp = [r for r in repo_entries if r["comparable"]]
+
+    def kind_count(kind):
+        return sum(1 for r in repo_entries if not r["comparable"] and r.get("notComparableKind") == kind)
+
     out = {
         "totalRepos": len(repo_entries),
         "comparableRepos": len(comp),
         "notComparableRepos": len(repo_entries) - len(comp),
-        "cpuMismatchRepos": sum(1 for r in repo_entries if not r["comparable"] and r.get("notComparableKind") == "cpu-mismatch"),
-        "sameWorkMismatchRepos": sum(1 for r in repo_entries if not r["comparable"] and r.get("notComparableKind") == "same-work"),
-        "missingRepos": sum(1 for r in repo_entries if not r["comparable"] and r.get("notComparableKind") == "missing"),
+        "cpuMismatchRepos": kind_count("cpu-mismatch"),
+        "sameWorkMismatchRepos": kind_count("same-work"),
+        "missingRepos": kind_count("missing"),
+        "toolFailedRepos": kind_count("tool-failed"),
+        "tooFewRunsRepos": kind_count("too-few-runs"),
+        "delegatedRepos": sum(1 for r in comp if r.get("vxlintDelegated")),
     }
     for phase in ("cold", "warm"):
         ph = {}
-        for m_key in ("wall", "cpu", "rss"):
+        for m_key in METRICS:
             ratios = [r[phase]["ratio"][m_key] for r in comp if r[phase] and r[phase]["ratio"][m_key] is not None]
             verdicts = [r[phase]["verdict"][m_key] for r in comp if r[phase] and r[phase]["verdict"][m_key] is not None]
             st = stats_of(ratios)
@@ -318,6 +385,7 @@ def summarize_overall(repo_entries):
                 "vxcFaster": sum(1 for v in verdicts if v == "vxc faster"),
                 "tie": sum(1 for v in verdicts if v == "tie"),
                 "vxcSlower": sum(1 for v in verdicts if v == "vxc slower"),
+                "notAssessed": sum(1 for v in verdicts if v == NOT_ASSESSED),
             }
         out[phase] = ph
     return out
@@ -343,6 +411,8 @@ def fmt_ratio(r, verdict=None):
         s += " (tie)"
     elif verdict == "vxc slower":
         s += " (vxc slower)"
+    elif verdict == NOT_ASSESSED:
+        s += " (not assessed)"
     return s
 
 
@@ -381,68 +451,113 @@ def render_markdown(summary, max_excluded_rows=None):
         )
     lines.append("")
 
-    # A/A noise check
-    lines.append("## A/A noise check (`gohugoio/hugo`)")
+    if not aa["assessed"]:
+        lines.append("> **Noise band not measured, verdicts not assessed.** No A/A pair produced a usable band, "
+                     "so no ratio is classified as faster, slower or tie; the ratios below are raw medians.")
+        lines.append("")
+    lines.append(
+        "> **Memory** is the peak of the whole process tree (cgroup v2 `memory.peak`, page cache included), "
+        "not the largest single process; the largest single-process RSS (`time -v`) is kept in `bench-summary.json`. "
+        "Repositories marked `*` are ones where `vxlint` delegated to `golangci-lint` for linters it does not port: "
+        "their wall, CPU and memory include a full `golangci-lint` run next to the typed engine."
+    )
     lines.append("")
-    if any(aa["tools"].get(t, {}).get("cold") for t in ("golangci", "vxc")):
+
+    lines.append("## A/A noise check")
+    lines.append("")
+    if aa["repos"]:
         lines.append(
             "Same tool run twice (`main` vs `aa`) on separate runners in the same wave, "
-            "matched on the same CPU model. Ratios within the resulting noise band are treated as ties."
+            "matched on the same CPU model. The noise band is the largest deviation over all A/A "
+            f"repositories, floored at {NOISE_FLOOR * 100:.0f}%; ratios within it are ties."
         )
         lines.append("")
-        lines.append("| Tool | Phase | CPU model | Pairs | Wall ratio (med / min..max) | CPU ratio (med / min..max) | RSS ratio (med / min..max) |")
-        lines.append("| --- | --- | --- | --- | --- | --- | --- |")
-        for tool in ("golangci", "vxc"):
-            te = aa["tools"].get(tool) or {}
-            if not te.get("cold"):
-                lines.append(f"| {tool} | - | - | 0 | no same-CPU A/A pairs | - | - |")
-                continue
-            for phase in ("cold", "warm"):
-                pe = te[phase]
-                def aa_cell(m):
-                    ps = pe[m]["pairStats"]
-                    if ps:
-                        return f"{pe[m]['medianRatio']:.3f}x ({ps['min']:.3f}..{ps['max']:.3f})"
-                    return f"{fmt_num(pe[m]['medianRatio'], 3)}x"
-                lines.append(
-                    f"| {tool} | {phase} | {te['cpuModel']} | {te['pairsCount']} | "
-                    f"{aa_cell('wall')} | {aa_cell('cpu')} | {aa_cell('rss')} |"
-                )
+        lines.append("| Repository | Tool | Phase | CPU model | Pairs | Wall ratio (med / min..max) | CPU ratio (med / min..max) | Mem ratio (med / min..max) |")
+        lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
+        for aa_repo, aa_entry in aa["repos"].items():
+            for tool in ("golangci", "vxc"):
+                te = aa_entry["tools"].get(tool) or {}
+                if not te.get("cold"):
+                    lines.append(f"| {aa_repo} | {tool} | - | - | 0 | no same-CPU A/A pairs | - | - |")
+                    continue
+                for phase in ("cold", "warm"):
+                    pe = te[phase]
+
+                    def aa_cell(m):
+                        ps = pe[m]["pairStats"]
+                        if ps:
+                            return f"{pe[m]['medianRatio']:.3f}x ({ps['min']:.3f}..{ps['max']:.3f})"
+                        return f"{fmt_num(pe[m]['medianRatio'], 3)}x"
+                    lines.append(
+                        f"| {aa_repo} | {tool} | {phase} | {te['cpuModel']} | {te['pairsCount']} | "
+                        f"{aa_cell('wall')} | {aa_cell('cpu')} | {aa_cell('mem')} |"
+                    )
         lines.append("")
         nb = aa["noiseBand"]
+
         def fmt_pct(x):
             return f"±{x * 100:.1f}%" if x is not None else "n/a"
         lines.append(
             f"**Noise band (tie threshold):** "
-            f"cold wall {fmt_pct(nb['cold']['wall'])}, CPU {fmt_pct(nb['cold']['cpu'])}, RSS {fmt_pct(nb['cold']['rss'])}; "
-            f"warm wall {fmt_pct(nb['warm']['wall'])}, CPU {fmt_pct(nb['warm']['cpu'])}, RSS {fmt_pct(nb['warm']['rss'])}."
+            f"cold wall {fmt_pct(nb['cold']['wall'])}, CPU {fmt_pct(nb['cold']['cpu'])}, Mem {fmt_pct(nb['cold']['mem'])}; "
+            f"warm wall {fmt_pct(nb['warm']['wall'])}, CPU {fmt_pct(nb['warm']['cpu'])}, Mem {fmt_pct(nb['warm']['mem'])}."
         )
     else:
-        lines.append("A/A check was not included or had no same-CPU pairs in this run.")
+        lines.append("Noise band not measured: no A/A repository was included in this run.")
     lines.append("")
+
+    tf = summary["toolFailures"]
+    lines.append("## Tool failures")
+    lines.append("")
+    lines.append(
+        "A timeout, OOM or crash of one tool is a result, not a missing data point. "
+        "Counts include every job (main and A/A slots); a repository with any failure is listed as `tool-failed` "
+        "and left out of the medians."
+    )
+    lines.append("")
+    lines.append("| Tool | Repositories failed | Cold | Warm | Timeout | OOM | Crash |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- |")
+    for tool in ("golangci", "vxc"):
+        t = tf[tool]
+        lines.append(
+            f"| {tool} | {t['repos']} | {t['cold']} | {t['warm']} | "
+            f"{t['byReason']['timeout']} | {t['byReason']['oom']} | {t['byReason']['crash']} |"
+        )
+    lines.append("")
+    all_items = tf["golangci"]["items"] + tf["vxc"]["items"]
+    if all_items:
+        lines.append("| Repository | Tool | Phase | Reason | Run | Slot | Exit |")
+        lines.append("| --- | --- | --- | --- | --- | --- | --- |")
+        for f in sorted(all_items, key=lambda x: (x["repo"], x["tool"], x["run"], x["phase"])):
+            lines.append(
+                f"| {f['repo']} | {f['tool']} | {f['phase']} | {f['reason']} | {f['run']} | {f['slot']} | {f['exit']} |"
+            )
+        lines.append("")
 
     # Overall headline
     lines.append("## Overall summary (comparable repositories only)")
     lines.append("")
     lines.append(
         f"Comparable repositories: **{ov['comparableRepos']} / {ov['totalRepos']}** "
-        f"(not comparable: {ov['notComparableRepos']} — same-work: {ov['sameWorkMismatchRepos']}, "
-        f"CPU mismatch: {ov['cpuMismatchRepos']}, missing: {ov['missingRepos']})."
+        f"(not comparable: {ov['notComparableRepos']} — tool failed: {ov['toolFailedRepos']}, "
+        f"same-work: {ov['sameWorkMismatchRepos']}, CPU mismatch: {ov['cpuMismatchRepos']}, "
+        f"fewer than {MIN_RUNS} valid runs: {ov['tooFewRunsRepos']}, missing: {ov['missingRepos']}). "
+        f"vxlint delegated to golangci-lint in {ov['delegatedRepos']} comparable repositories (marked `*`)."
     )
     lines.append("")
-    lines.append("| Phase | Metric | Median ratio (gl/vxc) | Geomean | Min / Max | vxc faster | Tie | vxc slower |")
-    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
+    lines.append("| Phase | Metric | Median ratio (gl/vxc) | Geomean | Min / Max | vxc faster | Tie | vxc slower | Not assessed |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for phase in ("cold", "warm"):
-        for m_key in ("wall", "cpu", "rss"):
+        for m_key in ("wall", "cpu", "mem"):
             b = ov[phase][m_key]
             st = b["stats"]
             if st:
                 lines.append(
                     f"| {phase} | {m_key} | **{st['median']:.2f}x** | {fmt_num(b['geomean'], 2)}x | "
-                    f"{st['min']:.2f}x / {st['max']:.2f}x | {b['vxcFaster']} | {b['tie']} | {b['vxcSlower']} |"
+                    f"{st['min']:.2f}x / {st['max']:.2f}x | {b['vxcFaster']} | {b['tie']} | {b['vxcSlower']} | {b['notAssessed']} |"
                 )
             else:
-                lines.append(f"| {phase} | {m_key} | - | - | - | 0 | 0 | 0 |")
+                lines.append(f"| {phase} | {m_key} | - | - | - | 0 | 0 | 0 | 0 |")
     lines.append("")
 
     # Strict global-modal-CPU cross-check
@@ -453,16 +568,19 @@ def render_markdown(summary, max_excluded_rows=None):
             f"{gmc['comparableRepos']} repos):** "
             f"cold median wall **{fmt_num((gmc['cold']['wall']['stats'] or {}).get('median'), 2)}x**, "
             f"CPU **{fmt_num((gmc['cold']['cpu']['stats'] or {}).get('median'), 2)}x**, "
-            f"RSS **{fmt_num((gmc['cold']['rss']['stats'] or {}).get('median'), 2)}x**; "
+            f"Mem **{fmt_num((gmc['cold']['mem']['stats'] or {}).get('median'), 2)}x**; "
             f"warm median wall **{fmt_num((gmc['warm']['wall']['stats'] or {}).get('median'), 2)}x**, "
             f"CPU **{fmt_num((gmc['warm']['cpu']['stats'] or {}).get('median'), 2)}x**, "
-            f"RSS **{fmt_num((gmc['warm']['rss']['stats'] or {}).get('median'), 2)}x**."
+            f"Mem **{fmt_num((gmc['warm']['mem']['stats'] or {}).get('median'), 2)}x**."
         )
         lines.append("")
 
     # Repositories where vxc is slower
     lines.append("## Repositories where vxc is slower (wall time, outside A/A noise)")
     lines.append("")
+    if not aa["assessed"]:
+        lines.append("Not assessed: noise band not measured.")
+        lines.append("")
     for phase in ("cold", "warm"):
         slower = summary["slowerRepos"][phase]
         lines.append(f"### {phase.capitalize()} ({len(slower)})")
@@ -470,13 +588,13 @@ def render_markdown(summary, max_excluded_rows=None):
         if not slower:
             lines.append("None.")
         else:
-            lines.append("| Repository | CPU model | golangci med (s) | vxc med (s) | Wall ratio | CPU ratio | RSS ratio |")
+            lines.append("| Repository | CPU model | golangci med (s) | vxc med (s) | Wall ratio | CPU ratio | Mem ratio |")
             lines.append("| --- | --- | --- | --- | --- | --- | --- |")
             for item in slower:
                 lines.append(
                     f"| {item['repo']} | {item['cpuModel']} | {fmt_num(item['golangciWallMedS'], 2)} | "
                     f"{fmt_num(item['vxcWallMedS'], 2)} | {fmt_num(item['wallRatio'], 2)}x | "
-                    f"{fmt_num(item['cpuRatio'], 2)}x | {fmt_num(item['rssRatio'], 2)}x |"
+                    f"{fmt_num(item['cpuRatio'], 2)}x | {fmt_num(item['memRatio'], 2)}x |"
                 )
         lines.append("")
 
@@ -486,21 +604,21 @@ def render_markdown(summary, max_excluded_rows=None):
         lines.append("")
         lines.append(
             "| Repository | CPU model | N (gl/vx) | golangci wall min/med/max (s) | vxc wall min/med/max (s) | "
-            "Wall ratio | CPU ratio | RSS ratio | Status |"
+            "Wall ratio | CPU ratio | Mem ratio | Status |"
         )
         lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
         for r in summary["repos"]:
             if not r["comparable"]:
                 reason = (r["reason"] or "not comparable").replace("|", "/")[:120]
-                lines.append(f"| {r['repo']} | - | 0/0 | - | - | - | - | - | not comparable: {reason} |")
+                lines.append(f"| {r['repo']} | - | 0/0 | - | - | - | - | - | {r['notComparableKind']}: {reason} |")
                 continue
             p = r[phase]
             lines.append(
-                f"| {r['repo']} | {r['cpuModel']} | {r['validRuns']['golangci']}/{r['validRuns']['vxc']} | "
+                f"| {r['repo']}{'*' if r.get('vxlintDelegated') else ''} | {r['cpuModel']} | {r['validRuns']['golangci']}/{r['validRuns']['vxc']} | "
                 f"{fmt_triplet(p['golangci']['wallS'], 2)} | {fmt_triplet(p['vxc']['wallS'], 2)} | "
                 f"{fmt_ratio(p['ratio']['wall'], p['verdict']['wall'])} | "
                 f"{fmt_ratio(p['ratio']['cpu'], p['verdict']['cpu'])} | "
-                f"{fmt_ratio(p['ratio']['rss'], p['verdict']['rss'])} | comparable |"
+                f"{fmt_ratio(p['ratio']['mem'], p['verdict']['mem'])} | comparable |"
             )
         lines.append("")
 
@@ -570,6 +688,21 @@ def main():
         json.dump(records, f, indent=2)
         f.write("\n")
 
+    vcpu_excluded = []
+    kept = []
+    for r in records:
+        m = r.get("machine") or {}
+        if int(m.get("vcpus") or 0) == EXPECTED_VCPUS:
+            kept.append(r)
+        else:
+            vcpu_excluded.append({
+                "repo": r["repo"], "run": r["run"], "tool": r["tool"], "slot": r.get("slot", "main"),
+                "cpuModel": f"{m.get('cpuModel')} (vcpus={m.get('vcpus')}, expected {EXPECTED_VCPUS})",
+                "selectedCpuModel": None, "vcpus": m.get("vcpus"), "ramMiB": m.get("ramMiB"),
+            })
+    records = kept
+    all_failures = collect_failures(records)
+
     # Hardware inventory
     cpu_counter = Counter()
     cpu_rams = defaultdict(list)
@@ -613,7 +746,7 @@ def main():
 
     repo_entries = []
     global_modal_repo_entries = []
-    excluded_cpu_jobs = []
+    excluded_cpu_jobs = list(vcpu_excluded)
     not_comparable_repos = []
 
     for rp in plan["repos"]:
@@ -636,6 +769,7 @@ def main():
         vx_all = sorted(by_repo[repo]["vxc"], key=lambda x: x["run"])
 
         base = {
+            "vxlintDelegated": any(r.get("vxlintDelegated") for r in vx_all),
             "repo": repo,
             "slug": rp["slug"],
             "commit": rp["commit"],
@@ -644,6 +778,18 @@ def main():
             "goFiles": rp.get("goFiles", 0),
             "parity": p_info,
         }
+
+        main_failures = collect_failures(gl_all + vx_all)
+        if main_failures:
+            reason = "; ".join(dict.fromkeys(
+                f"{f['tool']} {f['phase']} {f['reason']}" for f in main_failures
+            ))
+            entry = dict(base, comparable=False, status="tool-failed", notComparableKind="tool-failed", reason=reason,
+                         failures=main_failures, cpuModel=None, vcpus=None,
+                         validRuns={"golangci": 0, "vxc": 0}, excludedRuns=[], cold=None, warm=None)
+            repo_entries.append(entry)
+            not_comparable_repos.append({"repo": repo, "kind": "tool-failed", "reason": reason})
+            continue
 
         if p_entry is None:
             reason = "repository missing from parity summary"
@@ -756,6 +902,19 @@ def main():
                 excluded_runs.append(dict(ex_item, kind="cpu-mismatch",
                                           reason=f"different CPU model (got {cpu_key(r)[0]}, selected {shared_cpu[0]})"))
 
+        if len(gl_use) < MIN_RUNS or len(vx_use) < MIN_RUNS:
+            reason = (
+                f"fewer than {MIN_RUNS} valid runs on the shared CPU "
+                f"(golangci={len(gl_use)}, vxc={len(vx_use)})"
+            )
+            entry = dict(base, comparable=False, status="not comparable", notComparableKind="too-few-runs", reason=reason,
+                         cpuModel=shared_cpu[0], vcpus=shared_cpu[1],
+                         validRuns={"golangci": len(gl_use), "vxc": len(vx_use)},
+                         excludedRuns=excluded_runs, cold=None, warm=None)
+            repo_entries.append(entry)
+            not_comparable_repos.append({"repo": repo, "kind": "too-few-runs", "reason": reason})
+            continue
+
         cold_block = compute_phase_block(gl_use, vx_use, "cold", noise_band["cold"])
         warm_block = compute_phase_block(gl_use, vx_use, "warm", noise_band["warm"])
 
@@ -787,13 +946,18 @@ def main():
 
     # Also include A/A-slot excluded CPU jobs (main-slot ones are already listed above)
     seen_ex = {(j["repo"], j["run"], j["tool"], j["slot"]) for j in excluded_cpu_jobs}
+    sel_cpu = {
+        (rn, tn): te.get("cpuModel")
+        for rn, re_ in aa["repos"].items()
+        for tn, te in re_["tools"].items()
+    }
     for j in aa["excludedJobs"]:
         key = (j["repo"], j["run"], j["tool"], j["slot"])
         if "CPU model" in j.get("reason", "") and key not in seen_ex:
             seen_ex.add(key)
             excluded_cpu_jobs.append({
                 "repo": j["repo"], "run": j["run"], "tool": j["tool"], "slot": j["slot"],
-                "cpuModel": j["cpuModel"], "selectedCpuModel": aa["tools"].get(j["tool"], {}).get("cpuModel"),
+                "cpuModel": j["cpuModel"], "selectedCpuModel": sel_cpu.get((j["repo"], j["tool"])),
                 "vcpus": j["vcpus"], "ramMiB": j.get("ramMiB"),
             })
 
@@ -811,12 +975,12 @@ def main():
                     "vxcWallMedS": r[phase]["vxc"]["wallS"]["median"],
                     "wallRatio": r[phase]["ratio"]["wall"],
                     "cpuRatio": r[phase]["ratio"]["cpu"],
-                    "rssRatio": r[phase]["ratio"]["rss"],
+                    "memRatio": r[phase]["ratio"]["mem"],
                 })
         slower_repos[phase].sort(key=lambda x: x["wallRatio"] if x["wallRatio"] is not None else 999)
 
     runs_req = plan["runs"]
-    header = f"GitHub-hosted 4-vCPU runners, separate jobs per tool, {runs_req} runs, median; indicative"
+    header = f"GitHub-hosted {EXPECTED_VCPUS}-vCPU runners, separate jobs per tool, {runs_req} runs, median; indicative"
 
     summary = {
         "schema": "vxaccept-bench/summary/1",
@@ -834,11 +998,13 @@ def main():
         },
         "hardware": {
             "totalJobs": len(records),
+            "vcpuExcludedJobs": len(vcpu_excluded),
             "globalModalCpuModel": global_modal_key[0],
             "globalModalVcpus": global_modal_key[1],
             "cpuBreakdown": cpu_breakdown,
         },
         "aa": aa,
+        "toolFailures": summarize_failures(all_failures),
         "overall": summarize_overall(repo_entries),
         "globalModalCpuOnly": summarize_overall(global_modal_repo_entries) if global_modal_repo_entries else None,
         "slowerRepos": slower_repos,

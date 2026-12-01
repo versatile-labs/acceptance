@@ -63,8 +63,12 @@ jobs:
           OUT: ${{ runner.temp }}/vxbench-out
           WORK_ROOT: ${{ runner.temp }}/vxbench-work
           RUNNER_LABEL: ubuntu-latest
-          PHASE_TIMEOUT_MIN: '150'
-        run: scripts/vxaccept/bench.sh "${{ matrix.r }}" "${{ matrix.t }}" "${{ inputs.run_num }}" "${{ matrix.l }}"
+          PHASE_TIMEOUT_MIN: '140'
+          BENCH_REPO: ${{ matrix.r }}
+          BENCH_TOOL: ${{ matrix.t }}
+          BENCH_RUN: ${{ inputs.run_num }}
+          BENCH_SLOT: ${{ matrix.l }}
+        run: scripts/vxaccept/bench.sh "$BENCH_REPO" "$BENCH_TOOL" "$BENCH_RUN" "$BENCH_SLOT"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -107,8 +111,12 @@ jobs:
           OUT: ${{ runner.temp }}/vxbench-out
           WORK_ROOT: ${{ runner.temp }}/vxbench-work
           RUNNER_LABEL: ubuntu-latest
-          PHASE_TIMEOUT_MIN: '150'
-        run: scripts/vxaccept/bench.sh "${{ matrix.r }}" "${{ matrix.t }}" "${{ inputs.run_num }}" "${{ matrix.l }}"
+          PHASE_TIMEOUT_MIN: '140'
+          BENCH_REPO: ${{ matrix.r }}
+          BENCH_TOOL: ${{ matrix.t }}
+          BENCH_RUN: ${{ inputs.run_num }}
+          BENCH_SLOT: ${{ matrix.l }}
+        run: scripts/vxaccept/bench.sh "$BENCH_REPO" "$BENCH_TOOL" "$BENCH_RUN" "$BENCH_SLOT"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -151,8 +159,12 @@ jobs:
           OUT: ${{ runner.temp }}/vxbench-out
           WORK_ROOT: ${{ runner.temp }}/vxbench-work
           RUNNER_LABEL: ubuntu-latest
-          PHASE_TIMEOUT_MIN: '150'
-        run: scripts/vxaccept/bench.sh "${{ matrix.r }}" "${{ matrix.t }}" "${{ inputs.run_num }}" "${{ matrix.l }}"
+          PHASE_TIMEOUT_MIN: '140'
+          BENCH_REPO: ${{ matrix.r }}
+          BENCH_TOOL: ${{ matrix.t }}
+          BENCH_RUN: ${{ inputs.run_num }}
+          BENCH_SLOT: ${{ matrix.l }}
+        run: scripts/vxaccept/bench.sh "$BENCH_REPO" "$BENCH_TOOL" "$BENCH_RUN" "$BENCH_SLOT"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

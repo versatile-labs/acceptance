@@ -2,8 +2,9 @@
 # Plans the matrices of one vxaccept-bench run from accept/repos.jsonl.
 # Usage: scripts/vxaccept/bench-plan.sh <dir holding accept/> [regex] [exclude regex] [runs]
 # Produces chunked matrices (at most 120 jobs per chunk, well below the 256 matrix job limit
-# and 21,000-character expression limit) for interleaved waves (odd: golangci then vxc; even:
-# vxc then golangci). Includes an A/A partner pair on gohugoio/hugo whenever hugo is selected.
+# and 21,000-character expression limit). Every wave runs each repository once per tool; the
+# odd and even arrays only differ in item order, which has no effect (separate runners).
+# Includes an A/A partner pair on gohugoio/hugo (big) and spf13/cobra (small) whenever selected.
 set -euo pipefail
 
 root=${1:?usage: $0 <dir holding accept/> [regex] [exclude regex] [runs]}
@@ -11,12 +12,12 @@ re=${2:-}
 ex=${3:-}
 runs=${4:-3}
 
-if ! [[ "$runs" =~ ^[0-9]+$ ]] || [ "$runs" -lt 1 ] || [ "$runs" -gt 5 ]; then
-  echo "bench-plan: runs must be an integer between 1 and 5 (got: $runs)" >&2
+if ! [[ "$runs" =~ ^[0-9]+$ ]] || [ "$runs" -lt 2 ] || [ "$runs" -gt 5 ]; then
+  echo "bench-plan: runs must be an integer between 2 and 5 (got: $runs)" >&2
   exit 1
 fi
 
-jq -sc --arg re "${re:-.}" --arg ex "$ex" --argjson runs "$runs" '
+jq -sc --argjson aa '["gohugoio/hugo", "spf13/cobra"]' --arg re "${re:-.}" --arg ex "$ex" --argjson runs "$runs" '
   def chunk3($arr; $n):
     {
       c1: {include: ($arr[0:$n])},
@@ -27,7 +28,7 @@ jq -sc --arg re "${re:-.}" --arg ex "$ex" --argjson runs "$runs" '
     [
       $repos[] as $r
       | ($tools[] | {r: $r.repo, s: $r.slug, t: ., l: "main", b: $r.big}),
-        (if $r.repo == "gohugoio/hugo" then
+        (if ($aa | index($r.repo)) != null then
           ($tools[] | {r: $r.repo, s: $r.slug, t: ., l: "aa", b: $r.big})
          else empty end)
     ];
@@ -76,7 +77,7 @@ jq -sc --arg re "${re:-.}" --arg ex "$ex" --argjson runs "$runs" '
         runs: $runs,
         count: ($repos | length),
         waveSize: ($odd | length),
-        aaIncluded: ([$repos[] | select(.repo == "gohugoio/hugo")] | length > 0),
+        aaIncluded: [$repos[] | select(.repo as $n | $aa | index($n) != null) | .repo],
         repos: $repos,
         odd: chunk3($odd; 120),
         even: chunk3($even; 120)

@@ -194,6 +194,7 @@ for d in "$GOCACHE" "$GOLANGCI_LINT_CACHE" "$XDG_CACHE_HOME"; do
 done
 
 effective_gover=$(cd "$workdir" && go env GOVERSION)
+effective_goroot=$(cd "$workdir" && go env GOROOT)
 runner_gover=$(go env GOVERSION)
 if [ "$effective_gover" = "$runner_gover" ]; then
   export GOTOOLCHAIN=local
@@ -255,6 +256,7 @@ run_phase() {
     fi
     gl_args+=(
       "--output.json.path=$raw_json"
+      --path-mode=abs
       --show-stats=false
       --issues-exit-code=1
       --max-issues-per-linter=0
@@ -291,8 +293,8 @@ run_phase() {
   local delegated=false
   [ -e "$deleg_file" ] && delegated=true
 
-  python3 - "$tool" "$code" "$time_file" "$raw_json" "$metrics_file" "$peak_file" "$events_file" "$mem_source" "$delegated" "$timeout_min" <<'PY'
-import hashlib
+  python3 -IB - "$tool" "$code" "$time_file" "$raw_json" "$metrics_file" "$peak_file" "$events_file" "$mem_source" "$delegated" "$timeout_min" \
+    "$here" "$workdir" "$tree" "$work_root" "$GOMODCACHE" "$effective_goroot" "${HOME:-}" <<'PY'
 import json
 import os
 import re
@@ -302,6 +304,11 @@ tool, exit_str, time_path, raw_path, out_path, peak_path, events_path, mem_sourc
 exit_code = int(exit_str)
 delegated = delegated_str == "true"
 limit_s = int(timeout_min) * 60
+helper_dir, workdir, *roots = sys.argv[11:]
+sys.path.insert(0, helper_dir)
+from bench_findings import parse_findings
+
+root_roles = zip(("REPO", "BENCH", "MODCACHE", "GOROOT", "HOME"), roots)
 
 def read_text(path):
     try:
@@ -319,8 +326,6 @@ def parse_cgroup(peak_file, events_file):
     if m:
         res["oomKills"] = int(m.group(1))
     return res
-
-FORMATTERS = {"gofmt", "gofumpt", "goimports", "gci", "golines"}
 
 def parse_time(path):
     res = {"wallS": None, "userS": None, "sysS": None, "cpuS": None, "maxRssKiB": None, "rssMiB": None}
@@ -350,73 +355,8 @@ def parse_time(path):
         res["rssMiB"] = round(kib / 1024.0, 2)
     return res
 
-def parse_findings(path, tool_name):
-    if not os.path.exists(path) or os.path.getsize(path) == 0:
-        return {"jsonValid": False, "findings": None, "formatterFindings": None, "totalFindings": None, "findingsSha256": None, "byLinter": {}}
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
-            data = json.load(f)
-    except Exception:
-        return {"jsonValid": False, "findings": None, "formatterFindings": None, "totalFindings": None, "findingsSha256": None, "byLinter": {}}
-
-    items = []
-    if tool_name == "golangci":
-        if not isinstance(data, dict):
-            return {"jsonValid": False, "findings": None, "formatterFindings": None, "totalFindings": None, "findingsSha256": None, "byLinter": {}}
-        raw_issues = data.get("Issues") or []
-        for iss in raw_issues:
-            pos = iss.get("Pos") or {}
-            linter = str(iss.get("FromLinter") or "")
-            items.append((
-                str(pos.get("Filename") or ""),
-                int(pos.get("Line") or 0),
-                int(pos.get("Column") or 0),
-                linter,
-                str(iss.get("Text") or ""),
-            ))
-    else:
-        if data is None:
-            raw_issues = []
-        elif isinstance(data, list):
-            raw_issues = data
-        else:
-            return {"jsonValid": False, "findings": None, "formatterFindings": None, "totalFindings": None, "findingsSha256": None, "byLinter": {}}
-        for iss in raw_issues:
-            rule = str(iss.get("rule") or "")
-            items.append((
-                str(iss.get("file") or ""),
-                int(iss.get("line") or 0),
-                int(iss.get("col") or 0),
-                rule,
-                str(iss.get("message") or ""),
-            ))
-
-    findings_n = 0
-    fmt_n = 0
-    by_linter = {}
-    canonical = []
-    for fn, ln, col, linter, msg in items:
-        base = linter.split("/", 1)[0]
-        if linter in FORMATTERS or base in FORMATTERS or (linter.startswith("fmt/") and linter[4:] in FORMATTERS):
-            fmt_n += 1
-        else:
-            findings_n += 1
-        by_linter[linter] = by_linter.get(linter, 0) + 1
-        canonical.append(json.dumps([fn, ln, col, linter, msg], separators=(",", ":"), ensure_ascii=True))
-
-    canonical.sort()
-    h = hashlib.sha256("\n".join(canonical).encode("utf-8")).hexdigest()
-    return {
-        "jsonValid": True,
-        "findings": findings_n,
-        "formatterFindings": fmt_n,
-        "totalFindings": findings_n + fmt_n,
-        "findingsSha256": h,
-        "byLinter": dict(sorted(by_linter.items())),
-    }
-
 tm = parse_time(time_path)
-fm = parse_findings(raw_path, tool)
+fm = parse_findings(raw_path, tool, workdir, root_roles)
 cg = parse_cgroup(peak_path, events_path)
 
 oom = bool(cg["oomKills"])

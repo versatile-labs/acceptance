@@ -27,7 +27,8 @@ def phase(wall, cpu, mem, status="ok", reason=None, delegated=None):
     return {
         "exit": 1, "status": status, "failReason": reason, "oom": reason == "oom", "delegated": delegated,
         "wallS": wall, "cpuS": cpu, "memMiB": mem, "rssMiB": None if mem is None else mem / 2,
-        "jsonValid": True, "findings": 3, "formatterFindings": 0, "totalFindings": 3, "findingsSha256": "h",
+        "jsonValid": True, "findings": 3, "formatterFindings": 0, "totalFindings": 3,
+        "findingsFingerprintVersion": 1, "findingsSha256": "a" * 64, "byLinter": {"unused": 3},
     }
 
 
@@ -49,7 +50,7 @@ def parity_entry(repo):
     return {"repo": repo, "path": "vxc-readthrough", "verdict": "identical", "failed": [], "golangci": side, "vxc": side}
 
 
-def run_agg(records, repos, with_aa_noise=True):
+def run_agg(records, repos, parity=None):
     tmp = tempfile.mkdtemp()
     rec_dir = os.path.join(tmp, "records")
     for i, r in enumerate(records):
@@ -58,7 +59,7 @@ def run_agg(records, repos, with_aa_noise=True):
         dump(r, os.path.join(d, "record.json"))
     plan = {"runs": 2, "repos": [{"repo": r, "slug": r.replace("/", "__"), "commit": "c"} for r in repos]}
     dump(plan, os.path.join(tmp, "plan.json"))
-    dump({"repos": [parity_entry(r) for r in repos]}, os.path.join(tmp, "parity.json"))
+    dump({"repos": parity if parity is not None else [parity_entry(r) for r in repos]}, os.path.join(tmp, "parity.json"))
     dump({"tag": "vxaccept-test", "commit": "0" * 40}, os.path.join(tmp, "meta.json"))
     out = os.path.join(tmp, "out")
     subprocess.run(
@@ -86,6 +87,61 @@ def by_repo(summary):
 
 
 class BenchAggregate(unittest.TestCase):
+    def test_same_count_at_different_locations_has_no_ratio(self):
+        records = pair("x/shifted", 20.0, 10.0)
+        for r in records:
+            if r["tool"] == "vxc":
+                for phase_name in ("cold", "warm"):
+                    r[phase_name]["findingsSha256"] = "b" * 64
+        summary, report = run_agg(records, ["x/shifted"])
+        row = by_repo(summary)["x/shifted"]
+        self.assertFalse(row["comparable"])
+        self.assertEqual(row["notComparableKind"], "same-work")
+        self.assertIn("diagnostics differ between tools", row["reason"])
+        self.assertIn("diagnostics differ between tools", report)
+        self.assertIsNone(row["cold"])
+        self.assertIsNone(row["warm"])
+
+    def test_parity_waivers_do_not_allow_32_against_zero(self):
+        repo = "TheAlgorithms/Go"
+        records = pair(repo, 20.0, 10.0)
+        reference = parity_entry(repo)
+        reference["golangci"] = {"findings": 32, "lintExit": 1}
+        reference["vxc"] = {"findings": 0, "lintExit": 0}
+        for r in records:
+            side = reference[r["tool"]]
+            for phase_name in ("cold", "warm"):
+                r[phase_name].update(exit=side["lintExit"], findings=side["findings"],
+                                     totalFindings=side["findings"],
+                                     findingsSha256=("a" if r["tool"] == "golangci" else "b") * 64)
+        summary, _ = run_agg(records, [repo], parity=[reference])
+        row = by_repo(summary)[repo]
+        self.assertFalse(row["comparable"])
+        self.assertIsNone(row["cold"])
+
+    def test_legacy_missing_and_unstable_fingerprints_are_not_comparable(self):
+        cases = {
+            "legacy": {"findingsFingerprintVersion": None},
+            "missing": {"findingsSha256": None},
+            "unstable": {"findingsSha256": "b" * 64},
+        }
+        for name, changes in cases.items():
+            with self.subTest(name=name):
+                records = pair("x/record", 20.0, 10.0)
+                records[0]["warm"].update(changes)
+                summary, _ = run_agg(records, ["x/record"])
+                self.assertIsNone(by_repo(summary)["x/record"]["cold"])
+
+    def test_equal_typecheck_errors_are_not_comparable(self):
+        records = pair("x/broken", 20.0, 10.0)
+        for r in records:
+            for phase_name in ("cold", "warm"):
+                r[phase_name]["byLinter"] = {"typecheck": 3}
+        summary, _ = run_agg(records, ["x/broken"])
+        row = by_repo(summary)["x/broken"]
+        self.assertFalse(row["comparable"])
+        self.assertIn("typecheck", row["reason"])
+
     def test_tool_failed_noise_floor_and_delegated(self):
         recs = pair("x/aa", 20.0, 10.0, aa=True, delegated=True)
         recs += pair("x/ok", 20.0, 10.0)
@@ -129,6 +185,17 @@ class BenchAggregate(unittest.TestCase):
         summary, _ = run_agg(recs, ["x/aa"])
         self.assertIsNone(summary["aa"]["noiseBand"]["cold"]["mem"])
         self.assertTrue(summary["aa"]["assessed"])
+
+    def test_aa_does_not_learn_a_noise_band_from_different_diagnostics(self):
+        recs = pair("x/aa", 20.0, 10.0, aa=True)
+        for r in recs:
+            if r["slot"] == "aa":
+                for phase_name in ("cold", "warm"):
+                    r[phase_name]["findingsSha256"] = "b" * 64
+        summary, _ = run_agg(recs, ["x/aa"])
+        self.assertFalse(summary["aa"]["assessed"])
+        self.assertTrue(by_repo(summary)["x/aa"]["comparable"])
+        self.assertTrue(all("differ across A/A" in r["reason"] for r in summary["aa"]["excludedJobs"]))
 
     def test_single_run_is_not_comparable(self):
         recs = pair("x/aa", 20.0, 10.0, aa=True) + pair("x/one", 20.0, 10.0, runs=(1,))

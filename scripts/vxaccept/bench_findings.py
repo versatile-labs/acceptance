@@ -1,0 +1,97 @@
+"""Fingerprint the full diagnostic multiset without parity waivers."""
+
+import hashlib
+import json
+import os
+import re
+from collections import Counter
+
+
+# Keep these spelling aliases in sync with vxc's bench/app/accept/side.go.
+VXLINT_RULE_ALIASES = {
+    "no-init": "gochecknoinits",
+    "forbid-call": "forbidigo",
+    "deny-import": "depguard",
+    "import-policy": "depguard",
+    "max-line-length": "lll",
+    "named-result": "nonamedreturns",
+    "blank-assign": "dogsled",
+    "file-header": "goheader",
+    "decl-groups": "grouper",
+    "nolint-unused": "nolintlint",
+}
+FORMATTERS = {"gci", "gofmt", "gofumpt", "goimports", "golines", "swaggo"}
+
+
+def diagnostic_rows(data, tool):
+    if tool == "golangci":
+        if not isinstance(data, dict) or "Issues" not in data:
+            raise ValueError("golangci-lint JSON has no Issues field")
+        data = data["Issues"]
+    if data is None:
+        return
+    if not isinstance(data, list):
+        raise ValueError("expected an array or null")
+
+    for issue in data:
+        if not isinstance(issue, dict):
+            raise ValueError("expected a diagnostic object")
+        if tool == "golangci":
+            pos = issue.get("Pos")
+            if not isinstance(pos, dict):
+                raise ValueError("expected a diagnostic position")
+            file, line, col = (pos.get(key) for key in ("Filename", "Line", "Column"))
+            rule, message = issue.get("FromLinter"), issue.get("Text")
+        else:
+            file, line, col, rule, message = (issue.get(key) for key in ("file", "line", "col", "rule", "message"))
+            if isinstance(rule, str):
+                rule = VXLINT_RULE_ALIASES.get(rule, rule)
+                if rule.startswith("fmt/") and rule[4:] in FORMATTERS:
+                    rule = rule[4:]
+        if not all(isinstance(value, str) and value for value in (file, rule, message)):
+            raise ValueError("missing diagnostic file, rule or message")
+        if not all(type(value) is int and value >= 0 for value in (line, col)):
+            raise ValueError("expected non-negative integer diagnostic positions")
+        yield file, line, col, rule, message
+
+
+def parse_findings(path, tool, workdir, roots=()):
+    # Use distinct roles for roots relocated between jobs. Prefer nested roots.
+    prefixes = {}
+    for role, root in roots:
+        if root and root != "/":
+            prefixes.setdefault(os.path.normpath(root), f"<{role}>")
+    ordered = sorted(prefixes, key=len, reverse=True)
+    pattern = None
+    if ordered:
+        pattern = re.compile(
+            r"(?<![\w/])(" + "|".join(map(re.escape, ordered)) + r""")(?=$|[/\s:),;\]"'])"""
+        )
+
+    def scrub(text):
+        return pattern.sub(lambda match: prefixes[match[1]], text) if pattern else text
+
+    try:
+        with open(path, encoding="utf-8") as source:
+            rows = [
+                (scrub(os.path.normpath(os.path.join(workdir, file))), line, col, rule, scrub(message))
+                for file, line, col, rule, message in diagnostic_rows(json.load(source), tool)
+            ]
+    except (OSError, ValueError) as exc:
+        return {
+            "jsonValid": False, "findingsError": str(exc), "findings": None,
+            "formatterFindings": None, "totalFindings": None, "findingsSha256": None, "byLinter": {},
+        }
+
+    by_linter = Counter(row[3] for row in rows)
+    formatter_count = sum(count for rule, count in by_linter.items() if rule.split("/", 1)[0] in FORMATTERS)
+    canonical = json.dumps(sorted(rows), separators=(",", ":"), ensure_ascii=True)
+    return {
+        "jsonValid": True,
+        "findings": len(rows) - formatter_count,
+        "formatterFindings": formatter_count,
+        "totalFindings": len(rows),
+        "findingsFingerprintVersion": 1,
+        "findingsSha256": hashlib.sha256(canonical.encode("ascii")).hexdigest(),
+        "byLinter": dict(sorted(by_linter.items())),
+    }

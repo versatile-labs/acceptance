@@ -4,8 +4,8 @@
 Fairness rules enforced:
 - Same work: a cell counts only if the parity run (vxc-readthrough) had verdict == "identical"
   (no failed sides) AND both tools' measured runs (cold and warm) match the parity run's lint
-  exit code and findings counts, and cold == warm findings hash. Otherwise marked "not comparable"
-  and excluded from medians.
+  exit code and findings counts. The measured diagnostics must also match across both tools
+  and across runs, without applying parity waivers. Typecheck failures are not comparable.
 - Same machine type: records CPU model, vCPU count, and RAM per job. For each repository (and
   for the A/A check), selects a single shared (cpuModel, vcpus) across both tools and excludes
   jobs that landed on a different CPU model from the medians, listing every excluded job.
@@ -25,6 +25,7 @@ import glob
 import json
 import math
 import os
+import re
 import statistics
 import sys
 from collections import Counter, defaultdict
@@ -115,14 +116,17 @@ def check_record_same_work(rec, parity_entry):
         return False, f"{tool} cold status={cold.get('status')} exit={cold.get('exit')}"
     if warm.get("status") != "ok":
         return False, f"{tool} warm status={warm.get('status')} exit={warm.get('exit')}"
-    if not rec.get("coldWarmFindingsMatch"):
-        return (
-            False,
-            f"{tool} cold!=warm findings (cold={cold.get('totalFindings')}/{cold.get('exit')}, "
-            f"warm={warm.get('totalFindings')}/{warm.get('exit')})",
-        )
-
     for phase_name, ph in (("cold", cold), ("warm", warm)):
+        fingerprint = ph.get("findingsSha256")
+        if (
+            ph.get("jsonValid") is not True
+            or ph.get("findingsFingerprintVersion") != 1
+            or not isinstance(fingerprint, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", fingerprint)
+        ):
+            return False, f"{tool} {phase_name} missing current normalized diagnostics fingerprint"
+        if any(rule.split("/", 1)[0] == "typecheck" and count for rule, count in (ph.get("byLinter") or {}).items()):
+            return False, f"{tool} {phase_name} reported typecheck diagnostics"
         if exp_exit is not None and ph.get("exit") != exp_exit:
             return False, f"{tool} {phase_name} exit={ph.get('exit')} != parity {exp_exit}"
         if exp_total is not None and ph.get("totalFindings") != exp_total:
@@ -140,6 +144,9 @@ def check_record_same_work(rec, parity_entry):
                 False,
                 f"{tool} {phase_name} formatterFindings={ph.get('formatterFindings')} != parity {exp_fmt}",
             )
+
+    if not rec.get("coldWarmFindingsMatch") or cold["findingsSha256"] != warm["findingsSha256"]:
+        return False, f"{tool} cold and warm diagnostics differ"
 
     return True, ""
 
@@ -255,6 +262,15 @@ def compute_aa(records, parity_map, global_modal_key):
                         "cpuModel": cpu_key(r)[0], "vcpus": cpu_key(r)[1],
                         "ramMiB": (r.get("machine") or {}).get("ramMiB"),
                     })
+
+            if len({r["cold"]["findingsSha256"] for r in m_use + a_use}) > 1:
+                for r in m_use + a_use:
+                    excluded.append({
+                        "repo": r["repo"], "run": r["run"], "tool": tool, "slot": r["slot"],
+                        "reason": "normalized diagnostics differ across A/A runs",
+                        "cpuModel": shared_cpu[0], "vcpus": shared_cpu[1],
+                    })
+                m_use, a_use = [], []
 
             m_by_run = {r["run"]: r for r in m_use}
             a_by_run = {r["run"]: r for r in a_use}
@@ -850,13 +866,21 @@ def main():
                     "ramMiB": (r.get("machine") or {}).get("ramMiB"),
                 })
 
-        # Verify findings hashes are consistent across valid runs of each tool
-        if len({r["cold"]["findingsSha256"] for r in gl_ok}) > 1:
+        # Cold and warm already match within each record. Compare full multisets,
+        # not just each tool's own counts against the parity reference.
+        gl_hashes = {r["cold"]["findingsSha256"] for r in gl_ok}
+        vx_hashes = {r["cold"]["findingsSha256"] for r in vx_ok}
+        if len(gl_hashes) > 1:
             sw_errors.append("golangci findings hash differed across runs")
             gl_ok = []
-        if len({r["cold"]["findingsSha256"] for r in vx_ok}) > 1:
+        if len(vx_hashes) > 1:
             sw_errors.append("vxc findings hash differed across runs")
             vx_ok = []
+        if gl_ok and vx_ok and gl_hashes != vx_hashes:
+            sw_errors.append(
+                "normalized diagnostics differ between tools "
+                f"(golangci={gl_ok[0]['cold']['totalFindings']}, vxc={vx_ok[0]['cold']['totalFindings']})"
+            )
 
         # Strict: if ANY run failed same-work or either side has 0 valid runs -> not comparable
         if not gl_ok or not vx_ok or sw_errors:

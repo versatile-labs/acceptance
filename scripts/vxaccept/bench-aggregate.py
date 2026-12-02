@@ -156,27 +156,18 @@ def cpu_key(rec):
     return (str(m.get("cpuModel") or "unknown"), int(m.get("vcpus") or 0))
 
 
-def pick_shared_cpu(recs_a, recs_b, global_modal_key):
-    """Picks the best (cpuModel, vcpus) present in both lists."""
-    by_a = defaultdict(list)
-    by_b = defaultdict(list)
-    for r in recs_a:
-        by_a[cpu_key(r)].append(r)
-    for r in recs_b:
-        by_b[cpu_key(r)].append(r)
-    shared = set(by_a.keys()) & set(by_b.keys())
+def pick_shared_cpu(recs_a, recs_b):
+    """Return a unique best shared CPU and an explanation if none can be chosen."""
+    by_a = Counter(cpu_key(r) for r in recs_a)
+    by_b = Counter(cpu_key(r) for r in recs_b)
+    shared = by_a.keys() & by_b.keys()
     if not shared:
-        return None
-    best = max(
-        shared,
-        key=lambda k: (
-            min(len(by_a[k]), len(by_b[k])),
-            len(by_a[k]) + len(by_b[k]),
-            1 if k == global_modal_key else 0,
-            k[0],
-        ),
-    )
-    return best
+        return None, "no shared CPU model"
+    size = max(min(by_a[k], by_b[k]) for k in shared)
+    best = sorted(k for k in shared if min(by_a[k], by_b[k]) == size)
+    if len(best) != 1:
+        return None, f"ambiguous shared CPU cohorts ({size} runs per side on {best})"
+    return best[0], ""
 
 
 def compute_phase_block(gl_recs, vx_recs, phase, noise_for_phase):
@@ -206,7 +197,7 @@ def compute_phase_block(gl_recs, vx_recs, phase, noise_for_phase):
     return {"golangci": gl_b, "vxc": vx_b, "ratio": ratios, "verdict": verdicts, "vxlintDelegated": delegated}
 
 
-def compute_aa(records, parity_map, global_modal_key):
+def compute_aa(records, parity_map):
     aa_repos = sorted({r["repo"] for r in records if r.get("slot") == "aa"})
     result = {
         "repos": {},
@@ -237,12 +228,12 @@ def compute_aa(records, parity_map, global_modal_key):
                 elif r["slot"] == "aa":
                     aa_ok.append(r)
 
-            shared_cpu = pick_shared_cpu(main_ok, aa_ok, global_modal_key)
+            shared_cpu, cpu_problem = pick_shared_cpu(main_ok, aa_ok)
             if shared_cpu is None:
                 for r in main_ok + aa_ok:
                     excluded.append({
                         "repo": r["repo"], "run": r["run"], "tool": tool, "slot": r["slot"],
-                        "reason": "no shared CPU model between main and aa",
+                        "reason": f"{cpu_problem} between main and aa",
                         "cpuModel": cpu_key(r)[0], "vcpus": cpu_key(r)[1],
                     })
                 result["repos"][aa_repo]["tools"][tool] = {
@@ -751,7 +742,7 @@ def main():
     ]
 
     # A/A check on gohugoio/hugo
-    aa = compute_aa(records, parity_map, global_modal_key)
+    aa = compute_aa(records, parity_map)
     noise_band = aa["noiseBand"]
 
     # Group main records by repo
@@ -893,11 +884,11 @@ def main():
             continue
 
         # Same-CPU selection
-        shared_cpu = pick_shared_cpu(gl_ok, vx_ok, global_modal_key)
+        shared_cpu, cpu_problem = pick_shared_cpu(gl_ok, vx_ok)
         if shared_cpu is None:
             gl_cpus = sorted({cpu_key(r)[0] for r in gl_ok})
             vx_cpus = sorted({cpu_key(r)[0] for r in vx_ok})
-            reason = f"no shared CPU model (golangci={gl_cpus}, vxc={vx_cpus})"
+            reason = f"{cpu_problem} (golangci={gl_cpus}, vxc={vx_cpus})"
             for r in gl_ok + vx_ok:
                 ex_item = {
                     "repo": repo, "run": r["run"], "tool": r["tool"], "slot": r.get("slot", "main"),
@@ -977,7 +968,7 @@ def main():
     }
     for j in aa["excludedJobs"]:
         key = (j["repo"], j["run"], j["tool"], j["slot"])
-        if "CPU model" in j.get("reason", "") and key not in seen_ex:
+        if ("CPU model" in j.get("reason", "") or "CPU cohorts" in j.get("reason", "")) and key not in seen_ex:
             seen_ex.add(key)
             excluded_cpu_jobs.append({
                 "repo": j["repo"], "run": j["run"], "tool": j["tool"], "slot": j["slot"],

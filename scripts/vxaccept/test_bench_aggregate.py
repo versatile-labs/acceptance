@@ -50,14 +50,14 @@ def parity_entry(repo):
     return {"repo": repo, "path": "vxc-readthrough", "verdict": "identical", "failed": [], "golangci": side, "vxc": side}
 
 
-def run_agg(records, repos, parity=None):
+def run_agg(records, repos, parity=None, *, runs=2):
     tmp = tempfile.mkdtemp()
     rec_dir = os.path.join(tmp, "records")
     for i, r in enumerate(records):
         d = os.path.join(rec_dir, f"a{i}")
         os.makedirs(d)
         dump(r, os.path.join(d, "record.json"))
-    plan = {"runs": 2, "repos": [{"repo": r, "slug": r.replace("/", "__"), "commit": "c"} for r in repos]}
+    plan = {"runs": runs, "repos": [{"repo": r, "slug": r.replace("/", "__"), "commit": "c"} for r in repos]}
     dump(plan, os.path.join(tmp, "plan.json"))
     dump({"repos": parity if parity is not None else [parity_entry(r) for r in repos]}, os.path.join(tmp, "parity.json"))
     dump({"tag": "vxaccept-test", "commit": "0" * 40}, os.path.join(tmp, "meta.json"))
@@ -196,6 +196,21 @@ class BenchAggregate(unittest.TestCase):
         self.assertFalse(summary["aa"]["assessed"])
         self.assertTrue(by_repo(summary)["x/aa"]["comparable"])
         self.assertTrue(all("differ across A/A" in r["reason"] for r in summary["aa"]["excludedJobs"]))
+
+    def test_equal_size_cpu_cohorts_do_not_select_a_direction(self):
+        repo = "x/split-hardware"
+        for labels in (("CPU A", "CPU B"), ("CPU B", "CPU A")):
+            with self.subTest(labels=labels):
+                records = pair(repo, 4.0, 1.0, runs=(1, 2))
+                records += pair(repo, 1.0, 4.0, runs=(3, 4))
+                for record in records:
+                    record["machine"]["cpuModel"] = labels[record["run"] > 2]
+                summary, _ = run_agg(records, [repo], runs=4)
+                row = by_repo(summary)[repo]
+                self.assertFalse(row["comparable"])
+                self.assertIn("ambiguous shared CPU cohorts", row["reason"])
+                self.assertIsNone(row["cold"])
+                self.assertIsNone(row["warm"])
 
     def test_single_run_is_not_comparable(self):
         recs = pair("x/aa", 20.0, 10.0, aa=True) + pair("x/one", 20.0, 10.0, runs=(1,))

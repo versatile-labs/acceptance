@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Measures one repository x one tool x one run (cold and warm) in complete isolation.
+# Measures one repository x one tool x one run (cold, edit and noop) in complete isolation.
 # Usage: scripts/vxaccept/bench.sh <owner/name> <golangci|vxc> <run_num> <main|aa>
 # Env:
 #   TOOLS             scripts/vxaccept/tools.sh output dir
@@ -8,6 +8,7 @@
 #   WORK_ROOT         scratch workspace root (default: $RUNNER_TEMP/vxbench-work)
 #   RUNNER_LABEL      runner label recorded in record.json (default: ubuntu-latest)
 #   PHASE_TIMEOUT_MIN timeout per measured lint run in minutes (default: 140)
+#   VXBENCH_TIME      absolute path to GNU time for local runs (default: /usr/bin/time)
 #   DEBUG             set non-empty to trace
 set -uo pipefail
 [ -n "${DEBUG:-}" ] && set -x
@@ -33,18 +34,21 @@ work_root=${WORK_ROOT:-${RUNNER_TEMP:?set RUNNER_TEMP or WORK_ROOT}/vxbench-work
 runner_label=${RUNNER_LABEL:-ubuntu-latest}
 timeout_min=${PHASE_TIMEOUT_MIN:-140}
 slug=${repo//\//__}
-root=$tools/root/vxc
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 expected_vcpus=4
 
-mkdir -p "$out" "$work_root"
+mkdir -p "$out" "$work_root" || exit 1
+out=$(cd "$out" && pwd) || exit 1
+work_root=$(cd "$work_root" && pwd) || exit 1
+tools=$(cd "$tools" && pwd) || exit 1
+root=$tools/root/vxc
 
-# Ensure GNU /usr/bin/time is installed.
-if [ ! -x /usr/bin/time ]; then
+gnu_time=${VXBENCH_TIME:-/usr/bin/time}
+if [ "$gnu_time" = /usr/bin/time ] && [ ! -x "$gnu_time" ]; then
   echo "bench: installing GNU time"
   sudo apt-get update -qq && sudo apt-get install -y -qq time
 fi
-[ -x /usr/bin/time ] || { echo "bench: /usr/bin/time not available" >&2; exit 1; }
+[[ "$gnu_time" = /* && -x "$gnu_time" ]] || { echo "bench: GNU time not available at $gnu_time" >&2; exit 1; }
 
 vxc_commit=$(jq -r .commit "$tools/META.json")
 line=$(jq -c --arg r "$repo" 'select(.repo == $r)' "$root/accept/repos.jsonl")
@@ -70,7 +74,7 @@ fi
 ram_mib=$(awk '/^MemTotal:/ { printf "%d", $2/1024 }' /proc/meminfo)
 os_pretty=$(. /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-unknown}" || echo "unknown")
 kernel=$(uname -r)
-runner_go=$(go version)
+runner_go=$(GOTOOLCHAIN=local go version) || exit 1
 golangci_ver=$("$tools/golangci-lint" version 2>&1 | head -1)
 vxlint_sha=$(sha256sum "$tools/vxlint" | cut -d' ' -f1)
 golangci_sha=$(sha256sum "$tools/golangci-lint" | cut -d' ' -f1)
@@ -119,6 +123,16 @@ done
 [ "$clone_ok" = 1 ] || { echo "bench: failed to clone $repo @ $commit" >&2; exit 1; }
 head_sha=$(git -C "$tree" rev-parse HEAD)
 [ "$head_sha" = "$commit" ] || { echo "bench: checked out $head_sha, expected $commit" >&2; exit 1; }
+asset_dir=${VXBENCH_ASSETS_DIR:-}
+asset_sha=${VXBENCH_ASSETS_SHA256:-}
+assets_proof=()
+if [ -n "$asset_dir$asset_sha" ]; then
+  [ -n "$asset_dir" ] && [[ "$asset_sha" =~ ^[0-9a-f]{64}$ ]] || { echo "bench: invalid frozen asset inputs" >&2; exit 1; }
+  assets_count=$(python3 -IB "$here/bench_assets.py" install "$tree" "$asset_dir" "$asset_sha" "$repo" "$commit")     || { echo "bench: rejected frozen asset archive" >&2; exit 1; }
+  cp "$asset_dir/assets.json" "$out/assets.json" || exit 1
+  assets_proof=("$asset_sha")
+  echo "bench: installed $assets_count generated assets from $asset_sha outside timing"
+fi
 clone_wall=$(( $(date +%s) - t_clone0 ))
 
 workdir="$tree${subdir:+/$subdir}"
@@ -129,6 +143,15 @@ while IFS=$'\t' read -r k v; do
   [ -n "$k" ] || continue
   export "$k=$v"
 done < <(jq -r 'to_entries[] | [.key, (.value | tostring)] | @tsv' <<<"$env_json")
+
+# Archive the same explicit launch setting used by both tools and the A/A controls.
+gomaxprocs=${GOMAXPROCS:-$vcpus}
+if ! [[ "$gomaxprocs" =~ ^[1-9][0-9]{0,9}$ ]] || (( 10#$gomaxprocs > 2147483647 )); then
+  printf '%s\n' 'GOMAXPROCS must be a positive decimal integer for benchmarking' | tee "$out/setup-error.txt" >&2
+  exit 1
+fi
+export GOMAXPROCS="$gomaxprocs"
+echo "bench: GOMAXPROCS=$GOMAXPROCS"
 
 # Isolate GOPATH / GOMODCACHE and pre-download modules & any GOTOOLCHAIN outside timing.
 export GOPATH="$work_root/gopath"
@@ -162,16 +185,66 @@ mod_wall=$(( $(date +%s) - t_mod0 ))
 echo "bench: go mod download exit=$mod_exit wall=${mod_wall}s"
 [ "$mod_exit" = 0 ] || { echo "bench: go mod download failed, refusing to time with an open network" >&2; exit 1; }
 
-# Migrate v1 config on golangci side outside timing (same setup as parity).
-migrate_exit=0
-if [ "$tool" = golangci ] && [ "$config" != none ] && [ "$config_ver" = 1 ]; then
-  if (cd "$workdir" && golangci-lint migrate --skip-validation -c "$config") >"$out/migrate.log" 2>&1; then
-    migrate_exit=0
-  else
-    migrate_exit=$?
-    echo "bench: golangci-lint migrate exited $migrate_exit" >&2
-  fi
+# Bound the preflight to the same Go settings as the measured commands.
+# Migrating v1 on only one side can enable a different analyzer set.
+prep_fail() {
+  printf '%s\n' "$1" | tee "$out/setup-error.txt" >&2
+  exit 1
+}
+
+effective_gover=$(cd "$workdir" && go env GOVERSION) || prep_fail "could not resolve effective Go version"
+effective_goroot=$(cd "$workdir" && go env GOROOT) || prep_fail "could not resolve effective GOROOT"
+# The repository override is already exported. Probe the runner binary itself.
+runner_gover=$(GOTOOLCHAIN=local go env GOVERSION) || prep_fail "could not resolve runner Go version"
+if [ "$effective_gover" != "$runner_gover" ]; then
+  # Use the verified executable, not the download hand-off that requires GOSUMDB.
+  [ -x "$effective_goroot/bin/go" ] || prep_fail "prepared Go executable is unavailable offline"
+  export PATH="$effective_goroot/bin:$PATH"
 fi
+export GOPROXY=off GONOPROXY=none GOSUMDB=off GOTOOLCHAIN=local
+offline_gover=$(cd "$workdir" && go env GOVERSION) || prep_fail "could not resolve offline Go version"
+[ "$offline_gover" = "$effective_gover" ] || prep_fail "offline Go version differs from the project toolchain"
+offline_compiler=$(cd "$workdir" && go tool compile -V=full) || prep_fail "could not identify the offline Go compiler"
+case "$offline_compiler" in
+  "compile version $offline_gover"|"compile version $offline_gover "*) ;;
+  *) prep_fail "offline compiler differs from Go driver $offline_gover: $offline_compiler" ;;
+esac
+# An empty GOCACHE directory is not a cold build if Go can read an external cache.
+cache_program=$(cd "$workdir" && go env GOCACHEPROG) || prep_fail "could not verify Go build cache isolation"
+[ -z "$cache_program" ] || prep_fail "external Go build cache (GOCACHEPROG) is incompatible with isolated benchmark caches"
+
+config_sha=$(printf '%s\n' "no project config" | sha256sum | cut -d' ' -f1)
+build_tags=""
+test_packages=true
+if [ "$config" != none ]; then
+  [ "$config_ver" = 2 ] || prep_fail "v1 configuration requires a separate same-work migration gate"
+  [ -f "$workdir/$config" ] || prep_fail "missing project configuration: $config"
+  config_json=$(yq -o=json '.' "$workdir/$config") || prep_fail "could not read project config with yq v4"
+  build_tags=$(jq -er '(.run."build-tags" // []) | join(",")' <<<"$config_json") || prep_fail "invalid build tags in project config"
+  test_packages=$(jq -r '.run.tests != false' <<<"$config_json")
+  download_mode=$(jq -r '.run."modules-download-mode" // ""' <<<"$config_json")
+  case "$download_mode" in
+    "") ;;
+    mod|readonly|vendor) export GOFLAGS="${GOFLAGS:+$GOFLAGS }-mod=$download_mode";;
+    *) prep_fail "invalid module download mode in project config";;
+  esac
+  config_sha=$(sha256sum "$workdir/$config" | cut -d' ' -f1)
+fi
+go_list=(-deps -export '-json=ImportPath,Dir,DepOnly,ForTest,Module,GoFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles,SwigFiles,SwigCXXFiles,SysoFiles,TestGoFiles,XTestGoFiles,EmbedFiles,TestEmbedFiles,XTestEmbedFiles,Imports,ImportMap')
+[ "$test_packages" = false ] || go_list+=(-test)
+[ -z "$build_tags" ] || go_list+=("-tags=$build_tags")
+(cd "$workdir" && go env -json GOVERSION GOOS GOARCH CGO_ENABLED GOFLAGS GOEXPERIMENT) >"$work_root/go-env.raw.json" \
+  || prep_fail "could not capture the effective Go environment"
+jq --arg compiler "$offline_compiler" '. + {compiler: $compiler}' "$work_root/go-env.raw.json" >"$work_root/go-env.json" \
+  || prep_fail "could not capture the offline Go compiler identity"
+(cd "$workdir" && go list "${go_list[@]}" ./...) >"$work_root/packages.json" 2>"$out/go-list.log" \
+  || prep_fail "Go package preflight failed offline (go-list.log)"
+python3 -IB "$here/bench-workload.py" "$workdir" "$work_root/packages.json" "$work_root/go-env.json" \
+  "$out/workload.json" "$work_root/edit-file" "$config_sha" "$test_packages" "${assets_proof[@]}" \
+  || prep_fail "could not freeze the compiled workload or choose an edit file"
+workload_sha=$(sha256sum "$out/workload.json" | cut -d' ' -f1)
+edit_file=$(cat "$work_root/edit-file")
+[ -z "$(git -C "$tree" status --porcelain)" ] || prep_fail "package preflight modified the pinned source tree"
 
 # Wipe pre-download caches and create completely empty caches for the cold run.
 rm -rf "$pre_cache"
@@ -193,14 +266,6 @@ for d in "$GOCACHE" "$GOLANGCI_LINT_CACHE" "$XDG_CACHE_HOME"; do
   fi
 done
 
-effective_gover=$(cd "$workdir" && go env GOVERSION)
-runner_gover=$(go env GOVERSION)
-if [ "$effective_gover" = "$runner_gover" ]; then
-  export GOTOOLCHAIN=local
-else
-  export GOTOOLCHAIN=$effective_gover
-fi
-export GOPROXY=off
 echo "bench: timed runs offline: GOPROXY=off GOTOOLCHAIN=$GOTOOLCHAIN" | tee -a "$out/header.txt"
 
 scope=()
@@ -222,6 +287,28 @@ fi
 echo "bench: memory accounting: $mem_source" | tee -a "$out/header.txt"
 [ "$mem_source" != none ] || echo "::warning::bench: no cgroup v2 scope available, tree peak memory and OOM are not measured"
 
+tree_state() {
+  (
+    cd "$tree" || exit 1
+    git --no-optional-locks status --porcelain --untracked-files=all --ignored=matching &&
+      git diff --no-ext-diff --binary HEAD
+  ) | sha256sum | cut -d' ' -f1
+}
+
+# vxlint resolves golangci-lint with PATH. Trace only that timed process's
+# lookups, without sampling global process state or logging command arguments.
+peer_probe="$work_root/peer-probe"
+if [ "$tool" = vxc ]; then
+  mkdir -p "$peer_probe" || exit 1
+  cat >"$peer_probe/golangci-lint" <<'PEER_PROBE' || exit 1
+#!/bin/sh
+[ "${1:-}" = run ] && kind=lint || kind=other
+printf '%s\n' "$kind" >>"${VXBENCH_PEER_LOG:?}" || exit 126
+exec "${VXBENCH_PEER_REAL:?}" "$@"
+PEER_PROBE
+  chmod +x "$peer_probe/golangci-lint" || exit 1
+fi
+
 run_phase() {
   local phase=$1
   local raw_json="$work_root/${phase}.raw.json"
@@ -230,20 +317,17 @@ run_phase() {
   local stderr_file="$out/${phase}.stderr"
   local peak_file="$out/${phase}.memory.peak"
   local events_file="$out/${phase}.memory.events"
-  local deleg_file="$out/${phase}.delegated"
+  local peer_log="$out/${phase}.peer-executions"
   local metrics_file="$out/${phase}.metrics.json"
+  local findings_archive="$out/${phase}.findings.json.gz"
+  local before after
+  before=$(tree_state) || return 1
 
-  rm -f "$raw_json" "$time_file" "$stdout_file" "$stderr_file" "$peak_file" "$events_file" "$deleg_file" "$metrics_file"
+  rm -f "$raw_json" "$time_file" "$stdout_file" "$stderr_file" "$peak_file" "$events_file" "$peer_log" "$metrics_file" "$findings_archive"
   local code=0
   local runner=()
   if [ "$mem_source" != none ]; then
     runner=("${scope[@]}" "$here/cgrun.sh" "$peak_file" "$events_file" --)
-  fi
-
-  local poller=""
-  if [ "$tool" = vxc ]; then
-    ( while :; do pgrep -x golangci-lint >/dev/null && : >"$deleg_file"; sleep 0.3; done ) &
-    poller=$!
   fi
 
   if [ "$tool" = golangci ]; then
@@ -255,6 +339,7 @@ run_phase() {
     fi
     gl_args+=(
       "--output.json.path=$raw_json"
+      --path-mode=abs
       --show-stats=false
       --issues-exit-code=1
       --max-issues-per-linter=0
@@ -263,13 +348,16 @@ run_phase() {
       ./...
     )
     echo "bench: [$phase] golangci-lint ${gl_args[*]}"
-    (cd "$workdir" && "${runner[@]}" /usr/bin/time -v -o "$time_file" timeout --signal=INT --kill-after=120 "${timeout_min}m" golangci-lint "${gl_args[@]}") \
+    (cd "$workdir" && "${runner[@]}" "$gnu_time" -v -o "$time_file" timeout --signal=INT --kill-after=120 "${timeout_min}m" env "$tools/golangci-lint" "${gl_args[@]}") \
       >"$stdout_file" 2>"$stderr_file"
     code=$?
   else
     local vx_args=(-format json)
     if [ "$config" = none ]; then
       vx_args+=(-no-config)
+    else
+      # Measure the same configured workload even if vxlint would discover another config.
+      vx_args+=(-config "$config")
     fi
     vx_args+=(
       -max-issues-per-linter=0
@@ -277,31 +365,41 @@ run_phase() {
       -timeout=0
       .
     )
+    : >"$peer_log" || return 1
     echo "bench: [$phase] vxlint ${vx_args[*]}"
-    (cd "$workdir" && "${runner[@]}" /usr/bin/time -v -o "$time_file" timeout --signal=INT --kill-after=120 "${timeout_min}m" vxlint "${vx_args[@]}") \
+    (cd "$workdir" && "${runner[@]}" "$gnu_time" -v -o "$time_file" timeout --signal=INT --kill-after=120 "${timeout_min}m" \
+      env "PATH=$peer_probe:$PATH" "VXBENCH_PEER_LOG=$peer_log" "VXBENCH_PEER_REAL=$tools/golangci-lint" \
+      "$tools/vxlint" "${vx_args[@]}") \
       >"$raw_json" 2>"$stderr_file"
     code=$?
     : >"$stdout_file"
   fi
 
-  if [ -n "$poller" ]; then
-    kill "$poller" 2>/dev/null
-    wait "$poller" 2>/dev/null
-  fi
-  local delegated=false
-  [ -e "$deleg_file" ] && delegated=true
-
-  python3 - "$tool" "$code" "$time_file" "$raw_json" "$metrics_file" "$peak_file" "$events_file" "$mem_source" "$delegated" "$timeout_min" <<'PY'
-import hashlib
+  after=$(tree_state) || return 1
+  [ "$before" = "$after" ] || prep_fail "timed $phase command modified the checked-out tree"
+  python3 -IB - "$tool" "$code" "$time_file" "$raw_json" "$metrics_file" "$findings_archive" "$peak_file" "$events_file" "$mem_source" "$peer_log" "$timeout_min" \
+    "$here" "$workdir" "$tree" "$work_root" "$GOMODCACHE" "$effective_goroot" "${HOME:-}" <<'PY'
 import json
 import os
 import re
 import sys
 
-tool, exit_str, time_path, raw_path, out_path, peak_path, events_path, mem_source, delegated_str, timeout_min = sys.argv[1:11]
+tool, exit_str, time_path, raw_path, out_path, archive, peak_path, events_path, mem_source, peer_log, timeout_min = sys.argv[1:12]
 exit_code = int(exit_str)
-delegated = delegated_str == "true"
+peer_events = None
+if tool == "vxc":
+    with open(peer_log, encoding="ascii") as log:
+        peer_events = log.read().splitlines()
+    if any(event not in {"lint", "other"} for event in peer_events):
+        raise ValueError("invalid peer-execution evidence")
+peer_execs = len(peer_events) if peer_events is not None else None
+peer_lint_runs = peer_events.count("lint") if peer_events is not None else None
 limit_s = int(timeout_min) * 60
+helper_dir, workdir, *roots = sys.argv[12:]
+sys.path.insert(0, helper_dir)
+from bench_findings import parse_findings
+
+root_roles = zip(("REPO", "BENCH", "MODCACHE", "GOROOT", "HOME"), roots)
 
 def read_text(path):
     try:
@@ -319,8 +417,6 @@ def parse_cgroup(peak_file, events_file):
     if m:
         res["oomKills"] = int(m.group(1))
     return res
-
-FORMATTERS = {"gofmt", "gofumpt", "goimports", "gci", "golines"}
 
 def parse_time(path):
     res = {"wallS": None, "userS": None, "sysS": None, "cpuS": None, "maxRssKiB": None, "rssMiB": None}
@@ -350,73 +446,8 @@ def parse_time(path):
         res["rssMiB"] = round(kib / 1024.0, 2)
     return res
 
-def parse_findings(path, tool_name):
-    if not os.path.exists(path) or os.path.getsize(path) == 0:
-        return {"jsonValid": False, "findings": None, "formatterFindings": None, "totalFindings": None, "findingsSha256": None, "byLinter": {}}
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
-            data = json.load(f)
-    except Exception:
-        return {"jsonValid": False, "findings": None, "formatterFindings": None, "totalFindings": None, "findingsSha256": None, "byLinter": {}}
-
-    items = []
-    if tool_name == "golangci":
-        if not isinstance(data, dict):
-            return {"jsonValid": False, "findings": None, "formatterFindings": None, "totalFindings": None, "findingsSha256": None, "byLinter": {}}
-        raw_issues = data.get("Issues") or []
-        for iss in raw_issues:
-            pos = iss.get("Pos") or {}
-            linter = str(iss.get("FromLinter") or "")
-            items.append((
-                str(pos.get("Filename") or ""),
-                int(pos.get("Line") or 0),
-                int(pos.get("Column") or 0),
-                linter,
-                str(iss.get("Text") or ""),
-            ))
-    else:
-        if data is None:
-            raw_issues = []
-        elif isinstance(data, list):
-            raw_issues = data
-        else:
-            return {"jsonValid": False, "findings": None, "formatterFindings": None, "totalFindings": None, "findingsSha256": None, "byLinter": {}}
-        for iss in raw_issues:
-            rule = str(iss.get("rule") or "")
-            items.append((
-                str(iss.get("file") or ""),
-                int(iss.get("line") or 0),
-                int(iss.get("col") or 0),
-                rule,
-                str(iss.get("message") or ""),
-            ))
-
-    findings_n = 0
-    fmt_n = 0
-    by_linter = {}
-    canonical = []
-    for fn, ln, col, linter, msg in items:
-        base = linter.split("/", 1)[0]
-        if linter in FORMATTERS or base in FORMATTERS or (linter.startswith("fmt/") and linter[4:] in FORMATTERS):
-            fmt_n += 1
-        else:
-            findings_n += 1
-        by_linter[linter] = by_linter.get(linter, 0) + 1
-        canonical.append(json.dumps([fn, ln, col, linter, msg], separators=(",", ":"), ensure_ascii=True))
-
-    canonical.sort()
-    h = hashlib.sha256("\n".join(canonical).encode("utf-8")).hexdigest()
-    return {
-        "jsonValid": True,
-        "findings": findings_n,
-        "formatterFindings": fmt_n,
-        "totalFindings": findings_n + fmt_n,
-        "findingsSha256": h,
-        "byLinter": dict(sorted(by_linter.items())),
-    }
-
 tm = parse_time(time_path)
-fm = parse_findings(raw_path, tool)
+fm = parse_findings(raw_path, tool, workdir, root_roles, archive)
 cg = parse_cgroup(peak_path, events_path)
 
 oom = bool(cg["oomKills"])
@@ -432,7 +463,8 @@ else:
     status, reason = "failed", "crash"
 
 out = {"exit": exit_code, "status": status, "failReason": reason, "oom": oom, "memSource": mem_source,
-       "delegated": delegated if tool == "vxc" else None}
+       "delegated": peer_lint_runs > 0 if tool == "vxc" else None,
+       "peerExecs": peer_execs, "peerLintRuns": peer_lint_runs}
 out.update(tm)
 out.update(cg)
 out["memMiB"] = cg["treePeakMiB"]
@@ -441,22 +473,32 @@ with open(out_path, "w", encoding="utf-8") as f:
     json.dump(out, f, indent=2)
     f.write("\n")
 PY
+  local metrics_status=$?
+  [ "$metrics_status" = 0 ] || return "$metrics_status"
 
   rm -f "$raw_json"
   echo "bench: [$phase] $(jq -c '{status, failReason, exit, wallS, cpuS, memMiB, rssMiB, delegated, findings, formatterFindings}' "$metrics_file")"
 }
 
-# Cold run (empty GOCACHE, GOLANGCI_LINT_CACHE, XDG_CACHE_HOME).
-run_phase cold
+# Reuse the same tool's caches after one real Go source change, then on the
+# unchanged edited tree. Failed prerequisite phases cannot produce a ratio.
+edit_sha=""
+run_phase cold || exit 1
+if [ "$(jq -r .status "$out/cold.metrics.json")" = ok ]; then
+  printf '\nconst _ = 0 // vxbench: one-file edit.\n' >>"$workdir/$edit_file" || prep_fail "could not apply controlled edit"
+  edit_sha=$(sha256sum "$workdir/$edit_file" | cut -d' ' -f1)
+  run_phase edit || exit 1
+  if [ "$(jq -r .status "$out/edit.metrics.json")" = ok ]; then
+    run_phase noop || exit 1
+  fi
+fi
+for phase in edit noop; do
+  [ -s "$out/$phase.metrics.json" ] ||
+    printf '%s\n' '{"status":"skipped","reason":"prerequisite phase did not pass"}' >"$out/$phase.metrics.json"
+done
 
-cold_reason=$(jq -r '.failReason // ""' "$out/cold.metrics.json")
-if [ "$cold_reason" = timeout ] || [ "$cold_reason" = oom ]; then
-  jq -n --arg r "cold run failed: $cold_reason" \
-    '{exit: null, status: "skipped", failReason: null, reason: $r, oom: false, delegated: null, memSource: null, treePeakMiB: null, oomKills: null, memMiB: null, wallS: null, userS: null, sysS: null, cpuS: null, maxRssKiB: null, rssMiB: null, jsonValid: false, findings: null, formatterFindings: null, totalFindings: null, findingsSha256: null, byLinter: {}}' \
-    >"$out/warm.metrics.json"
-else
-  # Immediately repeat on THIS tool's own warm caches.
-  run_phase warm
+if [ -n "$asset_sha" ]; then
+  python3 -IB "$here/bench_assets.py" verify "$tree" "$asset_dir" "$asset_sha" "$repo" "$commit" >"$out/verified-assets-count.txt"     || prep_fail "generated assets changed during preflight or measurement"
 fi
 
 run_url=""
@@ -485,6 +527,7 @@ jq -n \
   --arg runnerLabel "$runner_label" \
   --arg cpuModel "$cpu_model" \
   --argjson vcpus "$vcpus" \
+  --argjson goMaxProcsEnv "$gomaxprocs" \
   --argjson ramMiB "$ram_mib" \
   --arg os "$os_pretty" \
   --arg imageOS "${ImageOS:-}" \
@@ -495,12 +538,16 @@ jq -n \
   --argjson modWallS "$mod_wall" \
   --arg memSource "$mem_source" \
   --arg gotoolchain "$GOTOOLCHAIN" \
-  --argjson migrateExit "$migrate_exit" \
+  --arg configSha256 "$config_sha" \
+  --arg workloadSha256 "$workload_sha" \
+  --arg editFile "$edit_file" \
+  --arg editSha256 "$edit_sha" \
   --arg runUrl "$run_url" \
   --slurpfile cold "$out/cold.metrics.json" \
-  --slurpfile warm "$out/warm.metrics.json" \
+  --slurpfile edit "$out/edit.metrics.json" \
+  --slurpfile noop "$out/noop.metrics.json" \
   '{
-    schema: "vxaccept-bench/record/1",
+    schema: "vxaccept-bench/record/3",
     repo: $repo,
     slug: $slug,
     commit: $commit,
@@ -522,6 +569,7 @@ jq -n \
       runnerLabel: $runnerLabel,
       cpuModel: $cpuModel,
       vcpus: $vcpus,
+      goMaxProcsEnv: $goMaxProcsEnv,
       ramMiB: $ramMiB,
       os: $os,
       imageOS: $imageOS,
@@ -529,22 +577,26 @@ jq -n \
       kernel: $kernel
     },
     memSource: $memSource,
-    vxlintDelegated: (if $tool == "vxc" then (($cold[0].delegated == true) or ($warm[0].delegated == true)) else null end),
+    vxlintDelegated: (if $tool == "vxc" then any([$cold[0], $edit[0], $noop[0]][]; .delegated == true) else null end),
     offline: {goproxy: "off", gotoolchain: $gotoolchain},
     prep: {
       cloneWallS: $cloneWallS,
       modDownloadExit: $modExit,
       modDownloadWallS: $modWallS,
-      migrateExit: $migrateExit
+      configSha256: $configSha256,
+      workloadSha256: $workloadSha256,
+      editFile: $editFile,
+      editSha256: $editSha256
     },
     cold: $cold[0],
-    warm: $warm[0],
-    coldWarmFindingsMatch: (
-      $cold[0].jsonValid == true
-      and $warm[0].jsonValid == true
-      and $cold[0].findingsSha256 == $warm[0].findingsSha256
-      and $cold[0].totalFindings == $warm[0].totalFindings
-      and $cold[0].exit == $warm[0].exit
+    edit: $edit[0],
+    noop: $noop[0],
+    editNoopFindingsMatch: (
+      $edit[0].jsonValid == true
+      and $noop[0].jsonValid == true
+      and $edit[0].findingsSha256 == $noop[0].findingsSha256
+      and $edit[0].totalFindings == $noop[0].totalFindings
+      and $edit[0].exit == $noop[0].exit
     ),
     runUrl: $runUrl
   }' >"$out/record.json" || rm -f "$out/record.json"
@@ -558,7 +610,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo
     echo "| Phase | Status | Exit | Wall (s) | CPU (s) | Tree peak (MiB) | Max RSS (MiB) | Delegated | Findings | Formatter |"
     echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
-    jq -r '["cold", "warm"][] as $p | .[$p] | "| \($p) | \(.status)\(if .failReason then " (" + .failReason + ")" else "" end) | \(.exit // "-") | \(.wallS // "-") | \(.cpuS // "-") | \(.memMiB // "-") | \(.rssMiB // "-") | \(.delegated // "-") | \(.findings // "-") | \(.formatterFindings // "-") |"' "$out/record.json"
+    jq -r '["cold", "edit", "noop"][] as $p | .[$p] | "| \($p) | \(.status)\(if .failReason then " (" + .failReason + ")" else "" end) | \(.exit // "-") | \(.wallS // "-") | \(.cpuS // "-") | \(.memMiB // "-") | \(.rssMiB // "-") | \(.delegated // "-") | \(.findings // "-") | \(.formatterFindings // "-") |"' "$out/record.json"
     echo
   } >>"$GITHUB_STEP_SUMMARY"
 fi

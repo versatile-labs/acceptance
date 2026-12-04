@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Synthetic-record tests for bench-aggregate.py. Run: python3 scripts/vxaccept/test_bench_aggregate.py"""
 
+from copy import deepcopy
+import gzip
+import hashlib
 import json
 import os
 import subprocess
@@ -11,6 +14,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 AGG = os.path.join(HERE, "bench-aggregate.py")
 CPU = "Test CPU"
+PHASES = ("cold", "edit", "noop")
 
 
 def dump(obj, path):
@@ -26,8 +30,12 @@ def load(path, raw=False):
 def phase(wall, cpu, mem, status="ok", reason=None, delegated=None):
     return {
         "exit": 1, "status": status, "failReason": reason, "oom": reason == "oom", "delegated": delegated,
+        "peerExecs": None if delegated is None else (2 if delegated else 0),
+        "peerLintRuns": None if delegated is None else int(delegated),
+        "memSource": "cgroup-user",
         "wallS": wall, "cpuS": cpu, "memMiB": mem, "rssMiB": None if mem is None else mem / 2,
-        "jsonValid": True, "findings": 3, "formatterFindings": 0, "totalFindings": 3, "findingsSha256": "h",
+        "jsonValid": True, "findings": 3, "formatterFindings": 0, "totalFindings": 3,
+        "findingsFingerprintVersion": 1, "findingsSha256": "a" * 64, "byLinter": {"unused": 3},
     }
 
 
@@ -36,11 +44,14 @@ def record(repo, tool, run, slot="main", wall=10.0, mem=100.0, vcpus=4, warm=Non
     warm = warm or phase(wall / 2, wall / 2, mem, delegated=delegated if tool == "vxc" else None)
     return {
         "repo": repo, "slug": repo.replace("/", "__"), "tool": tool, "run": run, "slot": slot,
-        "machine": {"cpuModel": CPU, "vcpus": vcpus, "ramMiB": 16000, "runnerLabel": "ubuntu-latest"},
+        "machine": {"cpuModel": CPU, "vcpus": vcpus, "ramMiB": 16000, "runnerLabel": "ubuntu-latest",
+                    "os": "Linux", "imageOS": "fixture", "imageVersion": "1", "kernel": "6.1"},
+        "commit": "c", "goVersion": "go1.27.3", "vxlintSha256": "c" * 64, "golangciSha256": "d" * 64,
         "runnerGoVersion": "go1.27.3", "golangciVersion": "2.15.0",
-        "coldWarmFindingsMatch": True,
+        "editNoopFindingsMatch": True,
         "vxlintDelegated": delegated if tool == "vxc" else None,
-        "cold": cold, "warm": warm,
+        "cold": cold, "edit": dict(warm), "noop": warm,
+        "schema": "vxaccept-bench/record/3", "tag": "vxaccept-test", "vxcCommit": "0" * 40,
     }
 
 
@@ -49,16 +60,43 @@ def parity_entry(repo):
     return {"repo": repo, "path": "vxc-readthrough", "verdict": "identical", "failed": [], "golangci": side, "vxc": side}
 
 
-def run_agg(records, repos, with_aa_noise=True):
+def run_agg(records, repos, parity=None, *, runs=3, damage_trace=False, damage_findings=False):
     tmp = tempfile.mkdtemp()
     rec_dir = os.path.join(tmp, "records")
     for i, r in enumerate(records):
         d = os.path.join(rec_dir, f"a{i}")
         os.makedirs(d)
+        r = deepcopy(r)
+        config = "1" * 64
+        proof = {"configSha256": config, "packages": [{"importPath": r["repo"]}]}
+        if revision := r.pop("fixtureWorkloadRevision", None):
+            proof["packages"].append({"importPath": revision})
+        body = json.dumps(proof, sort_keys=True).encode("ascii")
+        with open(os.path.join(d, "workload.json"), "wb") as f:
+            f.write(body)
+        r.setdefault("prep", {"configSha256": config, "workloadSha256": hashlib.sha256(body).hexdigest(),
+                             "editFile": "fixture.go", "editSha256": "2" * 64})
+        for name in PHASES:
+            sample = r[name]
+            symbolic = sample.get("findingsSha256")
+            rows = sorted([["fixture.go", i + 1, 1, rule, f"diagnostic {symbolic}"]
+                           for rule, n in sample["byLinter"].items() for i in range(n)])
+            canonical = json.dumps(rows, separators=(",", ":")).encode("ascii")
+            if symbolic is not None:
+                sample["findingsSha256"] = hashlib.sha256(canonical).hexdigest()
+            with gzip.open(os.path.join(d, name + ".findings.json.gz"), "wb") as f:
+                f.write(b"[]" if damage_findings and r["run"] == 2 and name == "edit" else canonical)
+            if r["tool"] == "vxc":
+                calls, lints = sample.get("peerExecs"), sample.get("peerLintRuns")
+                if type(calls) is int and type(lints) is int:
+                    with open(os.path.join(d, name + ".peer-executions"), "w") as trace:
+                        trace.write("lint\n" * lints + "other\n" * (calls - lints))
+                        if damage_trace and r["run"] == 2:
+                            trace.write("other\n")
         dump(r, os.path.join(d, "record.json"))
-    plan = {"runs": 2, "repos": [{"repo": r, "slug": r.replace("/", "__"), "commit": "c"} for r in repos]}
+    plan = {"runs": runs, "repos": [{"repo": r, "slug": r.replace("/", "__"), "commit": "c"} for r in repos]}
     dump(plan, os.path.join(tmp, "plan.json"))
-    dump({"repos": [parity_entry(r) for r in repos]}, os.path.join(tmp, "parity.json"))
+    dump({"repos": parity if parity is not None else [parity_entry(r) for r in repos]}, os.path.join(tmp, "parity.json"))
     dump({"tag": "vxaccept-test", "commit": "0" * 40}, os.path.join(tmp, "meta.json"))
     out = os.path.join(tmp, "out")
     subprocess.run(
@@ -71,7 +109,7 @@ def run_agg(records, repos, with_aa_noise=True):
     return summary, report
 
 
-def pair(repo, gl_wall, vx_wall, runs=(1, 2), aa=False, **kw):
+def pair(repo, gl_wall, vx_wall, runs=(1, 2, 3), aa=False, **kw):
     out = []
     slots = ("main", "aa") if aa else ("main",)
     for slot in slots:
@@ -86,20 +124,124 @@ def by_repo(summary):
 
 
 class BenchAggregate(unittest.TestCase):
+    def test_same_count_at_different_locations_has_no_ratio(self):
+        records = pair("x/shifted", 20.0, 10.0)
+        for r in records:
+            if r["tool"] == "vxc":
+                for phase_name in PHASES:
+                    r[phase_name]["findingsSha256"] = "b" * 64
+        summary, report = run_agg(records, ["x/shifted"])
+        row = by_repo(summary)["x/shifted"]
+        self.assertFalse(row["comparable"])
+        self.assertEqual(row["notComparableKind"], "same-work")
+        self.assertIn("diagnostics differ between tools", row["reason"])
+        self.assertIn("diagnostics differ between tools", report)
+        self.assertIsNone(row["cold"])
+        self.assertIsNone(row["noop"])
+
+    def test_parity_waivers_do_not_allow_32_against_zero(self):
+        repo = "TheAlgorithms/Go"
+        records = pair(repo, 20.0, 10.0)
+        reference = parity_entry(repo)
+        reference["golangci"] = {"findings": 32, "lintExit": 1}
+        reference["vxc"] = {"findings": 0, "lintExit": 0}
+        for r in records:
+            side = reference[r["tool"]]
+            for phase_name in PHASES:
+                r[phase_name].update(exit=side["lintExit"], findings=side["findings"],
+                                     totalFindings=side["findings"],
+                                     findingsSha256=("a" if r["tool"] == "golangci" else "b") * 64)
+        summary, _ = run_agg(records, [repo], parity=[reference])
+        row = by_repo(summary)[repo]
+        self.assertFalse(row["comparable"])
+        self.assertIsNone(row["cold"])
+
+    def test_legacy_missing_and_unstable_fingerprints_are_not_comparable(self):
+        cases = {
+            "legacy": {"findingsFingerprintVersion": None},
+            "missing": {"findingsSha256": None},
+            "unstable": {"findingsSha256": "b" * 64},
+        }
+        for name, changes in cases.items():
+            with self.subTest(name=name):
+                records = pair("x/record", 20.0, 10.0)
+                records[0]["noop"].update(changes)
+                summary, _ = run_agg(records, ["x/record"])
+                self.assertIsNone(by_repo(summary)["x/record"]["cold"])
+
+    def test_parity_typecheck_counts_veto_identical_before_any_timing(self):
+        repo = "ehang-io/nps"
+        reference = parity_entry(repo)
+        reference["golangci"]["typecheckFindings"] = 1
+        reference["vxc"]["typecheckFindings"] = 1
+        summary, _ = run_agg([], [repo], parity=[reference])
+        row = by_repo(summary)[repo]
+        self.assertFalse(row["comparable"])
+        self.assertEqual(row["notComparableKind"], "same-work")
+        self.assertIn("typecheck", row["reason"])
+        self.assertIsNone(row["cold"])
+        self.assertIsNone(row["noop"])
+
+    def test_rule_selection_veto_excludes_matching_empty_findings_from_ratios_and_aa(self):
+        repo = "x/missing-enabled-rule"
+        records = pair(repo, 20.0, 2.0, aa=True)
+        for record in records:
+            for ph in PHASES:
+                record[ph].update(exit=0, findings=0, totalFindings=0, byLinter={})
+        reference = parity_entry(repo)
+        for tool in ("golangci", "vxc"):
+            reference[tool].update(findings=0, lintExit=0)
+        reference["ruleSelectionVeto"] = "musttag was enabled only on the peer"
+        summary, report = run_agg(records, [repo], parity=[reference])
+        row = by_repo(summary)[repo]
+        self.assertEqual(row["parity"]["verdict"], "identical")
+        self.assertFalse(row["comparable"])
+        self.assertEqual(row["notComparableKind"], "same-work")
+        self.assertIn(reference["ruleSelectionVeto"], row["reason"])
+        self.assertIn(reference["ruleSelectionVeto"], report)
+        self.assertEqual(summary["overall"]["comparableRepos"], 0)
+        self.assertFalse(summary["aa"]["assessed"])
+        self.assertEqual(len(summary["aa"]["excludedJobs"]), 12)
+        self.assertTrue(all(reference["ruleSelectionVeto"] in x["reason"] for x in summary["aa"]["excludedJobs"]))
+        self.assertTrue(all(row[ph] is None for ph in PHASES))
+
+    def test_malformed_rule_selection_veto_fails_closed(self):
+        repo = "x/malformed-rule-audit"
+        reference = parity_entry(repo)
+        for malformed in ("  ", {}, None):
+            with self.subTest(value=malformed):
+                reference["ruleSelectionVeto"] = malformed
+                summary, _ = run_agg(pair(repo, 20.0, 2.0), [repo], parity=[reference])
+                row = by_repo(summary)[repo]
+                self.assertFalse(row["comparable"])
+                self.assertIn("invalid rule selection veto", row["reason"])
+
+    def test_equal_typecheck_errors_are_not_comparable(self):
+        records = pair("x/broken", 20.0, 10.0)
+        for r in records:
+            for phase_name in PHASES:
+                r[phase_name]["byLinter"] = {"typecheck": 3}
+        summary, _ = run_agg(records, ["x/broken"])
+        row = by_repo(summary)["x/broken"]
+        self.assertFalse(row["comparable"])
+        self.assertIn("typecheck", row["reason"])
+
     def test_tool_failed_noise_floor_and_delegated(self):
         recs = pair("x/aa", 20.0, 10.0, aa=True, delegated=True)
+        recs += pair("x/control-1", 20.0, 10.0, aa=True)
+        recs += pair("x/control-2", 20.0, 10.0, aa=True)
         recs += pair("x/ok", 20.0, 10.0)
         recs += pair("x/fail", 20.0, 10.0)
         for r in recs:
             if r["repo"] == "x/fail" and r["tool"] == "vxc" and r["run"] == 1:
-                r["warm"] = phase(None, None, None, status="failed", reason="oom")
+                r["noop"] = phase(None, None, None, status="failed", reason="oom")
         for r in recs:
             if r["repo"] == "x/fail" and r["tool"] == "golangci" and r["run"] == 2:
                 r["cold"] = phase(None, None, None, status="failed", reason="timeout")
-        summary, report = run_agg(recs, ["x/aa", "x/ok", "x/fail"])
+        summary, report = run_agg(recs, ["x/aa", "x/control-1", "x/control-2", "x/ok", "x/fail"])
         repos = by_repo(summary)
         self.assertEqual(repos["x/fail"]["notComparableKind"], "tool-failed")
-        self.assertIn("vxc warm oom", repos["x/fail"]["reason"])
+        self.assertIn("vxc noop oom", repos["x/fail"]["reason"])
         self.assertIn("golangci cold timeout", repos["x/fail"]["reason"])
         tf = summary["toolFailures"]
         self.assertEqual(tf["vxc"]["byReason"]["oom"], 1)
@@ -122,13 +264,256 @@ class BenchAggregate(unittest.TestCase):
         self.assertIn("noise band not measured, verdicts not assessed", report.lower())
 
     def test_missing_memory_does_not_crash_aa(self):
-        recs = pair("x/aa", 20.0, 10.0, aa=True)
+        recs = pair("x/aa", 20.0, 10.0, aa=True) + pair("x/aa2", 20.0, 10.0, aa=True)
         for r in recs:
             r["cold"]["memMiB"] = None
-            r["warm"]["memMiB"] = None
-        summary, _ = run_agg(recs, ["x/aa"])
+            r["noop"]["memMiB"] = None
+        summary, _ = run_agg(recs, ["x/aa", "x/aa2"])
         self.assertIsNone(summary["aa"]["noiseBand"]["cold"]["mem"])
         self.assertTrue(summary["aa"]["assessed"])
+
+    def test_aa_does_not_learn_a_noise_band_from_different_diagnostics(self):
+        recs = pair("x/aa", 20.0, 10.0, aa=True)
+        for r in recs:
+            if r["slot"] == "aa":
+                for phase_name in PHASES:
+                    r[phase_name]["findingsSha256"] = "b" * 64
+        summary, _ = run_agg(recs, ["x/aa"])
+        self.assertFalse(summary["aa"]["assessed"])
+        self.assertTrue(by_repo(summary)["x/aa"]["comparable"])
+        self.assertTrue(all("differ across A/A" in r["reason"] for r in summary["aa"]["excludedJobs"]))
+
+    def test_equal_size_cpu_cohorts_do_not_select_a_direction(self):
+        repo = "x/split-hardware"
+        for labels in (("CPU A", "CPU B"), ("CPU B", "CPU A")):
+            with self.subTest(labels=labels):
+                records = pair(repo, 4.0, 1.0, runs=(1, 2))
+                records += pair(repo, 1.0, 4.0, runs=(3, 4))
+                for record in records:
+                    record["machine"]["cpuModel"] = labels[record["run"] > 2]
+                summary, _ = run_agg(records, [repo], runs=4)
+                row = by_repo(summary)[repo]
+                self.assertFalse(row["comparable"])
+                self.assertIn("ambiguous shared CPU cohorts", row["reason"])
+                self.assertIsNone(row["cold"])
+                self.assertIsNone(row["noop"])
+
+    def test_disjoint_waves_are_not_pairs_even_on_the_same_cpu(self):
+        repo = "x/disjoint-waves"
+        records = [record(repo, "golangci", n, wall=20.0) for n in (1, 2)]
+        records.extend(record(repo, "vxc", n, wall=2.0) for n in (3, 4))
+        summary, _ = run_agg(records, [repo], runs=4)
+        row = by_repo(summary)[repo]
+        self.assertFalse(row["comparable"])
+        self.assertIsNone(row["noop"])
+
+    def test_same_cpu_model_cannot_hide_mismatched_go_parallelism(self):
+        repo = "x/parallelism"
+        for other in (1, None):
+            with self.subTest(other=other):
+                records = pair(repo, 20.0, 2.0)
+                for r in records:
+                    value = 4 if r["tool"] == "golangci" else other
+                    if value is not None:
+                        r["machine"]["goMaxProcsEnv"] = value
+                summary, _ = run_agg(records, [repo])
+                row = by_repo(summary)[repo]
+                self.assertFalse(row["comparable"])
+                self.assertIn("GOMAXPROCS differs", row["reason"])
+                self.assertIsNone(row["cold"])
+
+    def test_controls_do_not_calibrate_different_go_parallelism(self):
+        repos = ["x/control-1", "x/control-2", "x/measured"]
+        records = sum((pair(repo, 20.0, 2.0, aa=repo != repos[2]) for repo in repos), [])
+        for r in records:
+            r["machine"]["goMaxProcsEnv"] = 4 if r["repo"] == repos[2] else 1
+        summary, _ = run_agg(records, repos)
+        self.assertTrue(summary["aa"]["assessed"])
+        row = by_repo(summary)[repos[2]]
+        self.assertEqual(row["cold"]["verdict"]["wall"], "not assessed")
+        self.assertEqual(row["cold"]["noiseBand"], {})
+
+    def test_invalid_go_parallelism_is_not_treated_as_legacy(self):
+        repo = "x/invalid-parallelism"
+        for value in (0, True, "4"):
+            with self.subTest(value=value):
+                records = pair(repo, 20.0, 2.0)
+                for r in records:
+                    r["machine"]["goMaxProcsEnv"] = value
+                summary, _ = run_agg(records, [repo])
+                row = by_repo(summary)[repo]
+                self.assertIn("invalid GOMAXPROCS", row["reason"])
+                self.assertIsNone(row["cold"])
+
+    def test_cannot_mix_workloads_across_otherwise_matched_waves(self):
+        repo = "x/workload-drift"
+        records = pair(repo, 20.0, 2.0, runs=(1, 2, 3, 4, 5))
+        for rec in records:
+            if rec["run"] == 5:
+                rec["fixtureWorkloadRevision"] = "fixture/extra-package"
+        summary, report = run_agg(records, [repo], runs=5)
+        row = by_repo(summary)[repo]
+        self.assertFalse(row["comparable"])
+        self.assertEqual(row["notComparableKind"], "same-work")
+        self.assertIn("differs across matched waves", row["reason"])
+        self.assertIn("differs across matched waves", report)
+        for phase in PHASES:
+            self.assertIsNone(row[phase])
+        self.assertEqual(len(row["excludedRuns"]), 10)
+
+    def test_cannot_calibrate_aa_from_a_mixed_workload(self):
+        repo = "x/aa-workload-drift"
+        records = pair(repo, 20.0, 2.0, runs=(1, 2, 3), aa=True)
+        for rec in records:
+            if rec["run"] == 2:
+                rec["fixtureWorkloadRevision"] = "fixture/extra-package"
+        summary, _ = run_agg(records, [repo])
+        controls = summary["aa"]["repos"][repo]["tools"]
+        self.assertEqual(controls["vxc"]["mainRuns"], 0)
+        self.assertEqual(controls["golangci"]["aaRuns"], 0)
+        self.assertFalse(summary["aa"]["assessed"])
+        excluded = summary["aa"]["excludedJobs"]
+        self.assertEqual(len(excluded), 12)
+        self.assertTrue(all("differs across matched waves" in e["reason"] for e in excluded))
+
+    def test_duplicate_wave_cannot_count_twice(self):
+        repo = "x/duplicate-wave"
+        records = pair(repo, 20.0, 2.0, runs=(1,)) * 3
+        summary, _ = run_agg(records, [repo], runs=3)
+        row = by_repo(summary)[repo]
+        self.assertFalse(row["comparable"])
+        self.assertIsNone(row["cold"])
+
+    def test_disjoint_aa_slots_do_not_set_a_noise_band(self):
+        repo = "x/disjoint-aa"
+        records = pair(repo, 20.0, 10.0, runs=(1, 2, 3))
+        records += [record(repo, tool, n, slot="aa") for tool in ("golangci", "vxc")
+                    for n in (4, 5)]
+        summary, _ = run_agg(records, [repo], runs=5)
+        self.assertTrue(by_repo(summary)[repo]["comparable"])
+        self.assertFalse(summary["aa"]["assessed"])
+        self.assertIsNone(summary["aa"]["noiseBand"]["cold"]["wall"])
+
+    def test_ratio_uses_paired_samples_not_independent_medians(self):
+        repo = "x/paired-ratios"
+        records = [record(repo, tool, wave, wall=seconds)
+                   for tool, timings in (("golangci", (1, 100, 200)), ("vxc", (2, 1, 100)))
+                   for wave, seconds in enumerate(timings, 1)]
+        summary, _ = run_agg(records, [repo], runs=3)
+        row = by_repo(summary)[repo]
+        self.assertTrue(row["comparable"])
+        self.assertEqual(row["cold"]["ratio"]["wall"], 2.0)
+        self.assertEqual(summary["globalModalCpuOnly"]["cold"]["wall"]["stats"]["median"], 2.0)
+
+    def test_one_aa_repository_does_not_release_a_direction(self):
+        recs = pair("x/aa", 20.0, 10.0, runs=(1, 2, 3), aa=True)
+        summary, _ = run_agg(recs, ["x/aa"], runs=3)
+        self.assertFalse(summary["aa"]["assessed"])
+        self.assertEqual(by_repo(summary)["x/aa"]["cold"]["verdict"]["wall"], "not assessed")
+
+    def test_other_cpu_does_not_borrow_a_noise_band(self):
+        recs = pair("x/aa1", 20.0, 10.0, runs=(1, 2, 3), aa=True)
+        recs += pair("x/aa2", 20.0, 10.0, runs=(1, 2, 3), aa=True)
+        new = pair("x/other", 20.0, 10.0, runs=(1, 2, 3))
+        for r in new:
+            r["machine"]["cpuModel"] = "another CPU"
+        summary, _ = run_agg(recs + new, ["x/aa1", "x/aa2", "x/other"], runs=3)
+        rows = by_repo(summary)
+        self.assertEqual(rows["x/aa1"]["cold"]["verdict"]["wall"], "vxc faster")
+        self.assertEqual(rows["x/other"]["cold"]["verdict"]["wall"], "not assessed")
+
+    def test_native_noise_band_is_not_used_for_fallback(self):
+        recs = pair("x/aa1", 20.0, 10.0, runs=(1, 2, 3), aa=True)
+        recs += pair("x/aa2", 20.0, 10.0, runs=(1, 2, 3), aa=True)
+        recs += pair("x/fallback", 20.0, 10.0, runs=(1, 2, 3), delegated=True)
+        summary, _ = run_agg(recs, ["x/aa1", "x/aa2", "x/fallback"], runs=3)
+        rows = by_repo(summary)
+        self.assertEqual(rows["x/aa1"]["cold"]["verdict"]["wall"], "vxc faster")
+        self.assertEqual(rows["x/fallback"]["cold"]["verdict"]["wall"], "not assessed")
+
+    def test_mixed_vxc_execution_cannot_produce_a_ratio(self):
+        recs = pair("x/mixed", 20.0, 10.0, runs=(1, 2, 3))
+        for r in recs:
+            if r["tool"] == "vxc" and r["run"] == 2:
+                r["cold"].update(delegated=True, peerExecs=2, peerLintRuns=1)
+        summary, _ = run_agg(recs, ["x/mixed"], runs=3)
+        row = by_repo(summary)["x/mixed"]
+        self.assertIsNone(row["cold"]["ratio"]["wall"])
+        self.assertIsNotNone(row["noop"]["ratio"]["wall"])
+
+    def test_missing_peer_trace_cannot_be_called_native(self):
+        recs = pair("x/unproven", 20.0, 10.0, runs=(1, 2, 3))
+        for r in recs:
+            if r["tool"] == "vxc" and r["run"] == 2:
+                r["noop"].pop("peerExecs")
+        summary, _ = run_agg(recs, ["x/unproven"], runs=3)
+        self.assertFalse(by_repo(summary)["x/unproven"]["comparable"])
+
+    def test_reported_peer_counts_must_match_the_archived_trace(self):
+        recs = pair("x/damaged-proof", 20.0, 10.0, runs=(1, 2, 3))
+        summary, _ = run_agg(recs, ["x/damaged-proof"], runs=3, damage_trace=True)
+        row = by_repo(summary)["x/damaged-proof"]
+        self.assertFalse(row["comparable"])
+        self.assertIn("archived peer execution trace", row["reason"])
+
+    def test_headline_keeps_fallback_out_of_native_ratios(self):
+        recs = pair("x/native", 20.0, 10.0, runs=(1, 2, 3))
+        recs += pair("x/fallback", 20.0, 1.0, runs=(1, 2, 3), delegated=True)
+        summary, _ = run_agg(recs, ["x/native", "x/fallback"], runs=3)
+        self.assertEqual(summary["overall"]["cold"]["wall"]["stats"]["median"], 2.0)
+        self.assertEqual(summary["overall"]["fallback"]["cold"]["wall"]["stats"]["median"], 20.0)
+
+    def test_same_cpu_does_not_pair_different_toolchain_binaries(self):
+        recs = pair("x/mixed-binaries", 20.0, 10.0, runs=(1, 2, 3))
+        for r in recs:
+            if r["tool"] == "vxc":
+                r["vxlintSha256"] = "e" * 64
+        summary, _ = run_agg(recs, ["x/mixed-binaries"], runs=3)
+        row = by_repo(summary)["x/mixed-binaries"]
+        self.assertFalse(row["comparable"])
+        self.assertIn("binary or measurement mode differs", row["reason"])
+
+    def test_same_unplanned_pin_on_both_tools_is_not_enough(self):
+        recs = pair("x/bad-pin", 20.0, 10.0, runs=(1, 2, 3))
+        for r in recs:
+            r["commit"] = "not planned"
+        summary, _ = run_agg(recs, ["x/bad-pin"], runs=3)
+        self.assertIn("differs from frozen plan", by_repo(summary)["x/bad-pin"]["reason"])
+
+    def test_edited_pair_can_change_diagnostics_from_cold_but_not_from_partner(self):
+        repo = "x/changed-output"
+        records = pair(repo, 20.0, 10.0)
+        for r in records:
+            for name in ("edit", "noop"):
+                r[name].update(findings=4, totalFindings=4, byLinter={"unused": 4})
+        summary, _ = run_agg(records, [repo])
+        self.assertTrue(by_repo(summary)[repo]["comparable"])
+        for r in records:
+            if r["tool"] == "vxc":
+                for name in ("edit", "noop"):
+                    r[name]["findingsSha256"] = "changed"
+        summary, _ = run_agg(records, [repo])
+        self.assertIn("edit normalized diagnostics differ between tools", by_repo(summary)[repo]["reason"])
+
+    def test_corrupt_archived_diagnostics_cannot_qualify(self):
+        repo = "x/corrupt"
+        summary, _ = run_agg(pair(repo, 20.0, 10.0), [repo], damage_findings=True)
+        self.assertIn("archived findings do not match metrics", by_repo(summary)[repo]["reason"])
+
+    def test_same_unplanned_release_on_both_tools_is_not_enough(self):
+        repo = "x/wrong-release"
+        records = pair(repo, 20.0, 10.0)
+        for r in records:
+            r["vxcCommit"] = "1" * 40
+        summary, _ = run_agg(records, [repo])
+        self.assertIn("does not match frozen release", by_repo(summary)[repo]["reason"])
+
+    def test_two_pairs_are_diagnostics_only(self):
+        repo = "x/two"
+        summary, _ = run_agg(pair(repo, 20.0, 10.0, runs=(1, 2)), [repo])
+        row = by_repo(summary)[repo]
+        self.assertEqual(row["notComparableKind"], "too-few-runs")
+        self.assertIsNone(row["edit"])
 
     def test_single_run_is_not_comparable(self):
         recs = pair("x/aa", 20.0, 10.0, aa=True) + pair("x/one", 20.0, 10.0, runs=(1,))

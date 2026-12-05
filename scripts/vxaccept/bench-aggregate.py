@@ -8,10 +8,14 @@ Fairness rules enforced:
   and across runs, without applying parity waivers. The archived workload and edit must be
   constant across all pairs in a cohort, including controls. Typecheck failures and audited
   rule selection mismatches are not comparable.
-- Same wave and cohort: match the unique wave partner on the same pin, configuration,
-  environment, runner hardware, image, toolchain and measurement mode.
-- Noise: each cohort, phase and execution mode needs A/A evidence from at least two
-  repositories per tool. There is no directional verdict without the matching band.
+- Same job: a pair is the two records of one job (same jobId), so both sides ran on one runner,
+  in the counterbalanced order of the plan (golangci or main first on odd waves). Partners must
+  also match on pin, configuration, environment, runner hardware, image, toolchain and
+  measurement mode. Pairs from different CPU models may be combined, because every ratio is
+  taken inside one machine; the CPU model of each pair is recorded.
+- Noise: each cohort (toolchain, vCPUs, GOMAXPROCS, measurement mode), phase and execution mode
+  needs A/A evidence from at least two repositories per tool, from same-job A/A pairs.
+  There is no directional verdict without the matching band.
 - Memory: the metric is the peak of the whole process tree (cgroup v2 memory.peak, page cache
   included); the largest single-process RSS from `time -v` is kept next to it.
 - Tool failures: a timeout, OOM or crash of one tool is a result, counted per tool and phase in
@@ -305,10 +309,6 @@ def cohort_key(record):
         str(record.get(k) or "") for k in COHORT_TOOLCHAIN)
 
 
-def cohort_details(key):
-    return dict(zip(("cpuModel", "vcpus") + COHORT_MACHINE + COHORT_TOOLCHAIN, key, strict=True))
-
-
 def work_key(record):
     prep = record.get("prep") or {}
     return (record.get("commit"), record.get("dir"), record.get("config"), record.get("configVersion"),
@@ -318,10 +318,37 @@ def work_key(record):
 
 PAIR_WORK_MISMATCH = "pin, config, repository environment, workload, or edit differs"
 COHORT_WORK_DRIFT = "pin, config, repository environment, workload, or edit differs across matched waves"
+PAIR_JOB_MISMATCH = "partners were not measured in the same job"
+PAIR_ORDER_MISMATCH = "order inside the job does not follow the counterbalanced plan"
+BAND_MACHINE = ("runnerLabel", "goMaxProcsEnv")
 
 
-def paired_by_cpu(recs_a, recs_b, planned_runs):
-    """Use unique partners in each wave and one stable workload per cohort."""
+def band_key(record):
+    """Cohort shared across same-job pairs: toolchain and launch settings, not the CPU model."""
+    m = record.get("machine") or {}
+    return (int(m.get("vcpus") or 0),) + tuple(str(m.get(k) or "") for k in BAND_MACHINE) + tuple(
+        str(record.get(k) or "") for k in COHORT_TOOLCHAIN)
+
+
+def band_details(key):
+    return dict(zip(("vcpus",) + BAND_MACHINE + COHORT_TOOLCHAIN, key, strict=True))
+
+
+def job_problem(x, y, run):
+    job = x.get("jobId")
+    if not isinstance(job, str) or not job or job != y.get("jobId"):
+        return PAIR_JOB_MISMATCH
+    expected = (1, 2) if run % 2 else (2, 1)
+    if (x.get("jobOrder"), y.get("jobOrder")) != expected:
+        return PAIR_ORDER_MISMATCH
+    return ""
+
+
+def paired_by_job(recs_a, recs_b, planned_runs):
+    """Use the unique same-job partner in each wave and one stable workload per cohort.
+
+    recs_a holds the side the plan runs first on odd waves (golangci, or the main slot of A/A).
+    """
     a, b = defaultdict(list), defaultdict(list)
     for record in recs_a:
         a[record["run"]].append(record)
@@ -335,17 +362,18 @@ def paired_by_cpu(recs_a, recs_b, planned_runs):
             problems[run] = "missing partner in the same wave"
         else:
             x, y = a[run][0], b[run][0]
-            key = cohort_key(x)
-            if work_key(x) != work_key(y):
+            if reason := job_problem(x, y, run):
+                problems[run] = reason
+            elif work_key(x) != work_key(y):
                 problems[run] = PAIR_WORK_MISMATCH
             elif cpu_key(x) != cpu_key(y):
                 problems[run] = "CPU model or vCPU count differs"
             elif (x.get("machine") or {}).get("goMaxProcsEnv") != (y.get("machine") or {}).get("goMaxProcsEnv"):
                 problems[run] = "GOMAXPROCS differs or is unrecorded on one side"
-            elif key != cohort_key(y):
+            elif cohort_key(x) != cohort_key(y):
                 problems[run] = "runner, toolchain, binary or measurement mode differs"
             else:
-                groups[key].append((x, y))
+                groups[band_key(x)].append((x, y))
     for key, pairs in list(groups.items()):
         if len({work_key(x) for x, _ in pairs}) > 1:
             # Do not choose a workload by frequency and discard the conflicting wave.
@@ -355,19 +383,23 @@ def paired_by_cpu(recs_a, recs_b, planned_runs):
     return groups, problems
 
 
-def pick_shared_cpu(groups):
+def pick_cohort(groups):
     """Return the unique largest cohort by actual pair count."""
     if not groups:
-        return None, "no unique same-wave pairs on a shared CPU model"
+        return None, "no valid same-job pairs"
     size = max(map(len, groups.values()))
     best = sorted(k for k, pairs in groups.items() if len(pairs) == size)
     if len(best) != 1:
-        return None, f"ambiguous shared CPU cohorts ({size} pairs on {best})"
+        return None, f"ambiguous toolchain cohorts ({size} pairs on {best})"
     return best[0], ""
 
 
+def cpu_models(pairs):
+    return dict(sorted(Counter(cpu_key(x)[0] for x, _ in pairs).items()))
+
+
 def compute_phase_block(gl_recs, vx_recs, phase, bands):
-    cohort = cohort_key(vx_recs[0])
+    cohort = band_key(vx_recs[0])
     classes = {execution_class(r[phase]) for r in vx_recs}
     mode = next(iter(classes)) if len(classes) == 1 else "mixed"
     reason = {
@@ -401,10 +433,11 @@ def compute_phase_block(gl_recs, vx_recs, phase, bands):
         verdicts[metric] = verdict
     return {"golangci": gl_b, "vxc": vx_b, "ratio": ratios, "verdict": verdicts,
             "executionMode": mode, "executionReason": reason, "vxlintDelegated": mode == "fallback",
-            "noiseBand": noise_for_phase, "cohort": cohort_details(cohort)}
+            "noiseBand": noise_for_phase, "cohort": band_details(cohort)}
 
 
 def compute_aa(records, parity_map, planned_runs):
+    records = [r for r in records if r.get("jobKind") == "aa"]
     aa_repos = sorted({r["repo"] for r in records if r.get("slot") == "aa"})
     result = {
         "repos": {},
@@ -435,23 +468,23 @@ def compute_aa(records, parity_map, planned_runs):
                 elif r["slot"] == "aa":
                     aa_ok.append(r)
 
-            groups, pair_problems = paired_by_cpu(main_ok, aa_ok, planned_runs)
-            shared_cpu, cpu_problem = pick_shared_cpu(groups)
-            if shared_cpu is None:
+            groups, pair_problems = paired_by_job(main_ok, aa_ok, planned_runs)
+            cohort, cohort_problem = pick_cohort(groups)
+            if cohort is None:
                 for r in main_ok + aa_ok:
                     excluded.append({
                         "repo": r["repo"], "run": r["run"], "tool": tool, "slot": r["slot"],
-                        "reason": pair_problems.get(r["run"], f"{cpu_problem} between main and aa"),
+                        "reason": pair_problems.get(r["run"], f"{cohort_problem} between main and aa"),
                         "cpuModel": cpu_key(r)[0], "vcpus": cpu_key(r)[1],
                     })
                 result["repos"][aa_repo]["tools"][tool] = {
-                    "cpuModel": None, "vcpus": None, "mainRuns": 0, "aaRuns": 0,
+                    "cpuModel": None, "cpuModels": {}, "vcpus": None, "mainRuns": 0, "aaRuns": 0,
                     **dict.fromkeys(PHASES), "excludedCount": len(excluded),
                 }
                 result["excludedJobs"].extend(excluded)
                 continue
 
-            pairs = groups[shared_cpu]
+            pairs = groups[cohort]
             m_use, a_use = (list(seq) for seq in zip(*pairs, strict=True))
             chosen = {id(r) for pair in pairs for r in pair}
             for r in main_ok + aa_ok:
@@ -468,13 +501,15 @@ def compute_aa(records, parity_map, planned_runs):
                     excluded.append({
                         "repo": r["repo"], "run": r["run"], "tool": tool, "slot": r["slot"],
                         "reason": "normalized diagnostics differ across A/A runs",
-                        "cpuModel": shared_cpu[0], "vcpus": shared_cpu[1],
+                        "cpuModel": cpu_key(r)[0], "vcpus": cpu_key(r)[1],
                     })
                 m_use, a_use, pairs = [], [], []
 
+            models = cpu_models(pairs)
             t_entry = {
-                "cpuModel": shared_cpu[0],
-                "vcpus": shared_cpu[1],
+                "cpuModel": ", ".join(models),
+                "cpuModels": models,
+                "vcpus": cohort[0],
                 "mainRuns": len(m_use),
                 "aaRuns": len(a_use),
                 "pairsCount": len(pairs),
@@ -500,7 +535,7 @@ def compute_aa(records, parity_map, planned_runs):
                             continue
                         ratio = safe_ratio(x[phase].get(field), y[phase].get(field))
                         if ratio is not None and ratio > 0:
-                            dev_buckets[shared_cpu, phase, m_key][mode].append((aa_repo, max(ratio, 1.0 / ratio) - 1.0))
+                            dev_buckets[cohort, phase, m_key][mode].append((aa_repo, max(ratio, 1.0 / ratio) - 1.0))
                     ph_entry[m_key] = {
                         "mainMedian": rnd(m_med),
                         "aaMedian": rnd(a_med),
@@ -525,7 +560,7 @@ def compute_aa(records, parity_map, planned_runs):
                 continue
             value = max(NOISE_FLOOR, *(d for _, d in peer + candidate))
             bands[cohort, phase, mode][metric] = value
-            details.append({"cohort": cohort_details(cohort), "phase": phase, "executionMode": mode,
+            details.append({"cohort": band_details(cohort), "phase": phase, "executionMode": mode,
                             "metric": metric, "noise": value, "pairs": counts, "repositories": repos})
     result["noiseBands"] = details
     # Compatibility display only. Direction always uses the matching cohort.
@@ -593,6 +628,7 @@ def summarize_overall(repo_entries):
         "missingRepos": kind_count("missing"),
         "toolFailedRepos": kind_count("tool-failed"),
         "tooFewRunsRepos": kind_count("too-few-runs"),
+        "unpairedRepos": kind_count("unpaired"),
         "delegatedRepos": sum(1 for r in comp if r.get("vxlintDelegated")),
     }
     def phase_summary(phase, execution_mode):
@@ -695,8 +731,8 @@ def render_markdown(summary, max_excluded_rows=None):
     lines.append("")
     if aa["repos"]:
         lines.append(
-            "Same tool run twice (`main` vs `aa`) on separate runners in the same wave, "
-            "matched by the runner and toolchain cohort. Each band needs "
+            "Same tool run twice (`main` vs `aa`) inside one job on one runner, in alternating order by wave, "
+            "matched by the toolchain cohort. Each band needs "
             f"{MIN_AA_PAIRS} pairs from at least {MIN_AA_REPOS} repositories per tool. "
             f"The largest observed deviation has a {NOISE_FLOOR * 100:.0f}% floor. "
             "Native and fallback have independent bands."
@@ -708,7 +744,7 @@ def render_markdown(summary, max_excluded_rows=None):
             for tool in ("golangci", "vxc"):
                 te = aa_entry["tools"].get(tool) or {}
                 if not te.get("cold"):
-                    lines.append(f"| {aa_repo} | {tool} | - | - | 0 | no same-CPU A/A pairs | - | - |")
+                    lines.append(f"| {aa_repo} | {tool} | - | - | 0 | no same-job A/A pairs | - | - |")
                     continue
                 for phase in PHASES:
                     pe = te[phase]
@@ -725,7 +761,7 @@ def render_markdown(summary, max_excluded_rows=None):
         lines.append("")
         for band in aa["noiseBands"]:
             c = band["cohort"]
-            lines.append(f"- {c['cpuModel']} · {c['runnerLabel']} · {band['executionMode']} · "
+            lines.append(f"- {c['vcpus']} vCPU · {c['runnerLabel']} · {band['executionMode']} · "
                          f"{band['phase']}/{band['metric']} · ±{band['noise'] * 100:.1f}% "
                          f"({band['pairs']['golangci']}/{band['pairs']['vxc']} pairs)")
     else:
@@ -766,7 +802,8 @@ def render_markdown(summary, max_excluded_rows=None):
     lines.append(
         f"Comparable repositories: **{ov['comparableRepos']} / {ov['totalRepos']}** "
         f"(not comparable: {ov['notComparableRepos']} — tool failed: {ov['toolFailedRepos']}, "
-        f"same-work: {ov['sameWorkMismatchRepos']}, CPU mismatch: {ov['cpuMismatchRepos']}, "
+        f"same-work: {ov['sameWorkMismatchRepos']}, machine or toolchain mismatch inside a job: {ov['cpuMismatchRepos']}, "
+        f"not paired in one job: {ov['unpairedRepos']}, "
         f"fewer than {MIN_RUNS} valid runs: {ov['tooFewRunsRepos']}, missing: {ov['missingRepos']}). "
         f"vxlint delegated to golangci-lint in {ov['delegatedRepos']} comparable repositories (marked `*`)."
     )
@@ -801,7 +838,7 @@ def render_markdown(summary, max_excluded_rows=None):
             lines.append(f"- {phase}: no comparable fallback pairs.")
     lines.append("")
 
-    # Compatibility check, restricted to the selected CPU for each pair.
+    # Compatibility check: repositories whose every pair ran on the global modal CPU.
     gmc = summary.get("globalModalCpuOnly")
     if gmc and gmc["comparableRepos"] > 0:
         lines.append(f"**Single-CPU check** (`{hw['globalModalCpuModel']}`): {gmc['comparableRepos']} repositories.")
@@ -868,10 +905,10 @@ def render_markdown(summary, max_excluded_rows=None):
 
     # Excluded jobs (different CPU model)
     ex_cpu = summary["excludedCpuJobs"]
-    lines.append(f"## Excluded jobs (different CPU model): {len(ex_cpu)}")
+    lines.append(f"## Excluded records (vCPU count, or CPU differs inside a job): {len(ex_cpu)}")
     lines.append("")
     if not ex_cpu:
-        lines.append("None — every valid job matched its comparison CPU model.")
+        lines.append("None — every record ran on the expected vCPU count and matched its job partner.")
     else:
         shown = ex_cpu if max_excluded_rows is None else ex_cpu[:max_excluded_rows]
         lines.append("| Repository | Run | Tool | Slot | Job CPU model | Selected CPU model | vCPUs | RAM MiB |")
@@ -988,7 +1025,7 @@ def main():
     # Group main records by repo
     by_repo = defaultdict(lambda: {"golangci": [], "vxc": []})
     for r in records:
-        if r.get("slot", "main") == "main":
+        if r.get("slot", "main") == "main" and r.get("jobKind") != "aa":
             by_repo[r["repo"]][r["tool"]].append(r)
 
     repo_entries = []
@@ -1132,19 +1169,21 @@ def main():
             not_comparable_repos.append({"repo": repo, "kind": "same-work", "reason": reason})
             continue
 
-        # Same-CPU selection
-        groups, pair_problems = paired_by_cpu(gl_ok, vx_ok, plan["runs"])
-        shared_cpu, cpu_problem = pick_shared_cpu(groups)
-        if shared_cpu is None:
+        # Same-job pairs
+        groups, pair_problems = paired_by_job(gl_ok, vx_ok, plan["runs"])
+        cohort, cohort_problem = pick_cohort(groups)
+        if cohort is None:
             gl_cpus = sorted({cpu_key(r)[0] for r in gl_ok})
             vx_cpus = sorted({cpu_key(r)[0] for r in vx_ok})
             failure_modes = "; ".join(sorted(set(pair_problems.values())))
-            reason = f"{cpu_problem} (golangci={gl_cpus}, vxc={vx_cpus})"
+            reason = f"{cohort_problem} (golangci={gl_cpus}, vxc={vx_cpus})"
             if failure_modes:
                 reason += f"; {failure_modes}"
             kind = "cpu-mismatch"
             if set(pair_problems.values()) & {PAIR_WORK_MISMATCH, COHORT_WORK_DRIFT}:
                 kind = "same-work"
+            elif set(pair_problems.values()) & {PAIR_JOB_MISMATCH, PAIR_ORDER_MISMATCH}:
+                kind = "unpaired"
             elif all(x in {"missing partner in the same wave", "duplicate result in the same wave"}
                      for x in pair_problems.values()) and pair_problems:
                 kind = "too-few-runs"
@@ -1164,28 +1203,29 @@ def main():
             not_comparable_repos.append({"repo": repo, "kind": kind, "reason": reason})
             continue
 
-        selected_pairs = groups[shared_cpu]
+        selected_pairs = groups[cohort]
+        models = cpu_models(selected_pairs)
         gl_use, vx_use = (list(seq) for seq in zip(*selected_pairs, strict=True))
         chosen = {id(r) for pair in selected_pairs for r in pair}
         for r in gl_ok + vx_ok:
             if id(r) not in chosen:
                 ex_item = {
                     "repo": repo, "run": r["run"], "tool": r["tool"], "slot": r.get("slot", "main"),
-                    "cpuModel": cpu_key(r)[0], "selectedCpuModel": shared_cpu[0],
+                    "cpuModel": cpu_key(r)[0], "selectedCpuModel": None,
                     "vcpus": cpu_key(r)[1], "ramMiB": (r.get("machine") or {}).get("ramMiB"),
                 }
-                if cpu_key(r) != shared_cpu[:2]:
-                    excluded_cpu_jobs.append(ex_item)
                 excluded_runs.append(dict(ex_item, kind="unpaired",
-                                          reason=pair_problems.get(r["run"], "outside the selected runner cohort or planned waves")))
+                                          reason=pair_problems.get(r["run"], "outside the selected toolchain cohort or planned waves")))
 
         if len(gl_use) < MIN_RUNS or len(vx_use) < MIN_RUNS:
             reason = (
-                f"fewer than {MIN_RUNS} valid same-wave pairs on the shared CPU "
+                f"fewer than {MIN_RUNS} valid same-job pairs "
                 f"(golangci={len(gl_use)}, vxc={len(vx_use)})"
             )
+            if pair_problems:
+                reason += "; " + "; ".join(sorted(set(pair_problems.values())))
             entry = dict(base, comparable=False, status="not comparable", notComparableKind="too-few-runs", reason=reason,
-                         cpuModel=shared_cpu[0], vcpus=shared_cpu[1],
+                         cpuModel=", ".join(models), cpuModels=models, vcpus=cohort[0],
                          validRuns={"golangci": len(gl_use), "vxc": len(vx_use)},
                          excludedRuns=excluded_runs, **dict.fromkeys(PHASES))
             repo_entries.append(entry)
@@ -1200,8 +1240,9 @@ def main():
             status="comparable",
             notComparableKind=None,
             reason="",
-            cpuModel=shared_cpu[0],
-            vcpus=shared_cpu[1],
+            cpuModel=", ".join(models),
+            cpuModels=models,
+            vcpus=cohort[0],
             validRuns={"golangci": len(gl_use), "vxc": len(vx_use)},
             excludedRuns=excluded_runs,
             **phase_blocks,
@@ -1209,7 +1250,7 @@ def main():
         repo_entries.append(entry)
 
         # Global-modal-CPU-only cross-check entry
-        if shared_cpu[:2] == global_modal_key:
+        if {cpu_key(x) for pair in selected_pairs for x in pair} == {global_modal_key}:
             global_modal_repo_entries.append(dict(base, comparable=True, **phase_blocks))
 
     # Also include A/A-slot excluded CPU jobs (main-slot ones are already listed above)
@@ -1248,7 +1289,8 @@ def main():
         slower_repos[phase].sort(key=lambda x: x["wallRatio"] if x["wallRatio"] is not None else 999)
 
     runs_req = plan["runs"]
-    header = f"GitHub-hosted {EXPECTED_VCPUS}-vCPU runners, separate jobs per tool, {runs_req} runs, median; indicative"
+    header = (f"GitHub-hosted {EXPECTED_VCPUS}-vCPU runners, both tools in one job per repository and wave, "
+              f"{runs_req} runs, median of same-job ratios; indicative")
 
     summary = {
         "schema": "vxaccept-bench/summary/2",

@@ -31,9 +31,9 @@ env:
 jobs:
   chunk_1:
     if: inputs.chunk1 != '{"include":[]}' && inputs.chunk1 != ''
-    name: r${{ inputs.run_num }} ${{ matrix.r }} (${{ matrix.t }}${{ matrix.l == 'aa' && ' aa' || '' }})
+    name: r${{ inputs.run_num }} ${{ matrix.r }} (${{ matrix.k }})
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 360
     strategy:
       fail-fast: false
       max-parallel: 15
@@ -64,24 +64,24 @@ jobs:
           WORK_ROOT: ${{ runner.temp }}/vxbench-work
           RUNNER_LABEL: ubuntu-latest
           PHASE_TIMEOUT_MIN: '140'
+          TOOL_BUDGET_MIN: '145'
           BENCH_REPO: ${{ matrix.r }}
-          BENCH_TOOL: ${{ matrix.t }}
           BENCH_RUN: ${{ inputs.run_num }}
-          BENCH_SLOT: ${{ matrix.l }}
-        run: scripts/vxaccept/bench.sh "$BENCH_REPO" "$BENCH_TOOL" "$BENCH_RUN" "$BENCH_SLOT"
+          BENCH_KIND: ${{ matrix.k }}
+        run: scripts/vxaccept/bench-pair.sh "$BENCH_REPO" "$BENCH_RUN" "$BENCH_KIND"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: vxbench-r${{ inputs.run_num }}-${{ matrix.s }}-${{ matrix.t }}-${{ matrix.l }}
+          name: vxbench-r${{ inputs.run_num }}-${{ matrix.s }}-${{ matrix.k }}
           path: ${{ runner.temp }}/vxbench-out
           if-no-files-found: warn
           retention-days: 30
   chunk_2:
     needs: chunk_1
     if: ${{ !cancelled() && inputs.chunk2 != '{"include":[]}' && inputs.chunk2 != '' }}
-    name: r${{ inputs.run_num }} ${{ matrix.r }} (${{ matrix.t }}${{ matrix.l == 'aa' && ' aa' || '' }})
+    name: r${{ inputs.run_num }} ${{ matrix.r }} (${{ matrix.k }})
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 360
     strategy:
       fail-fast: false
       max-parallel: 15
@@ -112,24 +112,24 @@ jobs:
           WORK_ROOT: ${{ runner.temp }}/vxbench-work
           RUNNER_LABEL: ubuntu-latest
           PHASE_TIMEOUT_MIN: '140'
+          TOOL_BUDGET_MIN: '145'
           BENCH_REPO: ${{ matrix.r }}
-          BENCH_TOOL: ${{ matrix.t }}
           BENCH_RUN: ${{ inputs.run_num }}
-          BENCH_SLOT: ${{ matrix.l }}
-        run: scripts/vxaccept/bench.sh "$BENCH_REPO" "$BENCH_TOOL" "$BENCH_RUN" "$BENCH_SLOT"
+          BENCH_KIND: ${{ matrix.k }}
+        run: scripts/vxaccept/bench-pair.sh "$BENCH_REPO" "$BENCH_RUN" "$BENCH_KIND"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: vxbench-r${{ inputs.run_num }}-${{ matrix.s }}-${{ matrix.t }}-${{ matrix.l }}
+          name: vxbench-r${{ inputs.run_num }}-${{ matrix.s }}-${{ matrix.k }}
           path: ${{ runner.temp }}/vxbench-out
           if-no-files-found: warn
           retention-days: 30
   chunk_3:
     needs: [chunk_1, chunk_2]
     if: ${{ !cancelled() && inputs.chunk3 != '{"include":[]}' && inputs.chunk3 != '' }}
-    name: r${{ inputs.run_num }} ${{ matrix.r }} (${{ matrix.t }}${{ matrix.l == 'aa' && ' aa' || '' }})
+    name: r${{ inputs.run_num }} ${{ matrix.r }} (${{ matrix.k }})
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 360
     strategy:
       fail-fast: false
       max-parallel: 15
@@ -160,15 +160,15 @@ jobs:
           WORK_ROOT: ${{ runner.temp }}/vxbench-work
           RUNNER_LABEL: ubuntu-latest
           PHASE_TIMEOUT_MIN: '140'
+          TOOL_BUDGET_MIN: '145'
           BENCH_REPO: ${{ matrix.r }}
-          BENCH_TOOL: ${{ matrix.t }}
           BENCH_RUN: ${{ inputs.run_num }}
-          BENCH_SLOT: ${{ matrix.l }}
-        run: scripts/vxaccept/bench.sh "$BENCH_REPO" "$BENCH_TOOL" "$BENCH_RUN" "$BENCH_SLOT"
+          BENCH_KIND: ${{ matrix.k }}
+        run: scripts/vxaccept/bench-pair.sh "$BENCH_REPO" "$BENCH_RUN" "$BENCH_KIND"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: vxbench-r${{ inputs.run_num }}-${{ matrix.s }}-${{ matrix.t }}-${{ matrix.l }}
+          name: vxbench-r${{ inputs.run_num }}-${{ matrix.s }}-${{ matrix.k }}
           path: ${{ runner.temp }}/vxbench-out
           if-no-files-found: warn
           retention-days: 30

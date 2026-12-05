@@ -8,6 +8,12 @@
 #   WORK_ROOT         scratch workspace root (default: $RUNNER_TEMP/vxbench-work)
 #   RUNNER_LABEL      runner label recorded in record.json (default: ubuntu-latest)
 #   PHASE_TIMEOUT_MIN timeout per measured lint run in minutes (default: 140)
+#   TOOL_BUDGET_MIN   optional cap in minutes on the sum of this tool's timed phases
+#   VXBENCH_SEED      optional directory shared by the runs of one job: the pinned clone and module cache are
+#                     prepared there once and copied or reused read-only (scripts/vxaccept/bench-pair.sh)
+#   VXBENCH_JOB_ID    job identity recorded so the aggregate pairs only records measured on one runner
+#   VXBENCH_JOB_KIND  tools (golangci-lint against vxc) or aa (one tool against itself)
+#   VXBENCH_JOB_ORDER position of this run inside its job (1 or 2)
 #   VXBENCH_TIME      absolute path to GNU time for local runs (default: /usr/bin/time)
 #   DEBUG             set non-empty to trace
 set -uo pipefail
@@ -33,11 +39,21 @@ out=${OUT:?set OUT}
 work_root=${WORK_ROOT:-${RUNNER_TEMP:?set RUNNER_TEMP or WORK_ROOT}/vxbench-work}
 runner_label=${RUNNER_LABEL:-ubuntu-latest}
 timeout_min=${PHASE_TIMEOUT_MIN:-140}
+budget_min=${TOOL_BUDGET_MIN:-}
+seed=${VXBENCH_SEED:-}
+job_id=${VXBENCH_JOB_ID:-}
+job_kind=${VXBENCH_JOB_KIND:-}
+job_order=${VXBENCH_JOB_ORDER:-null}
+[[ "$timeout_min" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "bench: invalid PHASE_TIMEOUT_MIN" >&2; exit 2; }
+[ -z "$budget_min" ] || [[ "$budget_min" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "bench: invalid TOOL_BUDGET_MIN" >&2; exit 2; }
+[[ "$job_order" =~ ^(null|1|2)$ ]] || { echo "bench: invalid VXBENCH_JOB_ORDER" >&2; exit 2; }
+case "$job_kind" in ""|tools|aa) ;; *) echo "bench: invalid VXBENCH_JOB_KIND" >&2; exit 2 ;; esac
 slug=${repo//\//__}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 expected_vcpus=4
 
-mkdir -p "$out" "$work_root" || exit 1
+mkdir -p "$out" "$work_root" ${seed:+"$seed"} || exit 1
+[ -z "$seed" ] || seed=$(cd "$seed" && pwd) || exit 1
 out=$(cd "$out" && pwd) || exit 1
 work_root=$(cd "$work_root" && pwd) || exit 1
 tools=$(cd "$tools" && pwd) || exit 1
@@ -87,6 +103,7 @@ golangci_sha=$(sha256sum "$tools/golangci-lint" | cut -d' ' -f1)
   echo "config:         $config (version $config_ver)"
   echo "repo env:       $env_json"
   echo "runner label:   $runner_label"
+  echo "job:            ${job_id:-none} (${job_kind:-single}, order $job_order)"
   echo "os:             $os_pretty | image: ${ImageOS:-?} ${ImageVersion:-?} | kernel: $kernel"
   echo "cpu:            $vcpus x $cpu_model"
   echo "ram:            ${ram_mib} MiB"
@@ -96,31 +113,42 @@ golangci_sha=$(sha256sum "$tools/golangci-lint" | cut -d' ' -f1)
   df -h / "$work_root" | uniq
 } 2>&1 | tee "$out/header.txt"
 
-# Clone at pinned commit (outside timing).
+# Clone at pinned commit (outside timing). With a seed, the first run of a job clones
+# once and every run measures its own pristine copy.
+clone_pinned() {
+  local dest=$1 attempt
+  for attempt in 1 2 3; do
+    rm -rf "$dest"
+    mkdir -p "$dest"
+    if git init -q "$dest" \
+      && git -C "$dest" remote add origin "https://github.com/$repo.git" \
+      && git -C "$dest" fetch -q --depth 1 origin "$commit" \
+      && git -C "$dest" checkout -q --detach FETCH_HEAD; then
+      return 0
+    fi
+    echo "bench: shallow fetch attempt $attempt failed, trying blobless clone" >&2
+    rm -rf "$dest"
+    if git clone -q --filter=blob:none --no-checkout "https://github.com/$repo.git" "$dest" \
+      && git -C "$dest" checkout -q --detach "$commit"; then
+      return 0
+    fi
+    sleep 5
+  done
+  return 1
+}
 tree="$work_root/repo"
 rm -rf "$tree"
 t_clone0=$(date +%s)
-clone_ok=0
-for attempt in 1 2 3; do
-  rm -rf "$tree"
-  mkdir -p "$tree"
-  if git init -q "$tree" \
-    && git -C "$tree" remote add origin "https://github.com/$repo.git" \
-    && git -C "$tree" fetch -q --depth 1 origin "$commit" \
-    && git -C "$tree" checkout -q --detach FETCH_HEAD; then
-    clone_ok=1
-    break
+if [ -n "$seed" ]; then
+  seed_tree="$seed/repo"
+  if [ "$(git -C "$seed_tree" rev-parse HEAD 2>/dev/null)" != "$commit" ] \
+    || [ -n "$(git -C "$seed_tree" status --porcelain --untracked-files=all --ignored=matching 2>/dev/null)" ]; then
+    clone_pinned "$seed_tree" || { echo "bench: failed to clone $repo @ $commit" >&2; exit 1; }
   fi
-  echo "bench: shallow fetch attempt $attempt failed, trying blobless clone" >&2
-  rm -rf "$tree"
-  if git clone -q --filter=blob:none --no-checkout "https://github.com/$repo.git" "$tree" \
-    && git -C "$tree" checkout -q --detach "$commit"; then
-    clone_ok=1
-    break
-  fi
-  sleep 5
-done
-[ "$clone_ok" = 1 ] || { echo "bench: failed to clone $repo @ $commit" >&2; exit 1; }
+  cp -a "$seed_tree" "$tree" || { echo "bench: failed to copy the prepared clone" >&2; exit 1; }
+else
+  clone_pinned "$tree" || { echo "bench: failed to clone $repo @ $commit" >&2; exit 1; }
+fi
 head_sha=$(git -C "$tree" rev-parse HEAD)
 [ "$head_sha" = "$commit" ] || { echo "bench: checked out $head_sha, expected $commit" >&2; exit 1; }
 asset_dir=${VXBENCH_ASSETS_DIR:-}
@@ -155,7 +183,7 @@ echo "bench: GOMAXPROCS=$GOMAXPROCS"
 
 # Isolate GOPATH / GOMODCACHE and pre-download modules & any GOTOOLCHAIN outside timing.
 export GOPATH="$work_root/gopath"
-export GOMODCACHE="$work_root/gomodcache"
+export GOMODCACHE="${seed:-$work_root}/gomodcache"
 pre_cache="$work_root/pre-cache"
 rm -rf "$pre_cache"
 mkdir -p "$GOPATH" "$GOMODCACHE" "$pre_cache/gocache" "$pre_cache/golangci" "$pre_cache/xdg" "$pre_cache/tmp"
@@ -320,7 +348,12 @@ run_phase() {
   local peer_log="$out/${phase}.peer-executions"
   local metrics_file="$out/${phase}.metrics.json"
   local findings_archive="$out/${phase}.findings.json.gz"
-  local before after
+  local before after limit_s=$((timeout_min * 60))
+  if [ -n "$budget_min" ]; then
+    local left=$((budget_min * 60 - timed_s))
+    (( left < limit_s )) && limit_s=$left
+    (( limit_s < 1 )) && limit_s=1
+  fi
   before=$(tree_state) || return 1
 
   rm -f "$raw_json" "$time_file" "$stdout_file" "$stderr_file" "$peak_file" "$events_file" "$peer_log" "$metrics_file" "$findings_archive"
@@ -348,7 +381,7 @@ run_phase() {
       ./...
     )
     echo "bench: [$phase] golangci-lint ${gl_args[*]}"
-    (cd "$workdir" && "${runner[@]}" "$gnu_time" -v -o "$time_file" timeout --signal=INT --kill-after=120 "${timeout_min}m" env "$tools/golangci-lint" "${gl_args[@]}") \
+    (cd "$workdir" && "${runner[@]}" "$gnu_time" -v -o "$time_file" timeout --signal=INT --kill-after=120 "${limit_s}s" env "$tools/golangci-lint" "${gl_args[@]}") \
       >"$stdout_file" 2>"$stderr_file"
     code=$?
   else
@@ -367,7 +400,7 @@ run_phase() {
     )
     : >"$peer_log" || return 1
     echo "bench: [$phase] vxlint ${vx_args[*]}"
-    (cd "$workdir" && "${runner[@]}" "$gnu_time" -v -o "$time_file" timeout --signal=INT --kill-after=120 "${timeout_min}m" \
+    (cd "$workdir" && "${runner[@]}" "$gnu_time" -v -o "$time_file" timeout --signal=INT --kill-after=120 "${limit_s}s" \
       env "PATH=$peer_probe:$PATH" "VXBENCH_PEER_LOG=$peer_log" "VXBENCH_PEER_REAL=$tools/golangci-lint" \
       "$tools/vxlint" "${vx_args[@]}") \
       >"$raw_json" 2>"$stderr_file"
@@ -377,14 +410,14 @@ run_phase() {
 
   after=$(tree_state) || return 1
   [ "$before" = "$after" ] || prep_fail "timed $phase command modified the checked-out tree"
-  python3 -IB - "$tool" "$code" "$time_file" "$raw_json" "$metrics_file" "$findings_archive" "$peak_file" "$events_file" "$mem_source" "$peer_log" "$timeout_min" \
+  python3 -IB - "$tool" "$code" "$time_file" "$raw_json" "$metrics_file" "$findings_archive" "$peak_file" "$events_file" "$mem_source" "$peer_log" "$limit_s" \
     "$here" "$workdir" "$tree" "$work_root" "$GOMODCACHE" "$effective_goroot" "${HOME:-}" <<'PY'
 import json
 import os
 import re
 import sys
 
-tool, exit_str, time_path, raw_path, out_path, archive, peak_path, events_path, mem_source, peer_log, timeout_min = sys.argv[1:12]
+tool, exit_str, time_path, raw_path, out_path, archive, peak_path, events_path, mem_source, peer_log, limit_str = sys.argv[1:12]
 exit_code = int(exit_str)
 peer_events = None
 if tool == "vxc":
@@ -394,7 +427,7 @@ if tool == "vxc":
         raise ValueError("invalid peer-execution evidence")
 peer_execs = len(peer_events) if peer_events is not None else None
 peer_lint_runs = peer_events.count("lint") if peer_events is not None else None
-limit_s = int(timeout_min) * 60
+limit_s = int(limit_str)
 helper_dir, workdir, *roots = sys.argv[12:]
 sys.path.insert(0, helper_dir)
 from bench_findings import parse_findings
@@ -477,12 +510,14 @@ PY
   [ "$metrics_status" = 0 ] || return "$metrics_status"
 
   rm -f "$raw_json"
+  timed_s=$((timed_s + $(jq -r '(.wallS // 0) | ceil' "$metrics_file")))
   echo "bench: [$phase] $(jq -c '{status, failReason, exit, wallS, cpuS, memMiB, rssMiB, delegated, findings, formatterFindings}' "$metrics_file")"
 }
 
 # Reuse the same tool's caches after one real Go source change, then on the
 # unchanged edited tree. Failed prerequisite phases cannot produce a ratio.
 edit_sha=""
+timed_s=0
 run_phase cold || exit 1
 if [ "$(jq -r .status "$out/cold.metrics.json")" = ok ]; then
   printf '\nconst _ = 0 // vxbench: one-file edit.\n' >>"$workdir/$edit_file" || prep_fail "could not apply controlled edit"
@@ -543,6 +578,9 @@ jq -n \
   --arg editFile "$edit_file" \
   --arg editSha256 "$edit_sha" \
   --arg runUrl "$run_url" \
+  --arg jobId "$job_id" \
+  --arg jobKind "$job_kind" \
+  --argjson jobOrder "$job_order" \
   --slurpfile cold "$out/cold.metrics.json" \
   --slurpfile edit "$out/edit.metrics.json" \
   --slurpfile noop "$out/noop.metrics.json" \
@@ -598,7 +636,10 @@ jq -n \
       and $edit[0].totalFindings == $noop[0].totalFindings
       and $edit[0].exit == $noop[0].exit
     ),
-    runUrl: $runUrl
+    runUrl: $runUrl,
+    jobId: (if $jobId == "" then null else $jobId end),
+    jobKind: (if $jobKind == "" then null else $jobKind end),
+    jobOrder: $jobOrder
   }' >"$out/record.json" || rm -f "$out/record.json"
 [ -s "$out/record.json" ] || { echo "bench: record.json was not written" >&2; exit 1; }
 

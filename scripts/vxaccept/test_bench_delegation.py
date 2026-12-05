@@ -98,6 +98,28 @@ printf '%s\n' '[]'
                         self.assertEqual((evidence["peerExecs"], evidence["peerLintRuns"]), counts)
                         self.assertEqual(evidence["delegated"], counts[1] > 0)
 
+            (accept / "repos.jsonl").write_text(json.dumps({"repo": "fixture/test", "commit": pin}) + "\n")
+            shared = root / "seed-shared"
+            for order in (1, 2):
+                with self.subTest(seeded=order):
+                    out = root / f"out-seeded-{order}"
+                    result = subprocess.run(
+                        ["bash", str(BENCH), "fixture/test", "vxc", "2", "main"],
+                        env=dict(env, FIXTURE_MODE="native", FIXTURE_HITS=str(root / f"hits-seeded-{order}"),
+                                 OUT=str(out), WORK_ROOT=str(root / f"work-seeded-{order}"),
+                                 VXBENCH_SEED=str(shared), VXBENCH_JOB_ID="job-7", VXBENCH_JOB_KIND="tools",
+                                 VXBENCH_JOB_ORDER=str(order), TOOL_BUDGET_MIN="5"),
+                        capture_output=True, text=True, timeout=30)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    record = json.loads((out / "record.json").read_text())
+                    self.assertEqual((record["jobId"], record["jobKind"], record["jobOrder"]), ("job-7", "tools", order))
+                    self.assertEqual(record["cold"]["status"], "ok")
+                    self.assertEqual(self.run_git(shared / "repo", "rev-parse", "HEAD").strip(), pin)
+                    self.assertEqual(self.run_git(shared / "repo", "status", "--porcelain", "--ignored"), "")
+                    self.assertFalse((root / f"work-seeded-{order}").exists())
+                    self.assertTrue((shared / "gomodcache").is_dir())
+            self.assertIsNone(json.loads((root / "out-native" / "record.json").read_text())["jobId"])
+
     @staticmethod
     def run_git(root, *args):
         return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout

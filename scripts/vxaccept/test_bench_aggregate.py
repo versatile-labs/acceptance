@@ -39,10 +39,15 @@ def phase(wall, cpu, mem, status="ok", reason=None, delegated=None):
     }
 
 
-def record(repo, tool, run, slot="main", wall=10.0, mem=100.0, vcpus=4, warm=None, delegated=False, cold=None):
+def record(repo, tool, run, slot="main", wall=10.0, mem=100.0, vcpus=4, warm=None, delegated=False, cold=None,
+           kind=None):
     cold = cold or phase(wall, wall, mem, delegated=delegated if tool == "vxc" else None)
     warm = warm or phase(wall / 2, wall / 2, mem, delegated=delegated if tool == "vxc" else None)
+    kind = kind or ("aa" if slot == "aa" else "tools")
+    first = (tool == "golangci") if kind == "tools" else (slot == "main")
     return {
+        "jobId": f"{repo}#r{run}#{'tools' if kind == 'tools' else 'aa-' + tool}", "jobKind": kind,
+        "jobOrder": 1 if first == bool(run % 2) else 2,
         "repo": repo, "slug": repo.replace("/", "__"), "tool": tool, "run": run, "slot": slot,
         "machine": {"cpuModel": CPU, "vcpus": vcpus, "ramMiB": 16000, "runnerLabel": "ubuntu-latest",
                     "os": "Linux", "imageOS": "fixture", "imageVersion": "1", "kernel": "6.1"},
@@ -110,12 +115,16 @@ def run_agg(records, repos, parity=None, *, runs=3, damage_trace=False, damage_f
 
 
 def pair(repo, gl_wall, vx_wall, runs=(1, 2, 3), aa=False, **kw):
+    """One tools job per wave and, for controls, one A/A job per tool (main and aa slots)."""
     out = []
-    slots = ("main", "aa") if aa else ("main",)
-    for slot in slots:
-        for n in runs:
-            out.append(record(repo, "golangci", n, slot, wall=gl_wall, mem=200.0))
-            out.append(record(repo, "vxc", n, slot, wall=vx_wall, mem=100.0, **kw))
+    for n in runs:
+        out.append(record(repo, "golangci", n, wall=gl_wall, mem=200.0))
+        out.append(record(repo, "vxc", n, wall=vx_wall, mem=100.0, **kw))
+    if aa:
+        for slot in ("main", "aa"):
+            for n in runs:
+                out.append(record(repo, "golangci", n, slot, wall=gl_wall, mem=200.0, kind="aa"))
+                out.append(record(repo, "vxc", n, slot, wall=vx_wall, mem=100.0, kind="aa", **kw))
     return out
 
 
@@ -283,20 +292,73 @@ class BenchAggregate(unittest.TestCase):
         self.assertTrue(by_repo(summary)["x/aa"]["comparable"])
         self.assertTrue(all("differ across A/A" in r["reason"] for r in summary["aa"]["excludedJobs"]))
 
-    def test_equal_size_cpu_cohorts_do_not_select_a_direction(self):
+    def test_same_job_pairs_on_different_cpu_models_are_combined(self):
         repo = "x/split-hardware"
-        for labels in (("CPU A", "CPU B"), ("CPU B", "CPU A")):
-            with self.subTest(labels=labels):
-                records = pair(repo, 4.0, 1.0, runs=(1, 2))
-                records += pair(repo, 1.0, 4.0, runs=(3, 4))
-                for record in records:
-                    record["machine"]["cpuModel"] = labels[record["run"] > 2]
-                summary, _ = run_agg(records, [repo], runs=4)
-                row = by_repo(summary)[repo]
-                self.assertFalse(row["comparable"])
-                self.assertIn("ambiguous shared CPU cohorts", row["reason"])
-                self.assertIsNone(row["cold"])
-                self.assertIsNone(row["noop"])
+        records = pair(repo, 4.0, 1.0, runs=(1, 2)) + pair(repo, 3.0, 1.0, runs=(3,))
+        for r in records:
+            r["machine"]["cpuModel"] = ("CPU A", "CPU B", "CPU C")[r["run"] - 1]
+        summary, report = run_agg(records, [repo], runs=3)
+        row = by_repo(summary)[repo]
+        self.assertTrue(row["comparable"], row["reason"])
+        self.assertEqual(row["cpuModels"], {"CPU A": 1, "CPU B": 1, "CPU C": 1})
+        self.assertEqual(row["cold"]["ratio"]["wall"], 4.0)
+        self.assertIsNone(summary["globalModalCpuOnly"])
+        self.assertIn("CPU A, CPU B, CPU C", report)
+
+    def test_pair_from_two_different_jobs_is_not_paired(self):
+        repo = "x/two-jobs"
+        records = pair(repo, 20.0, 2.0)
+        for r in records:
+            if r["tool"] == "vxc":
+                r["jobId"] += "-other-runner"
+        summary, report = run_agg(records, [repo])
+        row = by_repo(summary)[repo]
+        self.assertFalse(row["comparable"])
+        self.assertEqual(row["notComparableKind"], "unpaired")
+        self.assertIn("not measured in the same job", row["reason"])
+        self.assertIsNone(row["cold"])
+        self.assertEqual(summary["overall"]["unpairedRepos"], 1)
+        self.assertIn("not paired in one job: 1", report)
+
+    def test_records_without_a_job_are_not_paired(self):
+        repo = "x/legacy-jobs"
+        records = pair(repo, 20.0, 2.0)
+        for r in records:
+            r.pop("jobId")
+        summary, _ = run_agg(records, [repo])
+        self.assertEqual(by_repo(summary)[repo]["notComparableKind"], "unpaired")
+
+    def test_order_inside_the_job_must_be_counterbalanced(self):
+        repo = "x/fixed-order"
+        records = pair(repo, 20.0, 2.0)
+        for r in records:
+            r["jobOrder"] = 1 if r["tool"] == "golangci" else 2
+        summary, _ = run_agg(records, [repo])
+        row = by_repo(summary)[repo]
+        self.assertFalse(row["comparable"])
+        self.assertEqual(row["notComparableKind"], "too-few-runs")
+        self.assertIn("counterbalanced plan", row["reason"])
+        self.assertEqual([x["run"] for x in row["excludedRuns"]], [2, 2])
+
+    def test_counterbalanced_pairs_alternate_the_first_tool(self):
+        records = pair("x/order", 20.0, 2.0, runs=(1, 2, 3, 4))
+        first = {r["run"]: r["tool"] for r in records if r["jobOrder"] == 1}
+        self.assertEqual(first, {1: "golangci", 2: "vxc", 3: "golangci", 4: "vxc"})
+        summary, _ = run_agg(records, ["x/order"], runs=4)
+        self.assertTrue(by_repo(summary)["x/order"]["comparable"])
+
+    def test_aa_controls_pair_only_inside_their_own_job(self):
+        repos = ["x/aa1", "x/aa2"]
+        records = sum((pair(repo, 20.0, 10.0, aa=True) for repo in repos), [])
+        summary, _ = run_agg(records, repos)
+        self.assertTrue(summary["aa"]["assessed"])
+        for r in records:
+            if r["slot"] == "aa":
+                r["jobId"] += "-other-runner"
+        summary, _ = run_agg(records, repos)
+        self.assertFalse(summary["aa"]["assessed"])
+        self.assertTrue(all("same job" in x["reason"] for x in summary["aa"]["excludedJobs"]))
+        self.assertTrue(by_repo(summary)["x/aa1"]["comparable"])
 
     def test_disjoint_waves_are_not_pairs_even_on_the_same_cpu(self):
         repo = "x/disjoint-waves"
@@ -411,16 +473,21 @@ class BenchAggregate(unittest.TestCase):
         self.assertFalse(summary["aa"]["assessed"])
         self.assertEqual(by_repo(summary)["x/aa"]["cold"]["verdict"]["wall"], "not assessed")
 
-    def test_other_cpu_does_not_borrow_a_noise_band(self):
+    def test_same_job_noise_band_applies_on_another_cpu_but_not_another_binary(self):
         recs = pair("x/aa1", 20.0, 10.0, runs=(1, 2, 3), aa=True)
         recs += pair("x/aa2", 20.0, 10.0, runs=(1, 2, 3), aa=True)
-        new = pair("x/other", 20.0, 10.0, runs=(1, 2, 3))
-        for r in new:
+        other_cpu = pair("x/other-cpu", 20.0, 10.0, runs=(1, 2, 3))
+        for r in other_cpu:
             r["machine"]["cpuModel"] = "another CPU"
-        summary, _ = run_agg(recs + new, ["x/aa1", "x/aa2", "x/other"], runs=3)
+        other_binary = pair("x/other-binary", 20.0, 10.0, runs=(1, 2, 3))
+        for r in other_binary:
+            r["golangciSha256"] = "f" * 64
+        repos = ["x/aa1", "x/aa2", "x/other-cpu", "x/other-binary"]
+        summary, _ = run_agg(recs + other_cpu + other_binary, repos, runs=3)
         rows = by_repo(summary)
         self.assertEqual(rows["x/aa1"]["cold"]["verdict"]["wall"], "vxc faster")
-        self.assertEqual(rows["x/other"]["cold"]["verdict"]["wall"], "not assessed")
+        self.assertEqual(rows["x/other-cpu"]["cold"]["verdict"]["wall"], "vxc faster")
+        self.assertEqual(rows["x/other-binary"]["cold"]["verdict"]["wall"], "not assessed")
 
     def test_native_noise_band_is_not_used_for_fallback(self):
         recs = pair("x/aa1", 20.0, 10.0, runs=(1, 2, 3), aa=True)

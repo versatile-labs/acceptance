@@ -2,9 +2,11 @@
 # Plans the matrices of one vxaccept-bench run from accept/repos.jsonl.
 # Usage: scripts/vxaccept/bench-plan.sh <dir holding accept/> [regex] [exclude regex] [runs]
 # Produces chunked matrices (at most 120 jobs per chunk, well below the 256 matrix job limit
-# and 21,000-character expression limit). Every wave runs each repository once per tool; the
-# odd and even arrays only differ in item order, which has no effect (separate runners).
-# Includes an A/A partner pair on gohugoio/hugo (big) and spf13/cobra (small) whenever selected.
+# and 21,000-character expression limit). Every wave runs one job per repository that measures
+# both tools on the same runner (scripts/vxaccept/bench-pair.sh, kind "tools"); odd waves run
+# golangci-lint first and even waves vxc first. The A/A controls gohugoio/hugo (big) and
+# spf13/cobra (small), whenever selected, add one job per tool that runs the tool twice
+# (kinds "aa-golangci" and "aa-vxc"), main first on odd waves and aa first on even waves.
 set -euo pipefail
 
 root=${1:?usage: $0 <dir holding accept/> [regex] [exclude regex] [runs]}
@@ -24,12 +26,12 @@ jq -sc --argjson aa '["gohugoio/hugo", "spf13/cobra"]' --arg re "${re:-.}" --arg
       c2: {include: ($arr[$n:(2*$n)])},
       c3: {include: ($arr[(2*$n):(3*$n)])}
     };
-  def wave_items($repos; $tools):
+  def wave_items($repos):
     [
       $repos[] as $r
-      | ($tools[] | {r: $r.repo, s: $r.slug, t: ., l: "main", b: $r.big}),
+      | {r: $r.repo, s: $r.slug, k: "tools", b: $r.big},
         (if ($aa | index($r.repo)) != null then
-          ($tools[] | {r: $r.repo, s: $r.slug, t: ., l: "aa", b: $r.big})
+          (["aa-golangci", "aa-vxc"][] | {r: $r.repo, s: $r.slug, k: ., b: $r.big})
          else empty end)
     ];
   [
@@ -68,19 +70,21 @@ jq -sc --argjson aa '["gohugoio/hugo", "spf13/cobra"]' --arg re "${re:-.}" --arg
     ]
   | sort_by(.rank, .repo)
   | map(del(.rank)) as $repos
-  | wave_items($repos; ["golangci", "vxc"]) as $odd
-  | wave_items($repos; ["vxc", "golangci"]) as $even
-  | if ($odd | length) > 360 then
-      error("bench-plan: wave has \($odd | length) jobs, exceeds 3-chunk capacity of 360")
+  | wave_items($repos) as $wave
+  | if ($wave | length) > 360 then
+      error("bench-plan: wave has \($wave | length) jobs, exceeds 3-chunk capacity of 360")
     else
       {
         runs: $runs,
         count: ($repos | length),
-        waveSize: ($odd | length),
+        waveSize: ($wave | length),
         aaIncluded: [$repos[] | select(.repo as $n | $aa | index($n) != null) | .repo],
+        order: {
+          odd: {tools: ["golangci", "vxc"], aa: ["main", "aa"]},
+          even: {tools: ["vxc", "golangci"], aa: ["aa", "main"]}
+        },
         repos: $repos,
-        odd: chunk3($odd; 120),
-        even: chunk3($even; 120)
+        wave: chunk3($wave; 120)
       }
     end
 ' "$root/accept/repos.jsonl"

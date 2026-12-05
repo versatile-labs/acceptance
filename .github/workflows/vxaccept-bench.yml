@@ -12,7 +12,7 @@ on:
         description: 'Regex over owner/name of repositories to leave out (empty = none)'
         default: ''
       runs:
-        description: 'Number of runs per repository and tool (2 to 5, default 3)'
+        description: 'Number of waves; each wave measures both tools of a repository in one job (2 to 5, default 3)'
         default: '3'
       parity_run_id:
         description: 'Optional vxaccept.yml run ID to compare findings against (empty = auto-discover latest for vxc_tag)'
@@ -34,12 +34,9 @@ jobs:
     outputs:
       count: ${{ steps.m.outputs.count }}
       runs: ${{ steps.m.outputs.runs }}
-      odd_c1: ${{ steps.m.outputs.odd_c1 }}
-      odd_c2: ${{ steps.m.outputs.odd_c2 }}
-      odd_c3: ${{ steps.m.outputs.odd_c3 }}
-      even_c1: ${{ steps.m.outputs.even_c1 }}
-      even_c2: ${{ steps.m.outputs.even_c2 }}
-      even_c3: ${{ steps.m.outputs.even_c3 }}
+      c1: ${{ steps.m.outputs.c1 }}
+      c2: ${{ steps.m.outputs.c2 }}
+      c3: ${{ steps.m.outputs.c3 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -63,12 +60,10 @@ jobs:
           scripts/vxaccept/bench-plan.sh "$RUNNER_TEMP/tools/root/vxc" "$FILTER" "$EXCLUDE" "$RUNS" >plan.json
           echo "count=$(jq -r '.count' plan.json)" >>"$GITHUB_OUTPUT"
           echo "runs=$(jq -r '.runs' plan.json)" >>"$GITHUB_OUTPUT"
-          for side in odd even; do
-            for c in c1 c2 c3; do
-              echo "${side}_${c}=$(jq -c ".${side}.${c}" plan.json)" >>"$GITHUB_OUTPUT"
-            done
+          for c in c1 c2 c3; do
+            echo "${c}=$(jq -c ".wave.${c}" plan.json)" >>"$GITHUB_OUTPUT"
           done
-          jq -r '"repositories: \(.count), runs: \(.runs), wave jobs: \(.waveSize), aaIncluded: \(.aaIncluded)"' plan.json
+          jq -r '"repositories: \(.count), runs: \(.runs), pair jobs per wave: \(.waveSize), aaIncluded: \(.aaIncluded)"' plan.json
       - uses: actions/upload-artifact@v4
         with:
           name: vxbench-plan
@@ -82,9 +77,9 @@ jobs:
     with:
       vxc_tag: ${{ inputs.vxc_tag }}
       run_num: 1
-      chunk1: ${{ needs.plan.outputs.odd_c1 }}
-      chunk2: ${{ needs.plan.outputs.odd_c2 }}
-      chunk3: ${{ needs.plan.outputs.odd_c3 }}
+      chunk1: ${{ needs.plan.outputs.c1 }}
+      chunk2: ${{ needs.plan.outputs.c2 }}
+      chunk3: ${{ needs.plan.outputs.c3 }}
       debug: ${{ inputs.debug }}
 
   run_2:
@@ -94,9 +89,9 @@ jobs:
     with:
       vxc_tag: ${{ inputs.vxc_tag }}
       run_num: 2
-      chunk1: ${{ needs.plan.outputs.even_c1 }}
-      chunk2: ${{ needs.plan.outputs.even_c2 }}
-      chunk3: ${{ needs.plan.outputs.even_c3 }}
+      chunk1: ${{ needs.plan.outputs.c1 }}
+      chunk2: ${{ needs.plan.outputs.c2 }}
+      chunk3: ${{ needs.plan.outputs.c3 }}
       debug: ${{ inputs.debug }}
 
   run_3:
@@ -106,9 +101,9 @@ jobs:
     with:
       vxc_tag: ${{ inputs.vxc_tag }}
       run_num: 3
-      chunk1: ${{ needs.plan.outputs.odd_c1 }}
-      chunk2: ${{ needs.plan.outputs.odd_c2 }}
-      chunk3: ${{ needs.plan.outputs.odd_c3 }}
+      chunk1: ${{ needs.plan.outputs.c1 }}
+      chunk2: ${{ needs.plan.outputs.c2 }}
+      chunk3: ${{ needs.plan.outputs.c3 }}
       debug: ${{ inputs.debug }}
 
   run_4:
@@ -118,9 +113,9 @@ jobs:
     with:
       vxc_tag: ${{ inputs.vxc_tag }}
       run_num: 4
-      chunk1: ${{ needs.plan.outputs.even_c1 }}
-      chunk2: ${{ needs.plan.outputs.even_c2 }}
-      chunk3: ${{ needs.plan.outputs.even_c3 }}
+      chunk1: ${{ needs.plan.outputs.c1 }}
+      chunk2: ${{ needs.plan.outputs.c2 }}
+      chunk3: ${{ needs.plan.outputs.c3 }}
       debug: ${{ inputs.debug }}
 
   run_5:
@@ -130,9 +125,9 @@ jobs:
     with:
       vxc_tag: ${{ inputs.vxc_tag }}
       run_num: 5
-      chunk1: ${{ needs.plan.outputs.odd_c1 }}
-      chunk2: ${{ needs.plan.outputs.odd_c2 }}
-      chunk3: ${{ needs.plan.outputs.odd_c3 }}
+      chunk1: ${{ needs.plan.outputs.c1 }}
+      chunk2: ${{ needs.plan.outputs.c2 }}
+      chunk3: ${{ needs.plan.outputs.c3 }}
       debug: ${{ inputs.debug }}
 
   aggregate:

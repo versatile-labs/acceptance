@@ -10,7 +10,7 @@ records=${1:?}; plan=${2:?}; out=${3:?}; baseline=${4:-2026-11-28-rerun2}
 tools=${TOOLS:?}
 root=$tools/root/vxc
 label=${LABEL:-$(date -u +%F)-gha}
-export ACCEPT_CACHE=${ACCEPT_CACHE:-${RUNNER_TEMP:-$PWD}/aggregate-cache}
+export ACCEPT_CACHE=${ACCEPT_CACHE:-${RUNNER_TEMP:-$PWD}/accept-cache}
 ACCEPT_VXC_COMMIT=$(jq -r .commit "$tools/META.json")
 export ACCEPT_VXC_BIN=$tools ACCEPT_VXC_COMMIT ACCEPT_GOLANGCI=$tools/golangci-lint
 export PATH=$tools:$PATH
@@ -50,7 +50,7 @@ printf '%s\n' "${rows[@]}" | jq -sc --argjson links "$links" --arg run "$run_url
 all=$(jq -r 'select((.exclude // "") == "") | .repo' "$root/accept/repos.jsonl" | sort)
 mine=$(printf '%s\n' "${ok[@]}" | sort)
 code=0
-args=(all -root "$root" -reuse -reuse-failed -date "$label")
+args=(all -root "$root" -replay -date "$label")
 [ "$all" = "$mine" ] || args+=(-only "$(printf '%s\n' "${ok[@]}" | paste -sd, -)")
 if [ ${#ok[@]} -gt 0 ]; then
   set +e

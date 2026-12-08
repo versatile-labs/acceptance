@@ -63,3 +63,9 @@ bash cell/<owner>__<name>/repro.sh work vxc-migrate      # one side only
 ```
 
 `repro.sh` downloads `scripts/vxaccept/tools.sh` at the commit the job ran, fetches and verifies the same release, builds golangci-lint 2.15.0 the same way (so the binary hash can differ from the job's), and runs the same `vxaccept one` (or `vxaccept side` for one side); the outputs land in `work/cache/out/<owner>__<name>/`. The `debug` input traces the scripts and prints every log in the job log; for the runner's own debug log, use "Re-run jobs" with "Enable debug logging".
+
+## Platform smoke (`platform-smoke.yml`)
+
+Builds vxc from a commit of `versatile-sh/vxc` (`vxc_ref`, default `main`) and golangci-lint 2.15.0 with go1.27.3 on `macos-latest` (darwin/arm64), `ubuntu-24.04-arm` (linux/arm64) and `ubuntu-latest` (linux/amd64, the control), then runs `scripts/smoke/platform.sh` on a few small repositories of that commit's `accept/repos.jsonl`, cloned at their pinned commits. Per repository it compares standard output and exit code byte for byte: `golangci-lint run ./...` against `vxlint run ./...` (`lint`), the same with both caps at 0 (`lint-uncapped`), and `gofmt -l .` against `vxfmt -no-config -l .` (`fmt`). On a version 1 config, golangci-lint runs on a copy after `golangci-lint migrate --skip-validation`. The job summary has one row per platform, repository and check (SAME or DIFF); the artifact `smoke-<runner>` holds every output. A pull request that changes the workflow or the script runs it on vxc `main`.
+
+- Run: `gh workflow run platform-smoke.yml -R versatile-labs/acceptance -f vxc_ref=<sha>` (optional `-f repos='spf13/cobra spf13/viper'`).

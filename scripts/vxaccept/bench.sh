@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Measures one repository x one tool x one run (cold, edit and noop) in complete isolation.
-# Usage: scripts/vxaccept/bench.sh <owner/name> <golangci|vxc> <run_num> <main|aa>
+# Usage: scripts/vxaccept/bench.sh <owner/name> <golangci|vxc|staticcheck> <run_num> <main|aa>
 # Env:
 #   TOOLS             scripts/vxaccept/tools.sh output dir
 #   TAG               release tag (vxaccept-<shortsha>)
@@ -13,19 +13,34 @@
 #                     prepared there once and copied or reused read-only (scripts/vxaccept/bench-pair.sh)
 #   VXBENCH_JOB_ID    job identity recorded so the aggregate pairs only records measured on one runner
 #   VXBENCH_JOB_KIND  tools (golangci-lint against vxc) or aa (one tool against itself)
-#   VXBENCH_JOB_ORDER position of this run inside its job (1 or 2)
+#   VXBENCH_JOB_ORDER position of this run inside its job (1 or 2; 3 for standalone staticcheck, which is not part of the pair)
+#   VXBENCH_JOB_POSITION real position of this run inside its job (1 to 3)
 #   VXBENCH_TIME      absolute path to GNU time for local runs (default: /usr/bin/time)
+#   BENCH_PRESET      staticcheck: ignore the repository configuration and run every tool on scripts/vxaccept/presets/
+#                     staticcheck.golangci.yml (linters.default none, only staticcheck, default checks). Standalone
+#                     staticcheck (tool "staticcheck") exists only under a preset. It runs `staticcheck -f json ./...` with
+#                     golangci-lint's default staticcheck check list (U1000 is the separate `unused` linter there, the
+#                     QF quickfix checks do not exist in the standalone binary). Its own result cache is
+#                     $XDG_CACHE_HOME/staticcheck (facts and results per package, keyed by the Go build cache), so cold =
+#                     empty GOCACHE and XDG_CACHE_HOME, edit = same caches after the one-file edit (only the edited
+#                     package and its importers are re-analysed), noop = unchanged tree (everything served from cache).
 #   DEBUG             set non-empty to trace
 set -uo pipefail
 [ -n "${DEBUG:-}" ] && set -x
 
-repo=${1:?usage: $0 <owner/name> <golangci|vxc> <run_num> <main|aa>}
-tool=${2:?tool must be golangci or vxc}
+repo=${1:?usage: $0 <owner/name> <golangci|vxc|staticcheck> <run_num> <main|aa>}
+tool=${2:?tool must be golangci, vxc or staticcheck}
 run_num=${3:?run number}
 slot=${4:-main}
 
+preset=${BENCH_PRESET:-}
+case "$preset" in
+  ""|staticcheck) ;;
+  *) echo "bench: unknown BENCH_PRESET: $preset" >&2; exit 2 ;;
+esac
 case "$tool" in
   golangci|vxc) ;;
+  staticcheck) [ -n "$preset" ] || { echo "bench: staticcheck needs BENCH_PRESET=staticcheck" >&2; exit 2; } ;;
   *) echo "bench: unknown tool: $tool" >&2; exit 2 ;;
 esac
 case "$slot" in
@@ -44,9 +59,11 @@ seed=${VXBENCH_SEED:-}
 job_id=${VXBENCH_JOB_ID:-}
 job_kind=${VXBENCH_JOB_KIND:-}
 job_order=${VXBENCH_JOB_ORDER:-null}
+job_position=${VXBENCH_JOB_POSITION:-null}
 [[ "$timeout_min" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "bench: invalid PHASE_TIMEOUT_MIN" >&2; exit 2; }
 [ -z "$budget_min" ] || [[ "$budget_min" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "bench: invalid TOOL_BUDGET_MIN" >&2; exit 2; }
-[[ "$job_order" =~ ^(null|1|2)$ ]] || { echo "bench: invalid VXBENCH_JOB_ORDER" >&2; exit 2; }
+[[ "$job_order" =~ ^(null|1|2|3)$ ]] || { echo "bench: invalid VXBENCH_JOB_ORDER" >&2; exit 2; }
+[[ "$job_position" =~ ^(null|1|2|3)$ ]] || { echo "bench: invalid VXBENCH_JOB_POSITION" >&2; exit 2; }
 case "$job_kind" in ""|tools|aa) ;; *) echo "bench: invalid VXBENCH_JOB_KIND" >&2; exit 2 ;; esac
 slug=${repo//\//__}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -75,6 +92,15 @@ subdir=$(jq -r '.dir // ""' <<<"$line")
 config=$(jq -r '.config // "none"' <<<"$line")
 config_ver=$(jq -r '.configVersion // "none"' <<<"$line")
 env_json=$(jq -c '.env // {}' <<<"$line")
+config_arg=$config
+preset_file=""
+if [ -n "$preset" ]; then
+  preset_file="$here/presets/$preset.golangci.yml"
+  [ -f "$preset_file" ] || { echo "bench: missing preset file $preset_file" >&2; exit 2; }
+  config="preset:$preset"
+  config_ver=2
+  config_arg=$preset_file
+fi
 
 export PATH="$tools:$PATH"
 
@@ -94,6 +120,12 @@ runner_go=$(GOTOOLCHAIN=local go version) || exit 1
 golangci_ver=$("$tools/golangci-lint" version 2>&1 | head -1)
 vxlint_sha=$(sha256sum "$tools/vxlint" | cut -d' ' -f1)
 golangci_sha=$(sha256sum "$tools/golangci-lint" | cut -d' ' -f1)
+staticcheck_ver=""
+staticcheck_sha=""
+if [ "$tool" = staticcheck ]; then
+  staticcheck_ver=$("$tools/staticcheck" -version 2>&1 | head -1)
+  staticcheck_sha=$(sha256sum "$tools/staticcheck" | cut -d' ' -f1)
+fi
 
 {
   echo "== vxaccept-bench $repo tool=$tool run=$run_num slot=$slot"
@@ -103,13 +135,15 @@ golangci_sha=$(sha256sum "$tools/golangci-lint" | cut -d' ' -f1)
   echo "config:         $config (version $config_ver)"
   echo "repo env:       $env_json"
   echo "runner label:   $runner_label"
-  echo "job:            ${job_id:-none} (${job_kind:-single}, order $job_order)"
+  echo "job:            ${job_id:-none} (${job_kind:-single}, order $job_order, position $job_position)"
   echo "os:             $os_pretty | image: ${ImageOS:-?} ${ImageVersion:-?} | kernel: $kernel"
   echo "cpu:            $vcpus x $cpu_model"
   echo "ram:            ${ram_mib} MiB"
   echo "go (runner):    $runner_go"
   echo "golangci-lint:  $golangci_ver (sha256 $golangci_sha)"
   echo "vxlint sha256:  $vxlint_sha"
+  [ -z "$staticcheck_ver" ] || echo "staticcheck:    $staticcheck_ver (sha256 $staticcheck_sha)"
+  [ -z "$preset" ] || echo "config preset:  $preset ($preset_file)"
   df -h / "$work_root" | uniq
 } 2>&1 | tee "$out/header.txt"
 
@@ -246,8 +280,9 @@ build_tags=""
 test_packages=true
 if [ "$config" != none ]; then
   [ "$config_ver" = 2 ] || prep_fail "v1 configuration requires a separate same-work migration gate"
-  [ -f "$workdir/$config" ] || prep_fail "missing project configuration: $config"
-  config_json=$(yq -o=json '.' "$workdir/$config") || prep_fail "could not read project config with yq v4"
+  if [ -n "$preset" ]; then config_file=$preset_file; else config_file="$workdir/$config"; fi
+  [ -f "$config_file" ] || prep_fail "missing project configuration: $config"
+  config_json=$(yq -o=json '.' "$config_file") || prep_fail "could not read project config with yq v4"
   build_tags=$(jq -er '(.run."build-tags" // []) | join(",")' <<<"$config_json") || prep_fail "invalid build tags in project config"
   test_packages=$(jq -r '.run.tests != false' <<<"$config_json")
   download_mode=$(jq -r '.run."modules-download-mode" // ""' <<<"$config_json")
@@ -256,7 +291,7 @@ if [ "$config" != none ]; then
     mod|readonly|vendor) export GOFLAGS="${GOFLAGS:+$GOFLAGS }-mod=$download_mode";;
     *) prep_fail "invalid module download mode in project config";;
   esac
-  config_sha=$(sha256sum "$workdir/$config" | cut -d' ' -f1)
+  config_sha=$(sha256sum "$config_file" | cut -d' ' -f1)
 fi
 go_list=(-deps -export '-json=ImportPath,Dir,DepOnly,ForTest,Module,GoFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles,SwigFiles,SwigCXXFiles,SysoFiles,TestGoFiles,XTestGoFiles,EmbedFiles,TestEmbedFiles,XTestEmbedFiles,Imports,ImportMap')
 [ "$test_packages" = false ] || go_list+=(-test)
@@ -368,7 +403,7 @@ run_phase() {
     if [ "$config" = none ]; then
       gl_args+=(--no-config)
     else
-      gl_args+=(-c "$config")
+      gl_args+=(-c "$config_arg")
     fi
     gl_args+=(
       "--output.json.path=$raw_json"
@@ -384,13 +419,20 @@ run_phase() {
     (cd "$workdir" && "${runner[@]}" "$gnu_time" -v -o "$time_file" timeout --signal=INT --kill-after=120 "${limit_s}s" env "$tools/golangci-lint" "${gl_args[@]}") \
       >"$stdout_file" 2>"$stderr_file"
     code=$?
+  elif [ "$tool" = staticcheck ]; then
+    local sc_args=(-f json -checks 'all,-U1000,-ST1000,-ST1003,-ST1016,-ST1020,-ST1021,-ST1022' ./...)
+    echo "bench: [$phase] staticcheck ${sc_args[*]}"
+    (cd "$workdir" && "${runner[@]}" "$gnu_time" -v -o "$time_file" timeout --signal=INT --kill-after=120 "${limit_s}s" env "$tools/staticcheck" "${sc_args[@]}") \
+      >"$raw_json" 2>"$stderr_file"
+    code=$?
+    : >"$stdout_file"
   else
     local vx_args=(-format json)
     if [ "$config" = none ]; then
       vx_args+=(-no-config)
     else
       # Measure the same configured workload even if vxlint would discover another config.
-      vx_args+=(-config "$config")
+      vx_args+=(-config "$config_arg")
     fi
     vx_args+=(
       -max-issues-per-linter=0
@@ -490,7 +532,9 @@ if oom:
     status, reason = "failed", "oom"
 elif timed_out:
     status, reason = "failed", "timeout"
-elif exit_code in (0, 1) and fm["jsonValid"]:
+elif exit_code in (0, 1) and fm["jsonValid"] and (
+        tool != "staticcheck"
+        or (exit_code == 0 and fm["totalFindings"] == 0) or (exit_code == 1 and fm["totalFindings"] > 0)):
     status, reason = "ok", None
 else:
     status, reason = "failed", "crash"
@@ -509,6 +553,10 @@ PY
   local metrics_status=$?
   [ "$metrics_status" = 0 ] || return "$metrics_status"
 
+  if [ "$tool" = staticcheck ] && [ "$phase" = cold ] && [ -s "$findings_archive" ]; then
+    python3 -IB "$here/bench-nolint-near.py" "$findings_archive" "$tree" "$out/cold.nolint-near.json" \
+      || echo "bench: nolint-near scan failed (informational)" >&2
+  fi
   rm -f "$raw_json"
   timed_s=$((timed_s + $(jq -r '(.wallS // 0) | ceil' "$metrics_file")))
   echo "bench: [$phase] $(jq -c '{status, failReason, exit, wallS, cpuS, memMiB, rssMiB, delegated, findings, formatterFindings}' "$metrics_file")"
@@ -558,6 +606,9 @@ jq -n \
   --arg runnerGoVersion "$runner_go" \
   --arg golangciVersion "$golangci_ver" \
   --arg golangciSha "$golangci_sha" \
+  --arg preset "$preset" \
+  --arg staticcheckVersion "$staticcheck_ver" \
+  --arg staticcheckSha "$staticcheck_sha" \
   --arg vxlintSha "$vxlint_sha" \
   --arg runnerLabel "$runner_label" \
   --arg cpuModel "$cpu_model" \
@@ -581,6 +632,7 @@ jq -n \
   --arg jobId "$job_id" \
   --arg jobKind "$job_kind" \
   --argjson jobOrder "$job_order" \
+  --argjson jobPosition "$job_position" \
   --slurpfile cold "$out/cold.metrics.json" \
   --slurpfile edit "$out/edit.metrics.json" \
   --slurpfile noop "$out/noop.metrics.json" \
@@ -603,6 +655,9 @@ jq -n \
     golangciVersion: $golangciVersion,
     golangciSha256: $golangciSha,
     vxlintSha256: $vxlintSha,
+    preset: (if $preset == "" then null else $preset end),
+    staticcheckVersion: (if $staticcheckVersion == "" then null else $staticcheckVersion end),
+    staticcheckSha256: (if $staticcheckSha == "" then null else $staticcheckSha end),
     machine: {
       runnerLabel: $runnerLabel,
       cpuModel: $cpuModel,
@@ -639,7 +694,8 @@ jq -n \
     runUrl: $runUrl,
     jobId: (if $jobId == "" then null else $jobId end),
     jobKind: (if $jobKind == "" then null else $jobKind end),
-    jobOrder: $jobOrder
+    jobOrder: $jobOrder,
+    jobPosition: $jobPosition
   }' >"$out/record.json" || rm -f "$out/record.json"
 [ -s "$out/record.json" ] || { echo "bench: record.json was not written" >&2; exit 1; }
 

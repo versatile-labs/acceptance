@@ -24,7 +24,38 @@ VXLINT_RULE_ALIASES = {
 FORMATTERS = {"gci", "gofmt", "gofumpt", "goimports", "golines", "swaggo"}
 
 
+def staticcheck_lines(text):
+    """Standalone `staticcheck -f json` prints one JSON object per line and nothing when it finds nothing."""
+    rows = []
+    for number, raw in enumerate(text.splitlines(), 1):
+        if not raw.strip():
+            continue
+        try:
+            item = json.loads(raw)
+        except ValueError as exc:
+            raise ValueError(f"staticcheck line {number} is not JSON: {exc}") from exc
+        if not isinstance(item, dict) or not isinstance(item.get("location"), dict):
+            raise ValueError(f"staticcheck line {number} is not a diagnostic")
+        rows.append(item)
+    return rows
+
+
 def diagnostic_rows(data, tool):
+    if tool == "staticcheck":
+        for item in data:
+            location, code, message = item["location"], item.get("code"), item.get("message")
+            file, line, col = (location.get(key) for key in ("file", "line", "column"))
+            if not isinstance(code, str) or not code or not isinstance(message, str) or not message:
+                raise ValueError("missing diagnostic code or message")
+            if code == "compile":
+                yield file or "<load>", line or 0, col or 0, "typecheck", message
+                continue
+            if not isinstance(file, str) or not file:
+                raise ValueError("missing diagnostic file")
+            if not all(type(value) is int and value >= 0 for value in (line, col)):
+                raise ValueError("expected non-negative integer diagnostic positions")
+            yield file, line, col, "staticcheck", f"{code}: {message}"
+        return
     if tool == "golangci":
         if not isinstance(data, dict) or "Issues" not in data:
             raise ValueError("golangci-lint JSON has no Issues field")
@@ -74,9 +105,10 @@ def parse_findings(path, tool, workdir, roots=(), archive=None):
 
     try:
         with open(path, encoding="utf-8") as source:
+            data = staticcheck_lines(source.read()) if tool == "staticcheck" else json.load(source)
             rows = [
                 (scrub(os.path.normpath(os.path.join(workdir, file))), line, col, rule, scrub(message))
-                for file, line, col, rule, message in diagnostic_rows(json.load(source), tool)
+                for file, line, col, rule, message in diagnostic_rows(data, tool)
             ]
     except (OSError, ValueError) as exc:
         return {

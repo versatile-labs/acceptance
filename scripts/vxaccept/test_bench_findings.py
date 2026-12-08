@@ -31,6 +31,32 @@ class BenchFindings(unittest.TestCase):
         self.assertTrue(left["jsonValid"] and right["jsonValid"])
         self.assertEqual(left["findingsSha256"], right["findingsSha256"])
 
+    def parse_staticcheck(self, lines, root="/runner/a/repo"):
+        self.raw.write_text("".join(json.dumps(x) + "\n" for x in lines), encoding="utf-8")
+        return parse_findings(self.raw, "staticcheck", root + "/nested", [("REPO", root)])
+
+    def test_standalone_staticcheck_matches_golangci_text_and_paths(self):
+        golangci = {"Pos": {"Filename": "/runner/a/repo/nested/a.go", "Line": 3, "Column": 1},
+                    "FromLinter": "staticcheck", "Text": "SA1019: x is deprecated"}
+        line = {"code": "SA1019", "severity": "error", "message": "x is deprecated",
+                "location": {"file": "/runner/b/repo/nested/a.go", "line": 3, "column": 1},
+                "end": {"file": "/runner/b/repo/nested/a.go", "line": 3, "column": 2}}
+        left = self.parse("golangci", {"Issues": [golangci]})
+        right = self.parse_staticcheck([line], "/runner/b/repo")
+        self.assertEqual(left["findingsSha256"], right["findingsSha256"])
+        self.assertEqual(right["byLinter"], {"staticcheck": 1})
+
+    def test_standalone_staticcheck_empty_output_is_valid_and_a_load_error_is_a_typecheck_finding(self):
+        self.raw.write_text("", encoding="utf-8")
+        empty = parse_findings(self.raw, "staticcheck", "/runner/a/repo", [("REPO", "/runner/a/repo")])
+        self.assertTrue(empty["jsonValid"])
+        self.assertEqual(empty["totalFindings"], 0)
+        broken = self.parse_staticcheck([{"code": "compile", "severity": "error", "message": "pattern ./...: no modules",
+                                          "location": {"file": "", "line": 0, "column": 0}}])
+        self.assertEqual(broken["byLinter"], {"typecheck": 1})
+        self.raw.write_text("not json\n", encoding="utf-8")
+        self.assertFalse(parse_findings(self.raw, "staticcheck", "/runner/a/repo", [])["jsonValid"])
+
     def test_keeps_semantic_differences_and_multiplicity(self):
         issue = {"file": "a.go", "line": 3, "col": 1, "rule": "no-init", "message": "don't use init function"}
         baseline = self.parse("vxc", [issue])["findingsSha256"]

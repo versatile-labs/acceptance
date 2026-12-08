@@ -17,6 +17,9 @@ on:
       parity_run_id:
         description: 'Optional vxaccept.yml run ID to compare findings against (empty = auto-discover latest for vxc_tag)'
         default: ''
+      config_preset:
+        description: 'Empty or staticcheck. staticcheck = ignore every repository config and run golangci-lint, vxc and standalone staticcheck on the fixed staticcheck-only preset (scripts/vxaccept/presets). Empty = each repository own config'
+        default: ''
       debug:
         description: 'Trace scripts in job logs'
         type: boolean
@@ -50,14 +53,24 @@ jobs:
           name: golangci-lint-go1.27.3
           path: ${{ runner.temp }}/golangci/golangci-lint
           retention-days: 30
+      - name: build staticcheck (the version golangci-lint 2.15.0 embeds) with go1.27.3
+        if: inputs.config_preset == 'staticcheck'
+        run: scripts/vxaccept/staticcheck.sh "$RUNNER_TEMP/staticcheck" "$RUNNER_TEMP/golangci/golangci-lint"
+      - uses: actions/upload-artifact@v4
+        if: inputs.config_preset == 'staticcheck'
+        with:
+          name: staticcheck-go1.27.3
+          path: ${{ runner.temp }}/staticcheck/staticcheck
+          retention-days: 30
       - id: m
         env:
           FILTER: ${{ inputs.repos }}
           EXCLUDE: ${{ inputs.exclude }}
           RUNS: ${{ inputs.runs }}
+          PRESET: ${{ inputs.config_preset }}
         run: |
           scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/tools" accept
-          scripts/vxaccept/bench-plan.sh "$RUNNER_TEMP/tools/root/vxc" "$FILTER" "$EXCLUDE" "$RUNS" >plan.json
+          scripts/vxaccept/bench-plan.sh "$RUNNER_TEMP/tools/root/vxc" "$FILTER" "$EXCLUDE" "$RUNS" "$PRESET" >plan.json
           echo "count=$(jq -r '.count' plan.json)" >>"$GITHUB_OUTPUT"
           echo "runs=$(jq -r '.runs' plan.json)" >>"$GITHUB_OUTPUT"
           for c in c1 c2 c3; do
@@ -81,6 +94,7 @@ jobs:
       chunk2: ${{ needs.plan.outputs.c2 }}
       chunk3: ${{ needs.plan.outputs.c3 }}
       debug: ${{ inputs.debug }}
+      config_preset: ${{ inputs.config_preset }}
 
   run_2:
     needs: [plan, run_1]
@@ -93,6 +107,7 @@ jobs:
       chunk2: ${{ needs.plan.outputs.c2 }}
       chunk3: ${{ needs.plan.outputs.c3 }}
       debug: ${{ inputs.debug }}
+      config_preset: ${{ inputs.config_preset }}
 
   run_3:
     needs: [plan, run_2]
@@ -105,6 +120,7 @@ jobs:
       chunk2: ${{ needs.plan.outputs.c2 }}
       chunk3: ${{ needs.plan.outputs.c3 }}
       debug: ${{ inputs.debug }}
+      config_preset: ${{ inputs.config_preset }}
 
   run_4:
     needs: [plan, run_3]
@@ -117,6 +133,7 @@ jobs:
       chunk2: ${{ needs.plan.outputs.c2 }}
       chunk3: ${{ needs.plan.outputs.c3 }}
       debug: ${{ inputs.debug }}
+      config_preset: ${{ inputs.config_preset }}
 
   run_5:
     needs: [plan, run_4]
@@ -129,6 +146,7 @@ jobs:
       chunk2: ${{ needs.plan.outputs.c2 }}
       chunk3: ${{ needs.plan.outputs.c3 }}
       debug: ${{ inputs.debug }}
+      config_preset: ${{ inputs.config_preset }}
 
   aggregate:
     needs: [plan, run_1, run_2, run_3, run_4, run_5]
@@ -147,6 +165,7 @@ jobs:
           pattern: vxbench-*
           path: records
       - name: fetch parity reference
+        if: inputs.config_preset == ''
         env:
           GH_TOKEN: ${{ github.token }}
           PARITY_RUN_ID: ${{ inputs.parity_run_id }}
@@ -159,15 +178,30 @@ jobs:
             "$RUNNER_TEMP/parity" \
             "$PARITY_RUN_ID"
       - name: aggregate
+        env:
+          PRESET: ${{ inputs.config_preset }}
         run: |
+          if [ -n "$PRESET" ]; then
+            parity=(--preset "$PRESET")
+          else
+            parity=(--parity "$RUNNER_TEMP/parity/summary.json" --parity-source "$(cat "$RUNNER_TEMP/parity/source.txt")")
+          fi
           python3 scripts/vxaccept/bench-aggregate.py \
             --records records \
             --plan records/vxbench-plan/plan.json \
-            --parity "$RUNNER_TEMP/parity/summary.json" \
-            --parity-source "$(cat "$RUNNER_TEMP/parity/source.txt")" \
+            "${parity[@]}" \
             --meta "$RUNNER_TEMP/tools/META.json" \
             --out results \
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - name: staticcheck summary
+        if: inputs.config_preset == 'staticcheck'
+        run: |
+          python3 scripts/vxaccept/bench-staticcheck.py \
+            --records records \
+            --aggregate results/bench-summary.json \
+            --out results \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          cat results/staticcheck-report.md >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

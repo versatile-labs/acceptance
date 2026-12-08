@@ -45,6 +45,8 @@ jobs:
           echo "vxc commit: $(git rev-parse HEAD)"
           CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -o "$RUNNER_TEMP/bin/" ./cmd/vxc ./cmd/vxc/vxc-typed ./lint/cmd/vxlint ./fmt/cmd/vxfmt
           go version -m "$RUNNER_TEMP/bin/vxlint" | grep -E 'vcs.revision|GOOS|GOARCH' || true
+      - name: verdict tests
+        run: scripts/smoke/platform.test.sh
       - name: smoke
         env:
           REPOS: ${{ inputs.repos || 'spf13/cobra FiloSottile/mkcert 99designs/aws-vault spf13/viper go-playground/validator gin-gonic/gin' }}

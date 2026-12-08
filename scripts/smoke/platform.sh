@@ -5,11 +5,12 @@
 #         version 1 config golangci-lint runs on a copy after `golangci-lint migrate --skip-validation`, as anyone moving
 #         to 2.15.0 must do, and vxlint reads the config as it is (lint/DIVERGENCES.md of vxc)
 #   lint-uncapped: the same with max-same-issues and max-issues-per-linter 0, so the order-dependent choice of the capped
-#         findings (vxc #1313) does not hide or cause a difference
+#         findings (vxc #1313, #1455) does not hide or cause a difference; a capped DIFF is CAPPED, and passes, when the
+#         uncapped outputs are SAME, the capped exit codes, line counts and stats footers match and every other capped line is in the uncapped output
 #   fmt:  `gofmt -l .` and `vxfmt -no-config -l .`, standard output and exit code compared byte for byte
 # Usage: scripts/smoke/platform.sh <bin dir with vxlint, vxfmt, vxc-typed, golangci-lint> <accept/repos.jsonl> <out dir> <owner/name>...
 # Writes <out>/<owner>__<name>/{golangci,vxlint,golangci-uncapped,vxlint-uncapped,gofmt,vxfmt}.{out,err,exit} and appends one line per check to
-# <out>/results.tsv: platform, repository, check, SAME or DIFF. Exit 1 when any check is DIFF or a clone fails.
+# <out>/results.tsv: platform, repository, check, SAME, CAPPED or DIFF. Exit 1 when any check is DIFF or a clone fails.
 set -uo pipefail
 bin=${1:?usage: $0 <bin dir> <repos.jsonl> <out dir> <owner/name>...}
 repos=${2:?}; out=${3:?}
@@ -31,10 +32,23 @@ run() {
   echo $? >"$dir/$name.exit"
 }
 
+capped() {
+  cmp -s "$dir/golangci-uncapped.out" "$dir/vxlint-uncapped.out" && cmp -s "$dir/golangci.exit" "$dir/vxlint.exit" || return 1
+  [ "$(wc -l <"$dir/golangci.out")" = "$(wc -l <"$dir/vxlint.out")" ] || return 1
+  local stats='^([0-9]+ issues:|\* [^ ]+: [0-9]+)$'
+  cmp -s <(grep -E "$stats" "$dir/golangci.out") <(grep -E "$stats" "$dir/vxlint.out") || return 1
+  ! grep -vE "$stats" "$dir/golangci.out" | grep -qvxF -f "$dir/golangci-uncapped.out" &&
+    ! grep -vE "$stats" "$dir/vxlint.out" | grep -qvxF -f "$dir/vxlint-uncapped.out"
+}
+
 verdict() {
   local check=$1 a=$2 b=$3 v=SAME
   cmp -s "$dir/$a.out" "$dir/$b.out" && cmp -s "$dir/$a.exit" "$dir/$b.exit" || v=DIFF
-  [ "$v" = SAME ] || fail=1
+  if [ "$v" = DIFF ] && [ "$check" = lint ] && capped; then
+    v=CAPPED
+    echo "--- $repo lint: the capped choice differs and the uncapped output is SAME (vxc #1313, #1455)"
+  fi
+  [ "$v" != DIFF ] || fail=1
   printf '%s\t%s\t%s\t%s\t%s=%s\t%s=%s\n' "$platform" "$repo" "$check" "$v" "$a" "$(cat "$dir/$a.exit")" "$b" "$(cat "$dir/$b.exit")" | tee -a "$out/results.tsv"
   if [ "$v" = DIFF ]; then
     echo "--- $repo $check: diff of standard output ($a vs $b)"

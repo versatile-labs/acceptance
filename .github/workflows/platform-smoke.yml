@@ -1,0 +1,66 @@
+name: platform-smoke
+on:
+  workflow_dispatch:
+    inputs:
+      vxc_ref:
+        description: 'vxc commit, branch or tag to build (github.com/versatile-sh/vxc)'
+        default: 'main'
+      repos:
+        description: 'Repositories of accept/repos.jsonl of that commit, space separated'
+        default: 'spf13/cobra FiloSottile/mkcert 99designs/aws-vault spf13/viper go-playground/validator gin-gonic/gin'
+  pull_request:
+    paths:
+      - .github/workflows/platform-smoke.yml
+      - scripts/smoke/**
+permissions:
+  contents: read
+jobs:
+  smoke:
+    name: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest, ubuntu-24.04-arm, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: versatile-sh/vxc
+          ref: ${{ inputs.vxc_ref || 'main' }}
+          path: vxc-src
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: build golangci-lint 2.15.0 with go1.27.3
+        run: |
+          GOBIN=$RUNNER_TEMP/bin CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org \
+            go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+          "$RUNNER_TEMP/bin/golangci-lint" version
+      - name: build vxc
+        working-directory: vxc-src
+        run: |
+          echo "vxc commit: $(git rev-parse HEAD)"
+          CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -o "$RUNNER_TEMP/bin/" ./cmd/vxc ./cmd/vxc/vxc-typed ./lint/cmd/vxlint ./fmt/cmd/vxfmt
+          go version -m "$RUNNER_TEMP/bin/vxlint" | grep -E 'vcs.revision|GOOS|GOARCH' || true
+      - name: verdict tests
+        run: scripts/smoke/platform.test.sh
+      - name: smoke
+        env:
+          REPOS: ${{ inputs.repos || 'spf13/cobra FiloSottile/mkcert 99designs/aws-vault spf13/viper go-playground/validator gin-gonic/gin' }}
+        run: |
+          go env GOOS GOARCH
+          code=0
+          scripts/smoke/platform.sh "$RUNNER_TEMP/bin" vxc-src/accept/repos.jsonl "$RUNNER_TEMP/smoke" $REPOS || code=$?
+          { echo "### $(go env GOOS)/$(go env GOARCH), vxc $(git -C vxc-src rev-parse --short HEAD)"; echo
+            echo "| Platform | Repository | Check | Verdict | Exit codes |"; echo "| --- | --- | --- | --- | --- |"
+            awk -F'\t' '{print "| " $1 " | " $2 " | " $3 " | " $4 " | " $5 " " $6 " |"}' "$RUNNER_TEMP/smoke/results.tsv"; } >>"$GITHUB_STEP_SUMMARY"
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-${{ matrix.runner }}
+          path: ${{ runner.temp }}/smoke
+          retention-days: 30

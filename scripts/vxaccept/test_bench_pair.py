@@ -15,14 +15,14 @@ PLAN = HERE / "bench-plan.sh"
 
 
 class BenchPair(unittest.TestCase):
-    def run_pair(self, root, run, kind, fail_first=False):
+    def run_pair(self, root, run, kind, fail_first=False, preset=""):
         log = root / "calls.jsonl"
         fake = root / "fake-bench.sh"
         fake.write_text("""#!/bin/sh
 mkdir -p "$OUT" "$WORK_ROOT" "$VXBENCH_SEED"
 touch "$WORK_ROOT/marker" "$VXBENCH_SEED/marker"
-printf '{"args":"%s","out":"%s","work":"%s","seed":"%s","job":"%s","kind":"%s","order":"%s"}\\n' \\
-  "$*" "$OUT" "$WORK_ROOT" "$VXBENCH_SEED" "$VXBENCH_JOB_ID" "$VXBENCH_JOB_KIND" "$VXBENCH_JOB_ORDER" >>"$CALLS"
+printf '{"args":"%s","out":"%s","work":"%s","seed":"%s","job":"%s","kind":"%s","order":"%s","position":"%s"}\\n' \\
+  "$*" "$OUT" "$WORK_ROOT" "$VXBENCH_SEED" "$VXBENCH_JOB_ID" "$VXBENCH_JOB_KIND" "$VXBENCH_JOB_ORDER" "${VXBENCH_JOB_POSITION:-}" >>"$CALLS"
 [ -z "${FAIL_FIRST:-}" ] || [ "$VXBENCH_JOB_ORDER" != 1 ]
 """)
         fake.chmod(0o755)
@@ -31,6 +31,8 @@ printf '{"args":"%s","out":"%s","work":"%s","seed":"%s","job":"%s","kind":"%s","
                "GITHUB_RUN_ID": "77", "GITHUB_RUN_ATTEMPT": "2"}
         if fail_first:
             env["FAIL_FIRST"] = "1"
+        if preset:
+            env["BENCH_PRESET"] = preset
         result = subprocess.run(["bash", str(PAIR), "spf13/cobra", str(run), kind],
                                 env=env, capture_output=True, text=True, timeout=30)
         calls = [json.loads(line) for line in log.read_text().splitlines()]
@@ -56,6 +58,37 @@ printf '{"args":"%s","out":"%s","work":"%s","seed":"%s","job":"%s","kind":"%s","
                     self.assertEqual([Path(c["out"]).name for c in calls],
                                      [s.split()[0] + "-main" for s in sides])
                     self.assertFalse((root / "work").joinpath("seed").exists())
+
+    def test_preset_adds_staticcheck_as_a_rotating_third_side_keeping_the_pair_order(self):
+        expected = {
+            1: ["golangci 1 main", "vxc 1 main", "staticcheck 1 main"],
+            2: ["staticcheck 2 main", "vxc 2 main", "golangci 2 main"],
+            3: ["golangci 3 main", "staticcheck 3 main", "vxc 3 main"],
+            4: ["vxc 4 main", "golangci 4 main", "staticcheck 4 main"],
+        }
+        orders = {1: ["1", "2", "3"], 2: ["3", "1", "2"], 3: ["1", "3", "2"], 4: ["1", "2", "3"]}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for run, sides in expected.items():
+                with self.subTest(run=run):
+                    result, calls = self.run_pair(root, run, "tools", preset="staticcheck")
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual([c["args"].removeprefix("spf13/cobra ") for c in calls], sides)
+                    self.assertEqual([c["order"] for c in calls], orders[run])
+                    self.assertEqual([c["position"] for c in calls], ["1", "2", "3"])
+                    self.assertEqual(len({c["job"] for c in calls}), 1)
+                    gl, vx = (next(c for c in calls if c["args"].split()[1] == t)["order"] for t in ("golangci", "vxc"))
+                    self.assertEqual((gl, vx), ("1", "2") if run % 2 else ("2", "1"))
+
+    def test_staticcheck_control_needs_the_preset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run(["bash", str(PAIR), "x/y", "1", "aa-staticcheck"],
+                                    env={"PATH": os.environ["PATH"], "OUT": tmp, "WORK_ROOT": tmp},
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 2)
+            result, calls = self.run_pair(Path(tmp), 2, "aa-staticcheck", preset="staticcheck")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual([c["args"] for c in calls], ["spf13/cobra staticcheck 2 aa", "spf13/cobra staticcheck 2 main"])
 
     def test_aa_pairs_run_one_tool_twice_main_first_on_odd_waves(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -104,6 +137,25 @@ class BenchPlan(unittest.TestCase):
             self.assertEqual(plan["order"]["odd"]["tools"], ["golangci", "vxc"])
             self.assertEqual(plan["order"]["even"]["tools"], ["vxc", "golangci"])
             self.assertEqual(plan["wave"]["c2"]["include"], [])
+
+    def test_preset_plan_replaces_config_and_adds_the_staticcheck_control(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            accept = Path(tmp) / "accept"
+            accept.mkdir()
+            rows = [{"repo": "spf13/cobra", "commit": "a", "goFiles": 50, "config": ".golangci.yml", "configVersion": "1"}]
+            (accept / "repos.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+            plan = json.loads(subprocess.run(["bash", str(PLAN), tmp, "", "", "3", "staticcheck"], check=True,
+                                             capture_output=True, text=True).stdout)
+            self.assertEqual([(i["r"], i["k"]) for i in plan["wave"]["c1"]["include"]], [
+                ("spf13/cobra", "tools"), ("spf13/cobra", "aa-golangci"), ("spf13/cobra", "aa-vxc"), ("spf13/cobra", "aa-staticcheck")])
+            self.assertEqual((plan["preset"], plan["standaloneSide"]), ("staticcheck", "staticcheck"))
+            self.assertEqual((plan["repos"][0]["config"], plan["repos"][0]["configVersion"]), ("preset:staticcheck", "2"))
+            plain = json.loads(subprocess.run(["bash", str(PLAN), tmp, "", "", "3"], check=True,
+                                              capture_output=True, text=True).stdout)
+            self.assertEqual(plain["repos"][0]["config"], ".golangci.yml")
+            self.assertEqual(plain["preset"], "")
+            bad = subprocess.run(["bash", str(PLAN), tmp, "", "", "3", "nope"], capture_output=True, text=True)
+            self.assertEqual(bad.returncode, 1)
 
 
 if __name__ == "__main__":

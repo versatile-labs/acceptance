@@ -929,7 +929,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--records", required=True, help="Directory holding downloaded vxbench-* artifacts")
     ap.add_argument("--plan", required=True, help="Path to plan.json")
-    ap.add_argument("--parity", required=True, help="Path to parity summary.json")
+    ap.add_argument("--parity", help="Path to parity summary.json (not used with --preset)")
+    ap.add_argument("--preset", default="", choices=("", "staticcheck"),
+                    help="The run replaced every repository configuration with a preset and added standalone staticcheck. "
+                         "There is no acceptance parity reference: the two tools under comparison must produce identical "
+                         "findings on every measured run, and standalone staticcheck records are left to bench-staticcheck.py")
     ap.add_argument("--parity-source", default="unknown", help="Human-readable parity run URL or path")
     ap.add_argument("--meta", required=True, help="Path to META.json from release")
     ap.add_argument("--out", required=True, help="Output directory")
@@ -938,7 +942,18 @@ def main():
 
     plan = load_json(args.plan)
     meta = load_json(args.meta)
-    parity = load_json(args.parity)
+    if args.preset:
+        parity = {"repos": [
+            {"repo": r["repo"], "path": "vxc-readthrough", "verdict": "identical", "failed": [], "commit": r["commit"],
+             "golangci": {}, "vxc": {}}
+            for r in plan["repos"]]}
+        if args.parity_source == "unknown":
+            args.parity_source = (f"none: preset {args.preset}; golangci-lint and vxc must produce identical normalized "
+                                  "findings on every measured run (a difference makes the repository not comparable)")
+    elif args.parity:
+        parity = load_json(args.parity)
+    else:
+        ap.error("--parity is required without --preset")
     asset_seeds = {row["repo"]: row["assetsManifestSha256"] for row in plan["repos"]
                    if row.get("assetsManifestSha256")}
     if any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in asset_seeds.values()):
@@ -970,6 +985,9 @@ def main():
     with open(os.path.join(args.out, "all-records.json"), "w", encoding="utf-8") as f:
         json.dump(records, f, indent=2)
         f.write("\n")
+
+    if args.preset:
+        records = [r for r in records if r.get("tool") != "staticcheck"]
 
     vcpu_excluded = []
     kept = []

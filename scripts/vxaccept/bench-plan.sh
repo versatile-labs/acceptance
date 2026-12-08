@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Plans the matrices of one vxaccept-bench run from accept/repos.jsonl.
-# Usage: scripts/vxaccept/bench-plan.sh <dir holding accept/> [regex] [exclude regex] [runs]
+# Usage: scripts/vxaccept/bench-plan.sh <dir holding accept/> [regex] [exclude regex] [runs] [config preset]
+# A config preset (staticcheck) replaces every repository's own configuration with scripts/vxaccept/presets/<preset>.golangci.yml
+# and adds standalone staticcheck as a third side of every pair job, plus an "aa-staticcheck" control.
 # Produces chunked matrices (at most 120 jobs per chunk, well below the 256 matrix job limit
 # and 21,000-character expression limit). Every wave runs one job per repository that measures
 # both tools on the same runner (scripts/vxaccept/bench-pair.sh, kind "tools"); odd waves run
@@ -13,13 +15,19 @@ root=${1:?usage: $0 <dir holding accept/> [regex] [exclude regex] [runs]}
 re=${2:-}
 ex=${3:-}
 runs=${4:-3}
+preset=${5:-}
+
+case "$preset" in
+  ""|staticcheck) ;;
+  *) echo "bench-plan: unknown config preset: $preset" >&2; exit 1 ;;
+esac
 
 if ! [[ "$runs" =~ ^[0-9]+$ ]] || [ "$runs" -lt 2 ] || [ "$runs" -gt 5 ]; then
   echo "bench-plan: runs must be an integer between 2 and 5 (got: $runs)" >&2
   exit 1
 fi
 
-jq -sc --argjson aa '["gohugoio/hugo", "spf13/cobra"]' --arg re "${re:-.}" --arg ex "$ex" --argjson runs "$runs" '
+jq -sc --argjson aa '["gohugoio/hugo", "spf13/cobra"]' --arg re "${re:-.}" --arg ex "$ex" --argjson runs "$runs" --arg preset "$preset" '
   def chunk3($arr; $n):
     {
       c1: {include: ($arr[0:$n])},
@@ -31,7 +39,7 @@ jq -sc --argjson aa '["gohugoio/hugo", "spf13/cobra"]' --arg re "${re:-.}" --arg
       $repos[] as $r
       | {r: $r.repo, s: $r.slug, k: "tools", b: $r.big},
         (if ($aa | index($r.repo)) != null then
-          (["aa-golangci", "aa-vxc"][] | {r: $r.repo, s: $r.slug, k: ., b: $r.big})
+          ((["aa-golangci", "aa-vxc"] + (if $preset != "" then ["aa-" + $preset] else [] end))[] | {r: $r.repo, s: $r.slug, k: ., b: $r.big})
          else empty end)
     ];
   [
@@ -61,8 +69,8 @@ jq -sc --argjson aa '["gohugoio/hugo", "spf13/cobra"]' --arg re "${re:-.}" --arg
           slug: (.repo | gsub("/"; "__")),
           commit,
           dir: (.dir // ""),
-          config: (.config // "none"),
-          configVersion: (.configVersion // "none"),
+          config: (if $preset != "" then "preset:" + $preset else (.config // "none") end),
+          configVersion: (if $preset != "" then "2" else (.configVersion // "none") end),
           goFiles: (.goFiles // 0),
           big: ((.goFiles // 0) >= 2500 or $hi != null),
           rank: (if $hi != null then $hi else (1000000 - (.goFiles // 0)) end)
@@ -76,6 +84,7 @@ jq -sc --argjson aa '["gohugoio/hugo", "spf13/cobra"]' --arg re "${re:-.}" --arg
     else
       {
         runs: $runs,
+        preset: $preset,
         count: ($repos | length),
         waveSize: ($wave | length),
         aaIncluded: [$repos[] | select(.repo as $n | $aa | index($n) != null) | .repo],
@@ -83,6 +92,7 @@ jq -sc --argjson aa '["gohugoio/hugo", "spf13/cobra"]' --arg re "${re:-.}" --arg
           odd: {tools: ["golangci", "vxc"], aa: ["main", "aa"]},
           even: {tools: ["vxc", "golangci"], aa: ["aa", "main"]}
         },
+        standaloneSide: (if $preset == "staticcheck" then "staticcheck" else null end),
         repos: $repos,
         wave: chunk3($wave; 120)
       }

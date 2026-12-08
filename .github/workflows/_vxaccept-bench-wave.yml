@@ -23,6 +23,10 @@ on:
         required: false
         default: false
         type: boolean
+      config_preset:
+        required: false
+        default: ''
+        type: string
 permissions:
   contents: read
 env:
@@ -53,9 +57,15 @@ jobs:
         with:
           name: golangci-lint-go1.27.3
           path: ${{ runner.temp }}/golangci
+      - uses: actions/download-artifact@v4
+        if: inputs.config_preset == 'staticcheck'
+        with:
+          name: staticcheck-go1.27.3
+          path: ${{ runner.temp }}/staticcheck
       - name: tools
         env:
           GOLANGCI_BIN: ${{ runner.temp }}/golangci/golangci-lint
+          STATICCHECK_BIN: ${{ inputs.config_preset == 'staticcheck' && format('{0}/staticcheck/staticcheck', runner.temp) || '' }}
         run: scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/tools"
       - name: measure
         env:
@@ -68,6 +78,7 @@ jobs:
           BENCH_REPO: ${{ matrix.r }}
           BENCH_RUN: ${{ inputs.run_num }}
           BENCH_KIND: ${{ matrix.k }}
+          BENCH_PRESET: ${{ inputs.config_preset }}
         run: scripts/vxaccept/bench-pair.sh "$BENCH_REPO" "$BENCH_RUN" "$BENCH_KIND"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -101,9 +112,15 @@ jobs:
         with:
           name: golangci-lint-go1.27.3
           path: ${{ runner.temp }}/golangci
+      - uses: actions/download-artifact@v4
+        if: inputs.config_preset == 'staticcheck'
+        with:
+          name: staticcheck-go1.27.3
+          path: ${{ runner.temp }}/staticcheck
       - name: tools
         env:
           GOLANGCI_BIN: ${{ runner.temp }}/golangci/golangci-lint
+          STATICCHECK_BIN: ${{ inputs.config_preset == 'staticcheck' && format('{0}/staticcheck/staticcheck', runner.temp) || '' }}
         run: scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/tools"
       - name: measure
         env:
@@ -116,6 +133,7 @@ jobs:
           BENCH_REPO: ${{ matrix.r }}
           BENCH_RUN: ${{ inputs.run_num }}
           BENCH_KIND: ${{ matrix.k }}
+          BENCH_PRESET: ${{ inputs.config_preset }}
         run: scripts/vxaccept/bench-pair.sh "$BENCH_REPO" "$BENCH_RUN" "$BENCH_KIND"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -149,9 +167,15 @@ jobs:
         with:
           name: golangci-lint-go1.27.3
           path: ${{ runner.temp }}/golangci
+      - uses: actions/download-artifact@v4
+        if: inputs.config_preset == 'staticcheck'
+        with:
+          name: staticcheck-go1.27.3
+          path: ${{ runner.temp }}/staticcheck
       - name: tools
         env:
           GOLANGCI_BIN: ${{ runner.temp }}/golangci/golangci-lint
+          STATICCHECK_BIN: ${{ inputs.config_preset == 'staticcheck' && format('{0}/staticcheck/staticcheck', runner.temp) || '' }}
         run: scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/tools"
       - name: measure
         env:
@@ -164,6 +188,7 @@ jobs:
           BENCH_REPO: ${{ matrix.r }}
           BENCH_RUN: ${{ inputs.run_num }}
           BENCH_KIND: ${{ matrix.k }}
+          BENCH_PRESET: ${{ inputs.config_preset }}
         run: scripts/vxaccept/bench-pair.sh "$BENCH_REPO" "$BENCH_RUN" "$BENCH_KIND"
       - uses: actions/upload-artifact@v4
         if: always()

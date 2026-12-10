@@ -18,7 +18,7 @@ on:
         description: 'Optional vxaccept.yml run ID to compare findings against (empty = auto-discover latest for vxc_tag)'
         default: ''
       config_preset:
-        description: 'Empty or staticcheck. staticcheck = ignore every repository config and run golangci-lint, vxc and standalone staticcheck on the fixed staticcheck-only preset (scripts/vxaccept/presets). Empty = each repository own config'
+        description: 'Empty, staticcheck, govet or revive. A preset ignores every repository config and runs golangci-lint, vxc and the standalone tool (staticcheck, go vet, revive) on the fixed single-linter preset (scripts/vxaccept/presets). Empty = each repository own config'
         default: ''
       debug:
         description: 'Trace scripts in job logs'
@@ -61,6 +61,15 @@ jobs:
         with:
           name: staticcheck-go1.27.3
           path: ${{ runner.temp }}/staticcheck/staticcheck
+          retention-days: 30
+      - name: build revive (the version golangci-lint 2.15.0 embeds) with go1.27.3
+        if: inputs.config_preset == 'revive'
+        run: scripts/vxaccept/revive.sh "$RUNNER_TEMP/revive" "$RUNNER_TEMP/golangci/golangci-lint"
+      - uses: actions/upload-artifact@v4
+        if: inputs.config_preset == 'revive'
+        with:
+          name: revive-go1.27.3
+          path: ${{ runner.temp }}/revive/revive
           retention-days: 30
       - id: m
         env:
@@ -193,15 +202,18 @@ jobs:
             --meta "$RUNNER_TEMP/tools/META.json" \
             --out results \
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-      - name: staticcheck summary
-        if: inputs.config_preset == 'staticcheck'
+      - name: standalone tool summary
+        if: inputs.config_preset != ''
+        env:
+          PRESET: ${{ inputs.config_preset }}
         run: |
           python3 scripts/vxaccept/bench-staticcheck.py \
             --records records \
             --aggregate results/bench-summary.json \
             --out results \
+            --preset "$PRESET" \
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          cat results/staticcheck-report.md >>"$GITHUB_STEP_SUMMARY"
+          cat "results/$PRESET-report.md" >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

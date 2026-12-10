@@ -62,10 +62,16 @@ jobs:
         with:
           name: staticcheck-go1.27.3
           path: ${{ runner.temp }}/staticcheck
+      - uses: actions/download-artifact@v4
+        if: inputs.config_preset == 'revive'
+        with:
+          name: revive-go1.27.3
+          path: ${{ runner.temp }}/revive
       - name: tools
         env:
           GOLANGCI_BIN: ${{ runner.temp }}/golangci/golangci-lint
           STATICCHECK_BIN: ${{ inputs.config_preset == 'staticcheck' && format('{0}/staticcheck/staticcheck', runner.temp) || '' }}
+          REVIVE_BIN: ${{ inputs.config_preset == 'revive' && format('{0}/revive/revive', runner.temp) || '' }}
         run: scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/tools"
       - name: measure
         env:
@@ -117,10 +123,16 @@ jobs:
         with:
           name: staticcheck-go1.27.3
           path: ${{ runner.temp }}/staticcheck
+      - uses: actions/download-artifact@v4
+        if: inputs.config_preset == 'revive'
+        with:
+          name: revive-go1.27.3
+          path: ${{ runner.temp }}/revive
       - name: tools
         env:
           GOLANGCI_BIN: ${{ runner.temp }}/golangci/golangci-lint
           STATICCHECK_BIN: ${{ inputs.config_preset == 'staticcheck' && format('{0}/staticcheck/staticcheck', runner.temp) || '' }}
+          REVIVE_BIN: ${{ inputs.config_preset == 'revive' && format('{0}/revive/revive', runner.temp) || '' }}
         run: scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/tools"
       - name: measure
         env:
@@ -172,10 +184,16 @@ jobs:
         with:
           name: staticcheck-go1.27.3
           path: ${{ runner.temp }}/staticcheck
+      - uses: actions/download-artifact@v4
+        if: inputs.config_preset == 'revive'
+        with:
+          name: revive-go1.27.3
+          path: ${{ runner.temp }}/revive
       - name: tools
         env:
           GOLANGCI_BIN: ${{ runner.temp }}/golangci/golangci-lint
           STATICCHECK_BIN: ${{ inputs.config_preset == 'staticcheck' && format('{0}/staticcheck/staticcheck', runner.temp) || '' }}
+          REVIVE_BIN: ${{ inputs.config_preset == 'revive' && format('{0}/revive/revive', runner.temp) || '' }}
         run: scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/tools"
       - name: measure
         env:

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Downloads and verifies the tools of one vxaccept release, and adds golangci-lint 2.15.0 built from source with the
 # run's Go (scripts/vxaccept/golangci.sh), or copied from GOLANGCI_BIN when a job already built it. STATICCHECK_BIN, when
-# set, is the standalone staticcheck built by scripts/vxaccept/staticcheck.sh; it must match the version golangci-lint embeds.
+# set, is the standalone staticcheck built by scripts/vxaccept/staticcheck.sh; REVIVE_BIN likewise for revive (scripts/vxaccept/revive.sh).
+# Each must match the version golangci-lint embeds.
 # Usage: scripts/vxaccept/tools.sh <owner/repo of the release> <tag> <dest> [accept]
 # With "accept", only the accept/ folder and META.json are fetched (enough to plan a run).
 set -euo pipefail
@@ -33,4 +34,9 @@ if [ -n "${STATICCHECK_BIN:-}" ]; then
   cp "$STATICCHECK_BIN" staticcheck && chmod +x staticcheck
   want=$(go version -m ./golangci-lint | awk '$1 == "dep" && $2 == "honnef.co/go/tools" { print $3 }')
   go version -m ./staticcheck | grep -q "mod.*honnef.co/go/tools.*$want" || { echo "tools: staticcheck is not the $want embedded in golangci-lint" >&2; exit 1; }
+fi
+if [ -n "${REVIVE_BIN:-}" ]; then
+  cp "$REVIVE_BIN" revive && chmod +x revive
+  want=$(go version -m ./golangci-lint | awk '$1 == "dep" && $2 == "github.com/mgechev/revive" { print $3 }')
+  go version -m ./revive | grep -q "mod.*github.com/mgechev/revive.*$want" || { echo "tools: revive is not the $want embedded in golangci-lint" >&2; exit 1; }
 fi

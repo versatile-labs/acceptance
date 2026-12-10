@@ -930,10 +930,10 @@ def main():
     ap.add_argument("--records", required=True, help="Directory holding downloaded vxbench-* artifacts")
     ap.add_argument("--plan", required=True, help="Path to plan.json")
     ap.add_argument("--parity", help="Path to parity summary.json (not used with --preset)")
-    ap.add_argument("--preset", default="", choices=("", "staticcheck"),
-                    help="The run replaced every repository configuration with a preset and added standalone staticcheck. "
+    ap.add_argument("--preset", default="", choices=("", "staticcheck", "govet", "revive"),
+                    help="The run replaced every repository configuration with a preset and added the standalone tool of the preset. "
                          "There is no acceptance parity reference: the two tools under comparison must produce identical "
-                         "findings on every measured run, and standalone staticcheck records are left to bench-staticcheck.py")
+                         "findings on every measured run, and the standalone tool records are left to bench-staticcheck.py")
     ap.add_argument("--parity-source", default="unknown", help="Human-readable parity run URL or path")
     ap.add_argument("--meta", required=True, help="Path to META.json from release")
     ap.add_argument("--out", required=True, help="Output directory")
@@ -987,7 +987,7 @@ def main():
         f.write("\n")
 
     if args.preset:
-        records = [r for r in records if r.get("tool") != "staticcheck"]
+        records = [r for r in records if r.get("tool") in ("golangci", "vxc")]
 
     vcpu_excluded = []
     kept = []

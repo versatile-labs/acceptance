@@ -40,7 +40,68 @@ def staticcheck_lines(text):
     return rows
 
 
+def govet_objects(text):
+    """Standalone `go vet -json` prints `# package` headers and one indented JSON object per package that has diagnostics."""
+    body = "\n".join(line for line in text.splitlines() if not line.startswith("#"))
+    decoder, objects, pos = json.JSONDecoder(), [], 0
+    while True:
+        while pos < len(body) and body[pos].isspace():
+            pos += 1
+        if pos >= len(body):
+            return objects
+        try:
+            item, pos = decoder.raw_decode(body, pos)
+        except ValueError as exc:
+            raise ValueError(f"go vet output is not JSON: {exc}") from exc
+        if not isinstance(item, dict):
+            raise ValueError("go vet JSON is not an object")
+        objects.append(item)
+
+
+def govet_diagnostics(objects):
+    seen = set()
+    for obj in objects:
+        for analyzers in obj.values():
+            if not isinstance(analyzers, dict):
+                raise ValueError("go vet JSON package is not an object")
+            for analyzer, items in analyzers.items():
+                if not isinstance(items, list):
+                    raise ValueError(f"go vet analyzer {analyzer} failed: {items}")
+                for item in items:
+                    posn, message = item.get("posn"), item.get("message")
+                    if not isinstance(posn, str) or not isinstance(message, str) or not message:
+                        raise ValueError("go vet diagnostic without position or message")
+                    parts = posn.rsplit(":", 2)
+                    if len(parts) != 3 or not (parts[1].isdigit() and parts[2].isdigit()):
+                        raise ValueError(f"go vet position is not file:line:column: {posn}")
+                    key = (parts[0], int(parts[1]), int(parts[2]), f"{analyzer}: {message}")
+                    if key not in seen:
+                        seen.add(key)
+                        yield key
+
+
 def diagnostic_rows(data, tool):
+    if tool == "govet":
+        for file, line, col, message in govet_diagnostics(data):
+            yield file, line, col, "govet", message
+        return
+    if tool == "revive":
+        if data is None:
+            return
+        if not isinstance(data, list):
+            raise ValueError("expected an array or null")
+        for item in data:
+            if not isinstance(item, dict):
+                raise ValueError("expected a diagnostic object")
+            start = (item.get("Position") or {}).get("Start") or {}
+            file, line, col = (start.get(key) for key in ("Filename", "Line", "Column"))
+            rule, message = item.get("RuleName"), item.get("Failure")
+            if not all(isinstance(value, str) and value for value in (file, rule, message)):
+                raise ValueError("missing diagnostic file, rule or message")
+            if not all(type(value) is int and value >= 0 for value in (line, col)):
+                raise ValueError("expected non-negative integer diagnostic positions")
+            yield file, line, col, "revive", f"{rule}: {message}"
+        return
     if tool == "staticcheck":
         for item in data:
             location, code, message = item["location"], item.get("code"), item.get("message")
@@ -105,7 +166,12 @@ def parse_findings(path, tool, workdir, roots=(), archive=None):
 
     try:
         with open(path, encoding="utf-8") as source:
-            data = staticcheck_lines(source.read()) if tool == "staticcheck" else json.load(source)
+            if tool == "staticcheck":
+                data = staticcheck_lines(source.read())
+            elif tool == "govet":
+                data = govet_objects(source.read())
+            else:
+                data = json.load(source)
             rows = [
                 (scrub(os.path.normpath(os.path.join(workdir, file))), line, col, rule, scrub(message))
                 for file, line, col, rule, message in diagnostic_rows(data, tool)

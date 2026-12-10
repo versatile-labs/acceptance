@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Summarises a vxaccept-bench run made with BENCH_PRESET=staticcheck: vxc against golangci-lint and against standalone staticcheck.
+"""Summarises a vxaccept-bench run made with BENCH_PRESET=staticcheck|govet|revive: vxc against golangci-lint and against the
+standalone tool of the preset (staticcheck, `go vet` as "govet", revive), called the peer below.
+The finding fields named after staticcheck (staticcheckFindings, onlyStaticcheck...) hold the peer's numbers whatever the preset.
 
 Inputs are the downloaded vxbench-* artifacts (one record.json per tool run) and the bench-summary.json of bench-aggregate.py.
 
@@ -17,7 +19,8 @@ Methodology (the same as bench-aggregate.py, applied to a third tool):
 - Memory: "mem" is the peak of the whole process tree (cgroup memory.peak); "rss" is the largest single-process maximum
   resident set size reported by GNU time. Both are in MiB.
 
-Usage: bench-staticcheck.py --records DIR --aggregate bench-summary.json --out DIR [--expected-vcpus 4] [--run-url URL]
+Usage: bench-staticcheck.py --records DIR --aggregate bench-summary.json --out DIR [--preset staticcheck] [--expected-vcpus 4] [--run-url URL]
+Writes <preset>-summary.json and <preset>-report.md.
 """
 
 import argparse
@@ -36,7 +39,8 @@ NOISE_FLOOR = 0.05
 MIN_PAIRS = 3
 MIN_AA_PAIRS = 3
 MIN_AA_REPOS = 2
-PAIRS = (("golangci", "vxc"), ("staticcheck", "vxc"))
+PEER = "staticcheck"
+PAIRS = (("golangci", "vxc"), (PEER, "vxc"))
 MACHINE_KEYS = ("cpuModel", "vcpus", "runnerLabel", "os", "imageOS", "imageVersion", "kernel", "ramMiB", "goMaxProcsEnv")
 NOT_ASSESSED = "not assessed"
 
@@ -106,7 +110,7 @@ def load_records(root, expected_vcpus):
             rec = load(path)
         except (OSError, ValueError):
             continue
-        if not isinstance(rec, dict) or rec.get("schema") != "vxaccept-bench/record/3" or rec.get("preset") != "staticcheck":
+        if not isinstance(rec, dict) or rec.get("schema") != "vxaccept-bench/record/3" or rec.get("preset") != PEER:
             continue
         if int((rec.get("machine") or {}).get("vcpus") or 0) != expected_vcpus:
             continue
@@ -229,12 +233,12 @@ def overall(repo_rows, pair):
 
 
 def parity(tools_index):
-    """Finding-level comparison of standalone staticcheck with vxc, on the cold phase of the first wave that has both."""
+    """Finding-level comparison of the standalone peer with vxc, on the cold phase of the first wave that has both."""
     out = {}
     for repo in sorted({r for r, _ in tools_index}):
         for run in sorted(r for rr, r in tools_index if rr == repo):
             job = tools_index[repo, run]
-            sc, vx, gl = job.get("staticcheck"), job.get("vxc"), job.get("golangci")
+            sc, vx, gl = job.get(PEER), job.get("vxc"), job.get("golangci")
             if not (sc and vx and phase_ok(sc, "cold") and phase_ok(vx, "cold")):
                 continue
             sc_rows, vx_rows = read_rows(sc["_dir"] / "cold.findings.json.gz"), read_rows(vx["_dir"] / "cold.findings.json.gz")
@@ -267,8 +271,8 @@ def parity(tools_index):
                 row["golangciFindings"] = (gl.get("cold") or {}).get("totalFindings")
                 row["vxcEqualsGolangci"] = (gl["cold"].get("findingsSha256") == vx["cold"].get("findingsSha256"))
             stable = all(
-                (tools_index[repo, r].get("staticcheck") or {}).get("cold", {}).get("findingsSha256") == sc["cold"].get("findingsSha256")
-                for rr, r in tools_index if rr == repo and tools_index[repo, r].get("staticcheck") and phase_ok(tools_index[repo, r]["staticcheck"], "cold"))
+                (tools_index[repo, r].get(PEER) or {}).get("cold", {}).get("findingsSha256") == sc["cold"].get("findingsSha256")
+                for rr, r in tools_index if rr == repo and tools_index[repo, r].get(PEER) and phase_ok(tools_index[repo, r][PEER], "cold"))
             row["staticcheckStableAcrossWaves"] = stable
             out[repo] = row
             break
@@ -295,10 +299,10 @@ def fmt(value, digits=2):
 
 def report(summary):
     meta, bands = summary["meta"], summary["noiseBands"]
-    lines = ["# Staticcheck-only benchmark: vxc vs golangci-lint vs standalone staticcheck", "",
+    lines = [f"# {PEER}-only benchmark: vxc vs golangci-lint vs standalone {PEER}", "",
              f"Release `{meta['tag']}` (vxc `{meta['vxcCommit'][:12]}`), preset `{meta['preset']}`, {meta['runsRequested']} waves, "
              f"{meta['runner']}. Run: {meta.get('runUrl') or 'n/a'}", "",
-             f"Tools: golangci-lint `{meta['golangciVersion']}`; standalone `{meta['staticcheckVersion']}`; Go `{meta['goVersion']}`.", "",
+             f"Tools: golangci-lint `{meta['golangciVersion']}`; standalone `{meta['peerVersion']}`; Go `{meta['goVersion']}`.", "",
              "Ratios are other / vxc (above 1: vxc used less). Per-repository ratio = median of same-job wave ratios; overall = median over repositories. "
              "Tie = inside the A/A noise band (largest A/A deviation of the two tools, at least 5%).", ""]
     for pair in PAIRS:
@@ -321,13 +325,16 @@ def report(summary):
                          f"wall ratio below 1 (any size) on {len(below)}{': ' + ', '.join(below) if below else ''}.")
         lines.append("")
     p = summary["parity"]
+    peer_p = p[f"{PEER}VsVxc"]
     lines += ["## Parity", "",
               f"- golangci-lint vs vxc, cold findings identical: {p['golangciVsVxc']['identical']} of {p['golangciVsVxc']['checked']} repositories"
               f"{'; differing: ' + ', '.join(p['golangciVsVxc']['differing']) if p['golangciVsVxc']['differing'] else ''}.",
-              f"- standalone staticcheck vs vxc (QF quickfix findings removed from vxc, as the standalone binary has no QF analyzers): "
-              f"identical on {p['staticcheckVsVxc']['identical']} of {p['staticcheckVsVxc']['checked']} repositories; "
-              f"{p['staticcheckVsVxc']['onlyStaticcheckNearNolint']} of {p['staticcheckVsVxc']['onlyStaticcheck']} standalone-only findings sit next to a //nolint directive "
-              f"(golangci-lint and vxc honour it, standalone staticcheck does not).", ""]
+              f"- standalone {PEER} vs vxc{' (QF quickfix findings removed from vxc, as the standalone binary has no QF analyzers)' if PEER == 'staticcheck' else ''}: "
+              f"identical on {peer_p['identical']} of {peer_p['checked']} repositories "
+              f"({peer_p['staticcheckFindings']} standalone findings, {peer_p['vxcFindings']} vxc findings, "
+              f"{peer_p['onlyStaticcheck']} only in the standalone tool, {peer_p['onlyVxcWithoutQF']} only in vxc); "
+              f"{peer_p['onlyStaticcheckNearNolint']} of {peer_p['onlyStaticcheck']} standalone-only findings sit next to a //nolint directive "
+              f"(golangci-lint and vxc honour it, standalone {PEER} does not).", ""]
     lines += ["## Not comparable", ""]
     for pair in PAIRS:
         name = f"{pair[0]}/vxc"
@@ -344,7 +351,11 @@ def main():
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--expected-vcpus", type=int, default=4)
     ap.add_argument("--run-url", default="")
+    ap.add_argument("--preset", default="staticcheck", choices=("staticcheck", "govet", "revive"))
     args = ap.parse_args()
+    global PEER, PAIRS
+    PEER = args.preset
+    PAIRS = (("golangci", "vxc"), (PEER, "vxc"))
 
     aggregate = load(args.aggregate)
     comparable_gl = {r["repo"]: bool(r.get("comparable")) for r in aggregate.get("repos", [])}
@@ -374,10 +385,11 @@ def main():
     summary = {
         "schema": "vxaccept-bench/staticcheck-summary/1",
         "meta": {
-            "tag": aggregate["meta"]["tag"], "vxcCommit": aggregate["meta"]["vxcCommit"], "preset": "staticcheck",
+            "tag": aggregate["meta"]["tag"], "vxcCommit": aggregate["meta"]["vxcCommit"], "preset": PEER,
             "runsRequested": aggregate["meta"]["runsRequested"], "runUrl": args.run_url or aggregate["meta"].get("runUrl", ""),
             "golangciVersion": aggregate["meta"].get("golangciVersion") or sample.get("golangciVersion"),
-            "staticcheckVersion": next((r.get("staticcheckVersion") for r in records if r.get("staticcheckVersion")), None),
+            "peerVersion": next((r.get("peerVersion") or r.get("staticcheckVersion") for r in records
+                                 if r.get("peerVersion") or r.get("staticcheckVersion")), None),
             "goVersion": sample.get("runnerGoVersion"),
             "runner": f"{machine.get('runnerLabel')}, {machine.get('vcpus')} vCPU, {machine.get('cpuModel')}",
             "noiseFloor": NOISE_FLOOR, "minPairs": MIN_PAIRS, "minAAPairs": MIN_AA_PAIRS, "minAARepos": MIN_AA_REPOS,
@@ -389,7 +401,7 @@ def main():
         "parity": {
             "golangciVsVxc": {"checked": len(p_gl), "identical": sum(1 for v in p_gl.values() if v["identical"]),
                               "differing": sorted(k for k, v in p_gl.items() if not v["identical"]), "repos": p_gl},
-            "staticcheckVsVxc": {"checked": len(p_sc), "identical": sum(1 for v in p_sc.values() if v["identicalSets"]),
+            f"{PEER}VsVxc": {"checked": len(p_sc), "identical": sum(1 for v in p_sc.values() if v["identicalSets"]),
                                  "identicalFileLineCheck": sum(1 for v in p_sc.values() if v["identicalFileLineCheck"]),
                                  "onlyStaticcheck": sum(v["onlyStaticcheck"] for v in p_sc.values()),
                                  "onlyStaticcheckNearNolint": sum(v["onlyStaticcheckNearNolint"] for v in p_sc.values()),
@@ -401,11 +413,11 @@ def main():
         "repos": rows,
     }
     args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "staticcheck-summary.json").write_text(json.dumps(summary, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    (args.out / f"{PEER}-summary.json").write_text(json.dumps(summary, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     text = report(summary)
-    (args.out / "staticcheck-report.md").write_text(text, encoding="utf-8")
+    (args.out / f"{PEER}-report.md").write_text(text, encoding="utf-8")
     print(f"bench-staticcheck: {sum(r['golangciVsvxc']['comparable'] for r in rows)} golangci/vxc and "
-          f"{sum(r['staticcheckVsvxc']['comparable'] for r in rows)} staticcheck/vxc comparable of {len(rows)} repositories", file=sys.stderr)
+          f"{sum(r[f'{PEER}Vsvxc']['comparable'] for r in rows)} {PEER}/vxc comparable of {len(rows)} repositories", file=sys.stderr)
 
 
 if __name__ == "__main__":

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Plans the matrices of one vxaccept-bench run from accept/repos.jsonl.
 # Usage: scripts/vxaccept/bench-plan.sh <dir holding accept/> [regex] [exclude regex] [runs] [config preset]
-# A config preset (staticcheck) replaces every repository's own configuration with scripts/vxaccept/presets/<preset>.golangci.yml
-# and adds standalone staticcheck as a third side of every pair job, plus an "aa-staticcheck" control.
+# A config preset (staticcheck, govet or revive) replaces every repository's own configuration with scripts/vxaccept/presets/<preset>.golangci.yml
+# and adds the standalone tool of the preset as a third side of every pair job, plus an "aa-<preset>" control.
 # Produces chunked matrices (at most 120 jobs per chunk, well below the 256 matrix job limit
 # and 21,000-character expression limit). Every wave runs one job per repository that measures
 # both tools on the same runner (scripts/vxaccept/bench-pair.sh, kind "tools"); odd waves run
@@ -18,7 +18,7 @@ runs=${4:-3}
 preset=${5:-}
 
 case "$preset" in
-  ""|staticcheck) ;;
+  ""|staticcheck|govet|revive) ;;
   *) echo "bench-plan: unknown config preset: $preset" >&2; exit 1 ;;
 esac
 
@@ -92,7 +92,7 @@ jq -sc --argjson aa '["gohugoio/hugo", "spf13/cobra"]' --arg re "${re:-.}" --arg
           odd: {tools: ["golangci", "vxc"], aa: ["main", "aa"]},
           even: {tools: ["vxc", "golangci"], aa: ["aa", "main"]}
         },
-        standaloneSide: (if $preset == "staticcheck" then "staticcheck" else null end),
+        standaloneSide: (if $preset != "" then $preset else null end),
         repos: $repos,
         wave: chunk3($wave; 120)
       }

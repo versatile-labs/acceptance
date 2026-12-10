@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Measures one repository x one tool x one run (cold, edit and noop) in complete isolation.
-# Usage: scripts/vxaccept/bench.sh <owner/name> <golangci|vxc|staticcheck> <run_num> <main|aa>
+# Usage: scripts/vxaccept/bench.sh <owner/name> <golangci|vxc|staticcheck|govet|revive> <run_num> <main|aa>
 # Env:
 #   TOOLS             scripts/vxaccept/tools.sh output dir
 #   TAG               release tag (vxaccept-<shortsha>)
@@ -13,7 +13,7 @@
 #                     prepared there once and copied or reused read-only (scripts/vxaccept/bench-pair.sh)
 #   VXBENCH_JOB_ID    job identity recorded so the aggregate pairs only records measured on one runner
 #   VXBENCH_JOB_KIND  tools (golangci-lint against vxc) or aa (one tool against itself)
-#   VXBENCH_JOB_ORDER position of this run inside its job (1 or 2; 3 for standalone staticcheck, which is not part of the pair)
+#   VXBENCH_JOB_ORDER position of this run inside its job (1 or 2; 3 for the standalone peer, which is not part of the pair)
 #   VXBENCH_JOB_POSITION real position of this run inside its job (1 to 3)
 #   VXBENCH_TIME      absolute path to GNU time for local runs (default: /usr/bin/time)
 #   BENCH_PRESET      staticcheck: ignore the repository configuration and run every tool on scripts/vxaccept/presets/
@@ -24,23 +24,28 @@
 #                     $XDG_CACHE_HOME/staticcheck (facts and results per package, keyed by the Go build cache), so cold =
 #                     empty GOCACHE and XDG_CACHE_HOME, edit = same caches after the one-file edit (only the edited
 #                     package and its importers are re-analysed), noop = unchanged tree (everything served from cache).
+#                     govet: golangci-lint with only govet (default analyzers); the standalone peer (tool "govet") is
+#                     `go vet -json ./...` of the run's go1.27.3, which keeps its results in the Go build cache (GOCACHE).
+#                     revive: golangci-lint with only revive (default rules); the standalone peer (tool "revive") is
+#                     `revive -formatter json -set_exit_status ./...` of the version golangci-lint embeds, with no result
+#                     cache of its own (every phase analyses everything).
 #   DEBUG             set non-empty to trace
 set -uo pipefail
 [ -n "${DEBUG:-}" ] && set -x
 
-repo=${1:?usage: $0 <owner/name> <golangci|vxc|staticcheck> <run_num> <main|aa>}
-tool=${2:?tool must be golangci, vxc or staticcheck}
+repo=${1:?usage: $0 <owner/name> <golangci|vxc|staticcheck|govet|revive> <run_num> <main|aa>}
+tool=${2:?tool must be golangci, vxc, staticcheck, govet or revive}
 run_num=${3:?run number}
 slot=${4:-main}
 
 preset=${BENCH_PRESET:-}
 case "$preset" in
-  ""|staticcheck) ;;
+  ""|staticcheck|govet|revive) ;;
   *) echo "bench: unknown BENCH_PRESET: $preset" >&2; exit 2 ;;
 esac
 case "$tool" in
   golangci|vxc) ;;
-  staticcheck) [ -n "$preset" ] || { echo "bench: staticcheck needs BENCH_PRESET=staticcheck" >&2; exit 2; } ;;
+  staticcheck|govet|revive) [ "$preset" = "$tool" ] || { echo "bench: $tool needs BENCH_PRESET=$tool" >&2; exit 2; } ;;
   *) echo "bench: unknown tool: $tool" >&2; exit 2 ;;
 esac
 case "$slot" in
@@ -120,12 +125,20 @@ runner_go=$(GOTOOLCHAIN=local go version) || exit 1
 golangci_ver=$("$tools/golangci-lint" version 2>&1 | head -1)
 vxlint_sha=$(sha256sum "$tools/vxlint" | cut -d' ' -f1)
 golangci_sha=$(sha256sum "$tools/golangci-lint" | cut -d' ' -f1)
-staticcheck_ver=""
-staticcheck_sha=""
-if [ "$tool" = staticcheck ]; then
-  staticcheck_ver=$("$tools/staticcheck" -version 2>&1 | head -1)
-  staticcheck_sha=$(sha256sum "$tools/staticcheck" | cut -d' ' -f1)
-fi
+peer_ver=""
+peer_sha=""
+case "$tool" in
+  staticcheck|revive)
+    peer_ver=$("$tools/$tool" -version 2>&1 | head -1)
+    peer_sha=$(sha256sum "$tools/$tool" | cut -d' ' -f1)
+    ;;
+  govet)
+    vet_bin="$(GOTOOLCHAIN=local go env GOROOT)/pkg/tool/$(GOTOOLCHAIN=local go env GOOS)_$(GOTOOLCHAIN=local go env GOARCH)/vet"
+    [ -x "$vet_bin" ] || { echo "bench: missing the vet tool of the run's Go: $vet_bin" >&2; exit 1; }
+    peer_ver="go vet of $runner_go"
+    peer_sha=$(sha256sum "$vet_bin" | cut -d' ' -f1)
+    ;;
+esac
 
 {
   echo "== vxaccept-bench $repo tool=$tool run=$run_num slot=$slot"
@@ -142,7 +155,7 @@ fi
   echo "go (runner):    $runner_go"
   echo "golangci-lint:  $golangci_ver (sha256 $golangci_sha)"
   echo "vxlint sha256:  $vxlint_sha"
-  [ -z "$staticcheck_ver" ] || echo "staticcheck:    $staticcheck_ver (sha256 $staticcheck_sha)"
+  [ -z "$peer_ver" ] || echo "standalone peer: $tool: $peer_ver (sha256 $peer_sha)"
   [ -z "$preset" ] || echo "config preset:  $preset ($preset_file)"
   df -h / "$work_root" | uniq
 } 2>&1 | tee "$out/header.txt"
@@ -426,6 +439,21 @@ run_phase() {
       >"$raw_json" 2>"$stderr_file"
     code=$?
     : >"$stdout_file"
+  elif [ "$tool" = govet ]; then
+    local vet_args=(vet -json ./...)
+    echo "bench: [$phase] go ${vet_args[*]}"
+    (cd "$workdir" && "${runner[@]}" "$gnu_time" -v -o "$time_file" timeout --signal=INT --kill-after=120 "${limit_s}s" env go "${vet_args[@]}") \
+      >"$raw_json" 2>&1
+    code=$?
+    : >"$stdout_file"
+    : >"$stderr_file"
+  elif [ "$tool" = revive ]; then
+    local rv_args=(-formatter json -set_exit_status ./...)
+    echo "bench: [$phase] revive ${rv_args[*]}"
+    (cd "$workdir" && "${runner[@]}" "$gnu_time" -v -o "$time_file" timeout --signal=INT --kill-after=120 "${limit_s}s" env "$tools/revive" "${rv_args[@]}") \
+      >"$raw_json" 2>"$stderr_file"
+    code=$?
+    : >"$stdout_file"
   else
     local vx_args=(-format json)
     if [ "$config" = none ]; then
@@ -532,8 +560,12 @@ if oom:
     status, reason = "failed", "oom"
 elif timed_out:
     status, reason = "failed", "timeout"
+elif tool == "govet" and exit_code == 0 and fm["jsonValid"]:
+    status, reason = "ok", None
+elif tool == "govet":
+    status, reason = "failed", "crash"
 elif exit_code in (0, 1) and fm["jsonValid"] and (
-        tool != "staticcheck"
+        tool not in ("staticcheck", "revive")
         or (exit_code == 0 and fm["totalFindings"] == 0) or (exit_code == 1 and fm["totalFindings"] > 0)):
     status, reason = "ok", None
 else:
@@ -553,7 +585,7 @@ PY
   local metrics_status=$?
   [ "$metrics_status" = 0 ] || return "$metrics_status"
 
-  if [ "$tool" = staticcheck ] && [ "$phase" = cold ] && [ -s "$findings_archive" ]; then
+  if [ "$tool" != golangci ] && [ "$tool" != vxc ] && [ "$phase" = cold ] && [ -s "$findings_archive" ]; then
     python3 -IB "$here/bench-nolint-near.py" "$findings_archive" "$tree" "$out/cold.nolint-near.json" \
       || echo "bench: nolint-near scan failed (informational)" >&2
   fi
@@ -607,8 +639,9 @@ jq -n \
   --arg golangciVersion "$golangci_ver" \
   --arg golangciSha "$golangci_sha" \
   --arg preset "$preset" \
-  --arg staticcheckVersion "$staticcheck_ver" \
-  --arg staticcheckSha "$staticcheck_sha" \
+  --arg peerVersion "$peer_ver" \
+  --arg peerSha "$peer_sha" \
+  --arg peerTool "$tool" \
   --arg vxlintSha "$vxlint_sha" \
   --arg runnerLabel "$runner_label" \
   --arg cpuModel "$cpu_model" \
@@ -656,8 +689,10 @@ jq -n \
     golangciSha256: $golangciSha,
     vxlintSha256: $vxlintSha,
     preset: (if $preset == "" then null else $preset end),
-    staticcheckVersion: (if $staticcheckVersion == "" then null else $staticcheckVersion end),
-    staticcheckSha256: (if $staticcheckSha == "" then null else $staticcheckSha end),
+    peerVersion: (if $peerVersion == "" then null else $peerVersion end),
+    peerSha256: (if $peerSha == "" then null else $peerSha end),
+    staticcheckVersion: (if $peerTool == "staticcheck" and $peerVersion != "" then $peerVersion else null end),
+    staticcheckSha256: (if $peerTool == "staticcheck" and $peerSha != "" then $peerSha else null end),
     machine: {
       runnerLabel: $runnerLabel,
       cpuModel: $cpuModel,

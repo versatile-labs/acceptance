@@ -57,6 +57,28 @@ class BenchFindings(unittest.TestCase):
         self.raw.write_text("not json\n", encoding="utf-8")
         self.assertFalse(parse_findings(self.raw, "staticcheck", "/runner/a/repo", [])["jsonValid"])
 
+    def test_standalone_govet_and_revive_match_golangci_text_and_paths(self):
+        vet = {"Pos": {"Filename": "/runner/a/repo/nested/a.go", "Line": 3, "Column": 1},
+               "FromLinter": "govet", "Text": "printf: non-constant format string in call to fmt.Printf"}
+        self.raw.write_text(
+            "# example.com/p\n" + json.dumps({"example.com/p": {"printf": [
+                {"posn": "/runner/b/repo/nested/a.go:3:1", "message": "non-constant format string in call to fmt.Printf"}] * 2}}, indent=1)
+            + "\n# example.com/q\n{}\n", encoding="utf-8")
+        right = parse_findings(self.raw, "govet", "/runner/b/repo/nested", [("REPO", "/runner/b/repo")])
+        self.assertEqual(self.parse("golangci", {"Issues": [vet]})["findingsSha256"], right["findingsSha256"])
+        self.assertEqual(right["byLinter"], {"govet": 1})
+        self.raw.write_text("", encoding="utf-8")
+        self.assertEqual(parse_findings(self.raw, "govet", "/runner/a/repo", [])["totalFindings"], 0)
+        self.raw.write_text("vet: broken\n", encoding="utf-8")
+        self.assertFalse(parse_findings(self.raw, "govet", "/runner/a/repo", [])["jsonValid"])
+        rev = {"Pos": {"Filename": "/runner/a/repo/nested/a.go", "Line": 7, "Column": 2},
+               "FromLinter": "revive", "Text": "exported: exported function F should have comment or be unexported"}
+        item = {"Severity": "warning", "Failure": "exported function F should have comment or be unexported",
+                "RuleName": "exported", "Category": "comments", "Confidence": 1,
+                "Position": {"Start": {"Filename": "a.go", "Offset": 9, "Line": 7, "Column": 2}, "End": {}}}
+        self.assertEqual(self.parse("golangci", {"Issues": [rev]})["findingsSha256"], self.parse("revive", [item])["findingsSha256"])
+        self.assertEqual(self.parse("revive", None)["totalFindings"], 0)
+
     def test_keeps_semantic_differences_and_multiplicity(self):
         issue = {"file": "a.go", "line": 3, "col": 1, "rule": "no-init", "message": "don't use init function"}
         baseline = self.parse("vxc", [issue])["findingsSha256"]

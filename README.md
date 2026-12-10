@@ -46,6 +46,14 @@ Replaces every repository's own configuration with `scripts/vxaccept/presets/sta
 - **Parity:** golangci-lint and vxc must give identical normalized findings on every measured run (there is no acceptance reference; a difference makes the repository `not comparable`). Standalone staticcheck honours `//lint:ignore`, not `//nolint`, so it reports more; `bench-staticcheck.py` compares counts and normalized `file:line:col:message` sets (vxc without `QF`) and flags which standalone-only findings sit next to a `//nolint` comment (`cold.nolint-near.json`). A standalone exit code must agree with its findings, otherwise the run is a crash rather than an `ok`.
 - **Results:** `bench-summary.json` and `bench-report.md` (golangci-lint against vxc, as usual) plus `staticcheck-summary.json` and `staticcheck-report.md` (`bench-staticcheck.py`): per-repository medians and ratios for golangci-lint/vxc and staticcheck/vxc, overall medians per phase for wall, CPU, tree-peak memory and max RSS, ties marked by each pair's A/A band, and the parity numbers.
 
+#### go vet and revive presets (`config_preset: govet`, `config_preset: revive`)
+
+Same mechanism as the staticcheck preset: `scripts/vxaccept/presets/<preset>.golangci.yml` (`version: "2"`, `linters.default: none`, only `govet` or only `revive`, default analyzers or rules) replaces every repository configuration for golangci-lint and vxc, the standalone tool is a rotating third side of every pair job, plus an `aa-<preset>` control, and `bench-staticcheck.py --preset <preset>` writes `<preset>-summary.json` and `<preset>-report.md`.
+
+- **govet:** the standalone tool is `go vet -json ./...` of the run's Go 1.27.3 (its `vet` binary hash is recorded); results are cached in `GOCACHE`. golangci-lint runs its own pinned `golang.org/x/tools` analyzers, so the two sets of default analyzers can differ; the findings comparison reports it.
+- **revive:** the standalone tool is `revive -formatter json -set_exit_status ./...`, built by `scripts/vxaccept/revive.sh` at the `github.com/mgechev/revive` version embedded in golangci-lint 2.15.0 (v1.17.1) with Go 1.27.3. It has no result cache, so all three phases analyse everything. It skips `vendor/` and generated files by default.
+- **Parity:** as for staticcheck, golangci-lint and vxc must be identical; standalone findings are counted against vxc and reported, not required to match.
+
 ### When a job fails
 
 Each job prints a header first (release, vxc commit, the SHA256 of each binary, `go version -m` of vxc and vxc-typed, golangci-lint and Go versions, `go env`, the repository and its pinned commit, the runner image, CPUs, RAM and disk, and the exact `vxaccept` command line) and writes a job summary with the verdicts, the class and reason, the top differences and the repro command. Its artifact `vxaccept-<owner>__<name>` is uploaded even when the job fails or is cancelled, and kept 30 days:

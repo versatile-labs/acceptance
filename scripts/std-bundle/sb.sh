@@ -27,6 +27,15 @@ trap srv_stop EXIT
 
 go build -o "$work/server" "$rc/server.go" || exit 1
 
+probe() { # file
+  { echo "uname: $(uname -srm) nproc $(nproc)"; echo "go: $(command -v go) GOROOT=$(go env GOROOT)"; go env | grep -E '^(GOAMD64|GOFLAGS|GOEXPERIMENT|CGO_ENABLED|CC|CGO_CFLAGS|GOGCCFLAGS|GOHOSTARCH|GOTOOLDIR|GOCACHEPROG)='
+    echo "gcc: $(gcc --version 2>&1 | head -1) $(command -v gcc)"; env | grep -E '^(GO|CGO|CC|CXX|TMP|HOME|PATH)=' | sed 's/^PATH=.*/PATH=<set>/'; } >"$1" 2>&1
+  local hc; hc=$(mktemp -d)
+  (cd "$work" && GOCACHE=$hc GODEBUG=gocachehash=1 go build fmt os/user net/http 2>&1 | grep -v moduleIndex | sed 's/^HASH\[[^]]*\]: //' | grep -v 'cgo compile' | sort >"$1.hash")
+  rm -rf "$hc"
+}
+probe "$out/probe.txt"
+
 if [ "$phase" = seed ]; then
   mkdir -p "$work/srv"
   srv_start "$work/srv"
@@ -51,6 +60,7 @@ for a in 1 2 3; do (cd "$tree/$dirsub" && go mod download >/dev/null 2>&1 && go 
 export GOPROXY=off
 { echo "repo $repo @ $sha dir=$dirsub pkgs=$pkgs flags=$flags"; go version; nproc; } | tee "$out/info.txt"
 
+cp "$SEEDDIR/probe.txt" "$out/seed-probe.txt"; diff "$SEEDDIR/probe.txt" "$out/probe.txt" >"$out/probe.diff"; diff "$SEEDDIR/probe.txt.hash" "$out/probe.txt.hash" >"$out/probe-hash.diff"; wc -l "$out/probe.diff" "$out/probe-hash.diff"
 tar -C "$work" -xf "$SEEDDIR/server.tar"
 srv_start "$work/srv"
 files_before=$(find "$work/srv" -type f ! -name '.tmp-*' | wc -l)
@@ -81,6 +91,11 @@ for r in $(seq "$rounds"); do
   measure go-cold "$r" -- go test -count=1 $flags -json $pkgs
   measure vx-cold "$r" -- "$vx" --no-tui --all $pkgs -- $flags -json
   measure vx-std "$r" -- env VXC_CACHE_READONLY=1 VXTEST_STD_BUNDLE=verbose "$vx" --no-tui --remote "http://127.0.0.1:$srv_port/vx" --all $pkgs -- $flags -json
+  if [ "$r" = 1 ]; then
+    measure vx-std-text "$r" -- env VXC_CACHE_READONLY=1 VXTEST_STD_BUNDLE=verbose "$vx" --no-tui --remote "http://127.0.0.1:$srv_port/vx" --all $pkgs -- $flags
+    measure vx-cold-text "$r" -- "$vx" --no-tui --all $pkgs -- $flags
+    tail -3 "$out/raw/vx-std-text-$r.err" | cut -c1-500; tail -3 "$out/raw/vx-cold-text-$r.err" | cut -c1-500
+  fi
   cmp_parity "vx-cold-vs-go-$r" "go-cold-$r" "vx-cold-$r"
   cmp_parity "vx-std-vs-go-$r" "go-cold-$r" "vx-std-$r"
 done

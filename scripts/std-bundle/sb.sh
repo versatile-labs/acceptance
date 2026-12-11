@@ -70,10 +70,12 @@ measure() { # scenario round -- cmd...
   local base=$out/raw/$sc-$round tf=$work/time.out
   rm -rf "$work/s"; mkdir -p "$work/s/gocache" "$work/s/test"
   sync; echo 3 | sudo -n tee /proc/sys/vm/drop_caches >/dev/null 2>&1
+  vmstat 1 >"$base.vmstat" 2>&1 & local vm=$!
   local before after; before=$(srv_stats)
   (cd "$tree/$dirsub" && env "GOCACHE=$work/s/gocache" "VXTEST_CACHE=$work/s/test" GOPROXY=off \
      /usr/bin/time -f '%e %U %S %M' -o "$tf" "$@" >"$base.out" 2>"$base.err")
   local code=$?
+  kill $vm 2>/dev/null
   after=$(srv_stats)
   local wall user sys rss; read -r wall user sys rss < <(tail -n1 "$tf" 2>/dev/null) || true
   local delta; delta=$(jq -nc --argjson a "$after" --argjson b "$before" 'if ($a|length)==0 then {} else ($a|with_entries(.value -= ($b[.key] // 0))) end')
@@ -89,8 +91,8 @@ cmp_parity() { python3 -I "$rc/parity.py" "$1" "$out/raw/$2.out.gz" "$out/raw/$3
 
 for r in $(seq "$rounds"); do
   measure go-cold "$r" -- go test -count=1 $flags -json $pkgs
-  measure vx-cold "$r" -- "$vx" --no-tui --all $pkgs -- $flags -json
-  measure vx-std "$r" -- env VXC_CACHE_READONLY=1 VXTEST_STD_BUNDLE=verbose "$vx" --no-tui --remote "http://127.0.0.1:$srv_port/vx" --all $pkgs -- $flags -json
+  measure vx-cold "$r" -- "$vx" --no-tui --trace "$out/raw/vx-cold-$r.trace.json" --all $pkgs -- $flags -json
+  measure vx-std "$r" -- env VXC_CACHE_READONLY=1 VXTEST_STD_BUNDLE=verbose "$vx" --no-tui --trace "$out/raw/vx-std-$r.trace.json" --remote "http://127.0.0.1:$srv_port/vx" --all $pkgs -- $flags -json
   if [ "$r" = 1 ]; then
     measure vx-std-text "$r" -- env VXC_CACHE_READONLY=1 VXTEST_STD_BUNDLE=verbose "$vx" --no-tui --remote "http://127.0.0.1:$srv_port/vx" --all $pkgs -- $flags
     measure vx-cold-text "$r" -- "$vx" --no-tui --all $pkgs -- $flags

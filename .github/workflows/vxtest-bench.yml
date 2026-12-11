@@ -1,0 +1,137 @@
+name: vxtest-bench
+on:
+  workflow_dispatch:
+    inputs:
+      vxc_ref:
+        description: 'Ref of versatile-sh/vxc to build vxtest from and to read accept/repos.jsonl pins from'
+        default: 'main'
+      repos:
+        description: 'Regex over owner/name of scripts/vxtest-bench/repos.txt (empty = all)'
+        default: ''
+      exclude:
+        description: 'Regex over owner/name to leave out (empty = none)'
+        default: ''
+      reps:
+        description: 'Repetitions (one job per repository and repetition, tool order alternates), 1 to 9'
+        default: '3'
+      short:
+        description: 'Pass -short to both tools'
+        type: boolean
+        default: true
+      job_budget_min:
+        description: 'Minutes after which a job stops starting new scenarios'
+        default: '270'
+      debug:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+env:
+  DEBUG: ${{ inputs.debug && '1' || '' }}
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+      count: ${{ steps.m.outputs.count }}
+      sha: ${{ steps.b.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - id: b
+        name: build vxtest
+        run: |
+          sha=$(git ls-remote https://github.com/versatile-sh/vxc.git "${{ inputs.vxc_ref }}" | awk 'NR==1{print $1}')
+          [ -n "$sha" ] || sha=${{ inputs.vxc_ref }}
+          echo "sha=$sha" >>"$GITHUB_OUTPUT"
+          GOBIN=$RUNNER_TEMP/bin go install "github.com/versatile-sh/vxc/test/cmd/vxtest@$sha"
+          "$RUNNER_TEMP/bin/vxtest" -version
+          echo "vxtest built from vxc $sha"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vxtest-bin
+          path: ${{ runner.temp }}/bin/vxtest
+          retention-days: 14
+      - id: m
+        env:
+          SHA: ${{ steps.b.outputs.sha }}
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/versatile-sh/vxc/$SHA/accept/repos.jsonl" -o repos.jsonl
+          scripts/vxtest-bench/plan.sh repos.jsonl scripts/vxtest-bench/repos.txt '${{ inputs.repos }}' '${{ inputs.exclude }}' '${{ inputs.reps }}' >plan.json
+          echo "count=$(jq -r .count plan.json)" >>"$GITHUB_OUTPUT"
+          echo "matrix=$(jq -c .matrix plan.json)" >>"$GITHUB_OUTPUT"
+          jq -r '"repositories: \(.count), reps: \(.reps), jobs: \(.matrix.include | length)"' plan.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vxtbench-plan
+          path: plan.json
+          retention-days: 14
+
+  measure:
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    name: ${{ matrix.r }} rep ${{ matrix.rep }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h / | tail -1
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: vxtest-bin
+          path: ${{ runner.temp }}/vxbin
+      - name: measure
+        env:
+          VXTEST_BIN: ${{ runner.temp }}/vxbin/vxtest
+          OUT: ${{ runner.temp }}/vxtbench-out
+          WORK: ${{ runner.temp }}/vxtbench-work
+          SHORT: ${{ inputs.short && '1' || '0' }}
+          JOB_BUDGET_MIN: ${{ inputs.job_budget_min }}
+        run: |
+          chmod +x "$VXTEST_BIN"
+          scripts/vxtest-bench/cell.sh '${{ matrix.r }}' '${{ matrix.c }}' '${{ matrix.rep }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vxtbench-r${{ matrix.rep }}-${{ matrix.s }}
+          path: ${{ runner.temp }}/vxtbench-out
+          if-no-files-found: warn
+          retention-days: 14
+
+  aggregate:
+    needs: [plan, measure]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.count != '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: vxtbench-*
+          path: records
+      - name: aggregate
+        run: |
+          python3 -I scripts/vxtest-bench/aggregate.py --records records --plan records/vxtbench-plan/plan.json --out results \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          cat results/report.md >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vxtbench-results
+          path: results
+          retention-days: 30

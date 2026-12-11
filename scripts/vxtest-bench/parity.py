@@ -60,16 +60,26 @@ def compare(goj, vxj, pkgs):
         if not v["tests"] and g["tests"]:
             notes.append(f"{p}: vxtest emitted no per-test events")
             continue
+        gonly, vonly = {}, {}
         for t in sorted(set(g["tests"]) | set(v["tests"])):
             a, b = g["tests"].get(t), v["tests"].get(t)
             if a == b:
                 continue
             if "/" in t and (a is None or b is None) and "fail" not in (a, b):
-                renamed.add(p)
+                (gonly if b is None else vonly).setdefault(t.rsplit("/", 1)[0], []).append((t, a or b))
                 continue
             diffs.append(f"{p}.{t}: {a} (go) vs {b} (vxtest)")
+        for parent in sorted(set(gonly) | set(vonly)):
+            ga, va = gonly.get(parent, []), vonly.get(parent, [])
+            if len(ga) == len(va) and sorted(x[1] for x in ga) == sorted(x[1] for x in va):
+                renamed.add(p)
+                continue
+            for t, o in ga:
+                diffs.append(f"{p}.{t}: {o} (go) vs None (vxtest)")
+            for t, o in va:
+                diffs.append(f"{p}.{t}: None (go) vs {o} (vxtest)")
     if renamed:
-        notes.append(f"{len(renamed)} package(s) have subtests named by a random value or a temporary path, present on one side only and not failing; not compared")
+        notes.append(f"{len(renamed)} package(s) have subtests named by a random value or a temporary path: same count and outcomes per parent on both sides, names not compared")
     return diffs, notes
 
 

@@ -93,6 +93,7 @@ for r in $(seq "$rounds"); do
   measure go-cold "$r" -- go test -count=1 $flags -json $pkgs
   measure vx-cold "$r" -- "$vx" --no-tui --trace "$out/raw/vx-cold-$r.trace.json" --all $pkgs -- $flags -json
   measure vx-std "$r" -- env VXC_CACHE_READONLY=1 VXTEST_STD_BUNDLE=verbose "$vx" --no-tui --trace "$out/raw/vx-std-$r.trace.json" --remote "http://127.0.0.1:$srv_port/vx" --all $pkgs -- $flags -json
+  measure vx-rem "$r" -- env VXC_CACHE_READONLY=1 VXTEST_STD_BUNDLE=off "$vx" --no-tui --trace "$out/raw/vx-rem-$r.trace.json" --remote "http://127.0.0.1:$srv_port/vx" --all $pkgs -- $flags -json
   if [ "$r" = 1 ]; then
     measure vx-std-text "$r" -- env VXC_CACHE_READONLY=1 VXTEST_STD_BUNDLE=verbose "$vx" --no-tui --remote "http://127.0.0.1:$srv_port/vx" --all $pkgs -- $flags
     measure vx-cold-text "$r" -- "$vx" --no-tui --all $pkgs -- $flags
@@ -110,7 +111,7 @@ import json, statistics, sys
 cells = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
 par = [json.loads(l) for l in open(sys.argv[2]) if l.strip()]
 print(f"### {sys.argv[3]}\n\n| scenario | wall s (runs) | median | cpu s median | rc |\n|---|---|---|---|---|")
-for k in ("go-cold", "vx-cold", "vx-std"):
+for k in ("go-cold", "vx-cold", "vx-rem", "vx-std"):
     rs = [c for c in cells if c["kind"] == k]
     w = [c["wall"] for c in rs]
     print(f"| {k} | {', '.join(f'{x:.2f}' for x in w)} | {statistics.median(w):.2f} | {statistics.median(c['cpu'] for c in rs):.1f} | {','.join(str(c['rc']) for c in rs)} |")

@@ -1,0 +1,108 @@
+name: std-bundle
+on:
+  workflow_dispatch:
+    inputs:
+      vxc_ref:
+        description: 'Branch, tag or sha of versatile-sh/vxc to build vxtest from'
+        default: 'feat/203-std-bundle'
+      repos:
+        description: 'Regex over the ids of scripts/remote-cache/repos.json'
+        default: '^(cobra|validator|zap|chi)$'
+      rounds:
+        description: 'Rounds per scenario'
+        default: '3'
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: m
+        run: |
+          jq -c --arg re '${{ inputs.repos }}' '[.[] | select(.id | test($re))] | {include: .}' scripts/remote-cache/repos.json >matrix.json
+          echo "matrix=$(cat matrix.json)" >>"$GITHUB_OUTPUT"
+  seed:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: versatile-sh/vxc
+          ref: ${{ inputs.vxc_ref }}
+          path: vxc
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: build vxtest
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          (cd vxc && go build -o "$RUNNER_TEMP/bin/vxtest" ./test/cmd/vxtest && git rev-parse HEAD)
+      - name: seed
+        env:
+          VXTEST_BIN: ${{ runner.temp }}/bin/vxtest
+          OUT: ${{ runner.temp }}/sb-out
+          WORK: ${{ runner.temp }}/sb-work
+        run: scripts/std-bundle/sb.sh seed
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sb-seed
+          path: ${{ runner.temp }}/sb-out
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sb-vxtest
+          path: ${{ runner.temp }}/bin/vxtest
+          retention-days: 14
+  read:
+    needs: [plan, seed]
+    name: read ${{ matrix.id }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: sb-vxtest
+          path: ${{ runner.temp }}/vxbin
+      - uses: actions/download-artifact@v4
+        with:
+          name: sb-seed
+          path: ${{ runner.temp }}/sb-seed
+      - name: read
+        env:
+          VXTEST_BIN: ${{ runner.temp }}/vxbin/vxtest
+          SEEDDIR: ${{ runner.temp }}/sb-seed
+          OUT: ${{ runner.temp }}/sb-out
+          WORK: ${{ runner.temp }}/sb-work
+          REPO: ${{ matrix.repo }}
+          SHA: ${{ matrix.sha }}
+          DIRSUB: ${{ matrix.dir }}
+          PKGS: ${{ matrix.pkgs }}
+          FLAGS: ${{ matrix.flags }}
+          ROUNDS: ${{ inputs.rounds }}
+        run: |
+          chmod +x "$VXTEST_BIN"
+          scripts/std-bundle/sb.sh read
+          cat "$OUT/summary.md" >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sb-read-${{ matrix.id }}
+          path: ${{ runner.temp }}/sb-out
+          compression-level: 1
+          retention-days: 14

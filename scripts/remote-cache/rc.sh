@@ -57,7 +57,7 @@ measure() {
   local before after; before=$( [ -n "$srv_pid" ] && srv_stats || echo '{}')
   local s e; s=$(date +%s.%N)
   (cd "$tree/$dirsub" && "${scope[@]}" "$here/cgrun.sh" "$peak" "$ev" -- env "PATH=$PATH" "HOME=$HOME" \
-     "GOCACHE=$work/gocache-$sc" "VXTEST_CACHE=$work/vxcache-$sc" "GOMODCACHE=$GOMODCACHE" GOPROXY=off GOTOOLCHAIN=local GOFLAGS= CGO_ENABLED=1 \
+     "GOCACHE=$work/s-${SCDIR:-$sc}/gocache" "VXTEST_CACHE=$work/s-${SCDIR:-$sc}/test" "GOMODCACHE=$GOMODCACHE" GOPROXY=off GOTOOLCHAIN=local GOFLAGS= CGO_ENABLED=1 \
      "VXC_CACHE_TOKEN=${RC_CLIENT_TOKEN:-}" /usr/bin/time -f '%e %U %S %M' -o "$tf" timeout --signal=KILL "${tmo}m" "$@" >"$base.out" 2>"$base.err")
   local rc=$?
   e=$(date +%s.%N)
@@ -74,14 +74,15 @@ measure() {
 }
 
 gotest() { # scenario
-  rm -rf "$work/gocache-$1"; mkdir -p "$work/gocache-$1"
+  rm -rf "$work/s-$1"; mkdir -p "$work/s-$1/gocache"
   measure "$1" go x -- go test -count=1 $flags -json $pkgs
 }
 vxrun() { # scenario tool(vx|vxr) [extra vxtest flags]
   local sc=$1 tool=$2; shift 2
-  rm -rf "$work/gocache-$sc" "$work/vxcache-$sc"; mkdir -p "$work/gocache-$sc" "$work/vxcache-$sc"
+  if [ -z "${SCDIR:-}" ]; then rm -rf "$work/s-$sc"; fi
+  mkdir -p "$work/s-${SCDIR:-$sc}/gocache" "$work/s-${SCDIR:-$sc}/test"
   local r=(); [ "$tool" = vxr ] && r=(--remote "http://127.0.0.1:$srv_port/vx")
-  measure "$sc" "$tool" x -- "$vx" --no-tui --trace "$out/raw/$sc.trace.json" "${r[@]}" "$@" --all $pkgs -- -count=1 $flags -json
+  measure "$sc" "$tool" x -- "$vx" --no-tui --trace "$out/raw/$sc.trace.json" "${r[@]}" "$@" --all $pkgs -- $flags -json
 }
 cmp_parity() { # name go-scenario vx-scenario
   python3 -I "$here/parity.py" "$1" "$out/raw/$2.out.gz" "$out/raw/$3.out.gz" "$cells" "$2" "$3" >>"$parity"
@@ -111,11 +112,11 @@ seed)
     # two writers on one empty server at once, each with its own checkout, local caches and Go cache
     mkdir -p "$work/srv2"; cp -r "$tree" "$work/tree2"
     srv_start "$work/srv2"
-    rm -rf "$work/gocache-conc1" "$work/gocache-conc2" "$work/vxcache-conc1" "$work/vxcache-conc2"; mkdir -p "$work/gocache-conc1" "$work/gocache-conc2"
+    rm -rf "$work/s-conc1" "$work/s-conc2"; mkdir -p "$work/s-conc1/gocache" "$work/s-conc2/gocache"
     cpids=()
     for k in 1 2; do
       t=$tree; [ $k = 2 ] && t=$work/tree2
-      (cd "$t/$dirsub" && GOCACHE=$work/gocache-conc$k VXTEST_CACHE=$work/vxcache-conc$k GOPROXY=off "$vx" --no-tui --trace "$out/raw/conc$k.trace.json" --remote "http://127.0.0.1:$srv_port/vx" --all $pkgs -- -count=1 $flags -json >"$out/raw/conc$k.out" 2>"$out/raw/conc$k.err"; echo $? >"$out/raw/conc$k.rc") &
+      (cd "$t/$dirsub" && GOCACHE=$work/s-conc$k/gocache VXTEST_CACHE=$work/s-conc$k/test GOPROXY=off "$vx" --no-tui --trace "$out/raw/conc$k.trace.json" --remote "http://127.0.0.1:$srv_port/vx" --all $pkgs -- $flags -json >"$out/raw/conc$k.out" 2>"$out/raw/conc$k.err"; echo $? >"$out/raw/conc$k.rc") &
       cpids+=($!)
     done
     wait "${cpids[@]}"
@@ -136,7 +137,7 @@ read)
   srv_start "$work/srv"
   vxrun vxr-read vxr
   cmp_parity read-vxr-vs-go go-cold vxr-read
-  vxrun vxr-read-local-warm-repeat vxr
+  SCDIR=vxr-read vxrun vxr-read-local-warm-repeat vxr
   cmp_parity read-repeat-vs-go go-cold vxr-read-local-warm-repeat
   # one benign change: the touched package and its dependents must miss, the rest must hit
   apply_benign
@@ -153,11 +154,12 @@ read)
   # the untouched tree again must still hit (the failed mutant run must not have poisoned the remote)
   vxrun after-mutant-vxr vxr
   cmp_parity after-mutant-vs-go go-cold after-mutant-vxr
+  gotest go-cold-read
   srv_stop
   if [ "${EXTRAS:-0}" = 1 ]; then
     # unreachable remote: one failure, never the run
-    rm -rf "$work/gocache-down" "$work/vxcache-down"; mkdir -p "$work/gocache-down" "$work/vxcache-down"
-    measure down-vxr vxr x -- "$vx" --no-tui --remote "http://127.0.0.1:1/vx" --all $pkgs -- -count=1 $flags -json
+    rm -rf "$work/s-down-vxr"; mkdir -p "$work/s-down-vxr/gocache" "$work/s-down-vxr/test"
+    measure down-vxr vxr x -- "$vx" --no-tui --remote "http://127.0.0.1:1/vx" --all $pkgs -- $flags -json
     cmp_parity unreachable-vs-go go-cold down-vxr
     # token required, client sends none: every request is 401
     tar -C "$work" -xf "$SEEDDIR/server.tar"

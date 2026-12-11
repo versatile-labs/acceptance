@@ -38,7 +38,7 @@ log "memory accounting: $([ ${#scope[@]} -gt 0 ] && echo cgroup || echo none)"
 srv_pid=""; srv_port=""
 srv_start() { # dir [token]
   rm -f "$work/port"
-  RC_TOKEN=${2:-} "$work/server" -dir "$1" -port-file "$work/port" 2>>"$out/server.log" &
+  RC_TOKEN=${2:-} "$work/server" -delay "${RC_DELAY:-0}" -dir "$1" -port-file "$work/port" 2>>"$out/server.log" &
   srv_pid=$!
   local i; for i in $(seq 100); do [ -s "$work/port" ] && break; sleep 0.1; done
   srv_port=$(cat "$work/port")
@@ -144,6 +144,16 @@ read)
   gotest edit-go
   vxrun edit-vxr vxr
   cmp_parity edit-vxr-vs-go edit-go edit-vxr
+  srv_stop
+  for d in 5ms 20ms 50ms; do
+    rm -rf "$work/srv"; tar -C "$work" -xf "$SEEDDIR/server.tar"
+    RC_DELAY=$d srv_start "$work/srv"
+    vxrun edit-vxr-rtt$d vxr
+    cmp_parity edit-rtt$d-vs-go edit-go edit-vxr-rtt$d
+    srv_stop
+  done
+  rm -rf "$work/srv"; tar -C "$work" -xf "$SEEDDIR/server.tar"
+  srv_start "$work/srv"
   revert
   # a behaviour change: a stale hit would pass where go test fails
   apply_mutant

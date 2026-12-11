@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 type stats struct {
@@ -34,6 +35,7 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:0", "listen address")
 	portFile := flag.String("port-file", "", "file that receives the bound port")
 	token := flag.String("token", os.Getenv("RC_TOKEN"), "bearer token required on every request, empty for none")
+	delay := flag.Duration("delay", 0, "latency added to every request, to model a distant cache")
 	flag.Parse()
 	if *dir == "" {
 		log.Fatal("server: -dir is required")
@@ -55,6 +57,7 @@ func main() {
 		_ = json.NewEncoder(w).Encode(st.snapshot())
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(*delay)
 		if *token != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+*token)) != 1 {
 			st.Unauthorized.Add(1)
 			http.Error(w, "unauthorized", http.StatusUnauthorized)

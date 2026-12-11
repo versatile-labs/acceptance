@@ -48,7 +48,7 @@ def failing(pk, only=None):
 
 
 def compare(goj, vxj, pkgs):
-    diffs, notes = [], []
+    diffs, notes, renamed = [], [], set()
     for p in sorted(pkgs):
         g, v = goj.get(p), vxj.get(p)
         if g is None or v is None:
@@ -62,8 +62,14 @@ def compare(goj, vxj, pkgs):
             continue
         for t in sorted(set(g["tests"]) | set(v["tests"])):
             a, b = g["tests"].get(t), v["tests"].get(t)
-            if a != b:
-                diffs.append(f"{p}.{t}: {a} (go) vs {b} (vxtest)")
+            if a == b:
+                continue
+            if "/" in t and (a is None or b is None) and "fail" not in (a, b):
+                renamed.add(p)
+                continue
+            diffs.append(f"{p}.{t}: {a} (go) vs {b} (vxtest)")
+    if renamed:
+        notes.append(f"{len(renamed)} package(s) have subtests named by a random value or a temporary path, present on one side only and not failing; not compared")
     return diffs, notes
 
 

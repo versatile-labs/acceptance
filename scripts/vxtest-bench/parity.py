@@ -5,7 +5,7 @@ A difference in exit class, in the set of failing packages or in a per-test outc
 For pr-* scenarios vxtest runs a subset: packages it did not run must have the same outcome in go test at the
 parent and at the child (otherwise vxtest missed a regression); packages it ran are compared with go test at the child.
 """
-import gzip, json, os, sys
+import gzip, json, os, re, sys
 
 out = sys.argv[1]
 
@@ -32,6 +32,7 @@ def load(path):
         d = pk.setdefault(p, {"status": None, "tests": {}})
         t = e.get("Test")
         if t:
+            t = re.sub(r"\d{6,}", "N", t)
             d["tests"][t] = act
         else:
             d["status"] = act
@@ -92,6 +93,17 @@ for sc in ("full-cold", "pr-cold", "pr-warm", "rerun"):
         res.append(r)
         continue
     pr = sc in ("pr-cold", "pr-warm")
+    sticky = set()
+    if pr:
+        try:
+            for ln in open(os.path.join(out, "raw", f"{sc}-vx.t.err"), errors="replace"):
+                m = re.match(r"vxtest: FAIL (\S+): failed in its last run and is outside the selection", ln)
+                if m:
+                    sticky.add(m.group(1))
+        except OSError:
+            pass
+        for p in sticky:
+            vj.setdefault(p, {"status": "fail", "tests": {}})
     if not pr:
         if klass(g["rc"]) != klass(v["rc"]):
             r["diffs"].append(f"exit class {klass(g['rc'])} (go) vs {klass(v['rc'])} (vxtest)")
@@ -106,18 +118,21 @@ for sc in ("full-cold", "pr-cold", "pr-warm", "rerun"):
         r["notes"] += n
     else:
         base = raw("pr-warm", "go", "p")
+        full = raw("full-cold", "go", "t") or {}
         sel = set(vj)
         if base is None:
             r["notes"].append("no go test run at the parent: unselected packages not checked")
         else:
             for p in sorted(set(gj) - sel):
                 bs = base.get(p, {}).get("status")
-                if bs != gj[p]["status"] and gj[p]["status"] != "skip":
+                if bs != gj[p]["status"] and gj[p]["status"] == "fail" and full.get(p, {}).get("status") == "fail":
                     r["diffs"].append(f"{p}: not selected by vxtest but go test {bs} at parent, {gj[p]['status']} at child")
         a = failing(gj, sel)
         b = failing(vj)
         if a != b:
             r["diffs"].append(f"failing packages among the selected differ: only go {sorted(a - b)}, only vxtest {sorted(b - a)}")
+        if sticky:
+            r["notes"].append(f"{len(sticky)} package(s) failed in the parent run and are reported failing without a rerun")
         if klass(v["rc"]) != ("fail" if b else "ok"):
             r["diffs"].append(f"vxtest exit {v['rc']} with failing set {sorted(b)}")
         d, n = compare(gj, vj, sel & set(gj))

@@ -45,7 +45,8 @@ jobs:
       - id: b
         name: build vxtest
         run: |
-          sha=$(git ls-remote https://github.com/versatile-sh/vxc.git "${{ inputs.vxc_ref }}" | awk 'NR==1{print $1}')
+          ref='${{ inputs.vxc_ref }}'
+          sha=$(git ls-remote https://github.com/versatile-sh/vxc.git "refs/heads/$ref" "refs/tags/$ref" | awk 'NR==1{print $1}')
           [ -n "$sha" ] || sha=${{ inputs.vxc_ref }}
           echo "sha=$sha" >>"$GITHUB_OUTPUT"
           GOBIN=$RUNNER_TEMP/bin go install "github.com/versatile-sh/vxc/test/cmd/vxtest@$sha"

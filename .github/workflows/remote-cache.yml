@@ -1,0 +1,168 @@
+name: remote-cache
+on:
+  workflow_dispatch:
+    inputs:
+      vxc_ref:
+        description: 'Branch, tag or sha of versatile-sh/vxc to build vxtest from'
+        default: 'main'
+      repos:
+        description: 'Regex over the ids of scripts/remote-cache/repos.json (empty = all)'
+        default: ''
+      debug:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+env:
+  DEBUG: ${{ inputs.debug && '1' || '' }}
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+      count: ${{ steps.m.outputs.count }}
+      sha: ${{ steps.b.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - id: b
+        name: build vxtest
+        run: |
+          ref='${{ inputs.vxc_ref }}'
+          sha=$(git ls-remote https://github.com/versatile-sh/vxc.git "refs/heads/$ref" "refs/tags/$ref" | awk 'NR==1{print $1}')
+          [ -n "$sha" ] || sha=$ref
+          echo "sha=$sha" >>"$GITHUB_OUTPUT"
+          GOBIN=$RUNNER_TEMP/bin go install "github.com/versatile-sh/vxc/test/cmd/vxtest@$sha"
+          "$RUNNER_TEMP/bin/vxtest" -version || true
+          echo "vxtest built from vxc $sha"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vxtest-bin
+          path: ${{ runner.temp }}/bin/vxtest
+          retention-days: 14
+      - id: m
+        run: |
+          jq -c --arg re '${{ inputs.repos }}' '[.[] | select(.id | test(if $re == "" then "." else $re end))] | {include: .}' scripts/remote-cache/repos.json >matrix.json
+          echo "count=$(jq '.include|length' matrix.json)" >>"$GITHUB_OUTPUT"
+          echo "matrix=$(cat matrix.json)" >>"$GITHUB_OUTPUT"
+          jq -r '.include[].id' matrix.json
+
+  seed:
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    name: seed ${{ matrix.id }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: free disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: vxtest-bin
+          path: ${{ runner.temp }}/vxbin
+      - name: seed
+        env:
+          VXTEST_BIN: ${{ runner.temp }}/vxbin/vxtest
+          OUT: ${{ runner.temp }}/rc-out
+          WORK: ${{ runner.temp }}/rc-work
+          REPO: ${{ matrix.repo }}
+          SHA: ${{ matrix.sha }}
+          DIRSUB: ${{ matrix.dir }}
+          PKGS: ${{ matrix.pkgs }}
+          FLAGS: ${{ matrix.flags }}
+          TARGET: ${{ matrix.target }}
+          EXTRAS: ${{ matrix.extras }}
+        run: |
+          chmod +x "$VXTEST_BIN"
+          scripts/remote-cache/rc.sh seed
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rc-seed-${{ matrix.id }}
+          path: ${{ runner.temp }}/rc-out
+          compression-level: 1
+          if-no-files-found: warn
+          retention-days: 30
+
+  read:
+    needs: [plan, seed]
+    if: ${{ !cancelled() && needs.plan.outputs.count != '0' }}
+    name: read ${{ matrix.id }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: free disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: vxtest-bin
+          path: ${{ runner.temp }}/vxbin
+      - uses: actions/download-artifact@v4
+        with:
+          name: rc-seed-${{ matrix.id }}
+          path: ${{ runner.temp }}/rc-seed
+      - name: read
+        env:
+          VXTEST_BIN: ${{ runner.temp }}/vxbin/vxtest
+          SEEDDIR: ${{ runner.temp }}/rc-seed
+          OUT: ${{ runner.temp }}/rc-out
+          WORK: ${{ runner.temp }}/rc-work
+          REPO: ${{ matrix.repo }}
+          SHA: ${{ matrix.sha }}
+          DIRSUB: ${{ matrix.dir }}
+          PKGS: ${{ matrix.pkgs }}
+          FLAGS: ${{ matrix.flags }}
+          TARGET: ${{ matrix.target }}
+          EXTRAS: ${{ matrix.extras }}
+        run: |
+          chmod +x "$VXTEST_BIN"
+          scripts/remote-cache/rc.sh read
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rc-read-${{ matrix.id }}
+          path: ${{ runner.temp }}/rc-out
+          compression-level: 1
+          if-no-files-found: warn
+          retention-days: 30
+
+  report:
+    needs: [plan, seed, read]
+    if: ${{ !cancelled() && needs.plan.outputs.count != '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rc-*
+          path: records
+      - run: |
+          rm -f records/rc-seed-*/server.tar
+          python3 -I scripts/remote-cache/aggregate.py records report
+          cat report/report.md >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rc-report
+          path: report
+          retention-days: 90

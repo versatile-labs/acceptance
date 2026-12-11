@@ -1,0 +1,8 @@
+[
+  {"id": "cobra", "repo": "spf13/cobra", "sha": "adbc8813901bba65827259daa8e22ff94ec1f30e", "dir": ".", "pkgs": "./...", "flags": "-short -skip TestBashCompletions", "target": "command.go", "extras": 1},
+  {"id": "chi", "repo": "go-chi/chi", "sha": "7a71d40988a63728d8a700c0667325ed29fd3933", "dir": ".", "pkgs": "./...", "flags": "-short", "target": "tree.go", "extras": 1},
+  {"id": "validator", "repo": "go-playground/validator", "sha": "adba54676ebb9bba1e8897064a1dea570c6fcba4", "dir": ".", "pkgs": "./...", "flags": "-short", "target": "util.go", "extras": 0},
+  {"id": "zap", "repo": "uber-go/zap", "sha": "4892335e05f14bce8a98a69a577fcf3844a42623", "dir": ".", "pkgs": "./...", "flags": "-short", "target": "zapcore/field.go", "extras": 0},
+  {"id": "etcd-pkg", "repo": "etcd-io/etcd", "sha": "f872eb465ed3d2d056ec16742a1a2f8e322a5751", "dir": "pkg", "pkgs": "./...", "flags": "-short", "target": "idutil/id.go", "extras": 0},
+  {"id": "prometheus", "repo": "prometheus/prometheus", "sha": "06170caaea449ce139982c9ca9ddb5bf499ad488", "dir": ".", "pkgs": "./model/... ./util/... ./promql/... ./config/... ./rules/...", "flags": "-short", "target": "util/strutil/strconv.go", "extras": 0}
+]

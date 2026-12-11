@@ -55,6 +55,20 @@ for repo in planned:
         rows.append(row)
 
 
+def phases(r):
+    out_ = []
+    for d in sorted(glob.glob(os.path.join(a.records, "vxtbench-r*-" + r["repo"].replace("/", "__")))):
+        tp = os.path.join(d, "raw", f"trace-{r['scenario']}.json")
+        if not os.path.exists(tp):
+            continue
+        ph = json.load(open(tp)).get("phases", {})
+        tot = sum(v.get("wall_s", 0) for v in ph.values()) or 1
+        top = sorted(ph.items(), key=lambda kv: -kv[1].get("wall_s", 0))[:4]
+        txt = ", ".join(f"{k} {v['wall_s']:.1f}s wall/{v['cpu_s']:.1f}s cpu ({v.get('cached',0)}/{v.get('actions',0)} cached)" for k, v in top)
+        out_.append(f"{os.path.basename(d)} vxtest phases: {txt}; likely cause: {top[0][0]} phase dominates ({100*top[0][1]['wall_s']/tot:.0f}%)" if top else "")
+    return out_
+
+
 def verdict(r):
     x = r.get("ratio")
     if x is None:
@@ -107,8 +121,8 @@ if not losses:
     md.append("None.")
 for r in sorted(losses, key=lambda r: -r["ratio"]):
     md.append(f"- {r['repo']} {r['scenario']}: ratio {r['ratio']:.2f} (go {r['go_wall']:.1f}s, vxtest {r['vx_wall']:.1f}s)")
-    for ln in (r.get("vx_stderr") or [""])[0].splitlines()[-2:]:
-        md.append(f"    - vxtest: `{ln}`")
+    for rec in phases(r):
+        md.append(f"    - {rec}")
 md += ["", "## Parity differences", ""]
 pf = [r for r in rows if r["parity_fail"]]
 if not pf:

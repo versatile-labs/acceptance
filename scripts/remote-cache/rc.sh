@@ -112,11 +112,13 @@ seed)
     mkdir -p "$work/srv2"; cp -r "$tree" "$work/tree2"
     srv_start "$work/srv2"
     rm -rf "$work/gocache-conc1" "$work/gocache-conc2" "$work/vxcache-conc1" "$work/vxcache-conc2"; mkdir -p "$work/gocache-conc1" "$work/gocache-conc2"
+    cpids=()
     for k in 1 2; do
       t=$tree; [ $k = 2 ] && t=$work/tree2
       (cd "$t/$dirsub" && GOCACHE=$work/gocache-conc$k VXTEST_CACHE=$work/vxcache-conc$k GOPROXY=off "$vx" --no-tui --trace "$out/raw/conc$k.trace.json" --remote "http://127.0.0.1:$srv_port/vx" --all $pkgs -- -count=1 $flags -json >"$out/raw/conc$k.out" 2>"$out/raw/conc$k.err"; echo $? >"$out/raw/conc$k.rc") &
+      cpids+=($!)
     done
-    wait
+    wait "${cpids[@]}"
     gzip -f "$out/raw/conc1.out" "$out/raw/conc2.out"
     jq -nc --arg rc1 "$(cat "$out/raw/conc1.rc")" --arg rc2 "$(cat "$out/raw/conc2.rc")" --argjson srv "$(srv_stats)" '{scenario:"conc-write",tool:"vxr",rc1:$rc1,rc2:$rc2,server:$srv}' >>"$cells"
     # a third, fresh client reads what the two wrote: every entry must verify and the results must equal go test

@@ -56,7 +56,7 @@ export GOPROXY=off
 scope=()
 probe() { local p=$work/probe.peak e=$work/probe.ev; rm -f "$p" "$e"; "$@" "$here/cgrun.sh" "$p" "$e" -- true >/dev/null 2>&1 && [ -s "$p" ]; }
 if [ "$(stat -fc %T /sys/fs/cgroup 2>/dev/null)" = cgroup2fs ] && command -v systemd-run >/dev/null; then
-  sys=(sudo -n -E env "PATH=$PATH" systemd-run --scope --quiet --collect --uid="$(id -u)" --gid="$(id -g)" -p MemoryAccounting=yes --)
+  sys=(sudo -n systemd-run --scope --quiet --collect --uid="$(id -u)" --gid="$(id -g)" -p MemoryAccounting=yes --)
   probe "${sys[@]}" && scope=("${sys[@]}")
 fi
 memsrc=none; [ ${#scope[@]} -gt 0 ] && memsrc=cgroup
@@ -82,9 +82,10 @@ measure() {
   rm -f "$tf" "$peak" "$ev"
   sync; echo 3 | sudo -n tee /proc/sys/vm/drop_caches >/dev/null 2>&1
   envfor "$tool"
+  [ "$tool" = go ] && unset VXTEST_CACHE
   local s e
   s=$(date +%s.%N)
-  (cd "$tree" && "${scope[@]}" "$here/cgrun.sh" "$peak" "$ev" -- /usr/bin/time -f '%e %U %S %M' -o "$tf" timeout --signal=KILL "${tmo}m" "$@" >"$base.$tag.out" 2>"$base.$tag.err")
+  (cd "$tree" && "${scope[@]}" "$here/cgrun.sh" "$peak" "$ev" -- env "PATH=$PATH" "HOME=$HOME" "GOCACHE=$GOCACHE" "VXTEST_CACHE=${VXTEST_CACHE:-}" "GOMODCACHE=$GOMODCACHE" GOPROXY=off GOTOOLCHAIN=local GOFLAGS= CGO_ENABLED=1 /usr/bin/time -f '%e %U %S %M' -o "$tf" timeout --signal=KILL "${tmo}m" "$@" >"$base.$tag.out" 2>"$base.$tag.err")
   local rc=$?
   e=$(date +%s.%N)
   local wall user sys rss

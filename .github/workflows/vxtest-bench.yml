@@ -49,7 +49,12 @@ jobs:
           sha=$(git ls-remote https://github.com/versatile-sh/vxc.git "refs/heads/$ref" "refs/tags/$ref" | awk 'NR==1{print $1}')
           [ -n "$sha" ] || sha=${{ inputs.vxc_ref }}
           echo "sha=$sha" >>"$GITHUB_OUTPUT"
-          GOBIN=$RUNNER_TEMP/bin go install "github.com/versatile-sh/vxc/test/cmd/vxtest@$sha"
+          src=$RUNNER_TEMP/vxc
+          git init -q "$src"
+          git -C "$src" fetch -q --depth 1 https://github.com/versatile-sh/vxc.git "$sha"
+          git -C "$src" checkout -q FETCH_HEAD
+          mkdir -p "$RUNNER_TEMP/bin"
+          (cd "$src" && go build -o "$RUNNER_TEMP/bin/vxtest" ./test/cmd/vxtest)
           "$RUNNER_TEMP/bin/vxtest" -version
           echo "vxtest built from vxc $sha"
       - uses: actions/upload-artifact@v4

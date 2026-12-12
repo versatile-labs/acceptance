@@ -29,14 +29,20 @@ for c in cells:
         continue
     rows.setdefault((c["repo"], c["scenario"], c["tool"]), []).append(c)
 
-lines = ["# vxtest coverage bench", "", a.run_url, "", "Median over the repetitions; ratio is wall of the tool over wall of go test (below 1 is faster).", "",
-         "| repository | scenario | tool | n | wall s | cpu s | rss MiB | ratio | fell back | exit codes |", "|---|---|---|---|---|---|---|---|---|---|"]
+lines = ["# vxtest coverage bench", "", a.run_url, "", "Median over the repetitions; ratio is the median over repetitions of the tool wall over the go test wall of the same repetition, which ran on the same runner (below 1 is faster); cpu ratio the same for CPU.", "",
+         "| repository | scenario | tool | n | wall s | cpu s | rss MiB | ratio | cpu ratio | fell back | exit codes |", "|---|---|---|---|---|---|---|---|---|---|---|"]
 for (repo, sc, tool), cs in sorted(rows.items()):
     w = statistics.median(c["wall"] for c in cs)
     g = rows.get((repo, sc, "go"))
-    ratio = f"{w / statistics.median(c['wall'] for c in g):.2f}" if g and tool != "go" else ""
+    ratio = cratio = ""
+    if g and tool != "go":
+        base = {c["rep"]: c for c in g}
+        pairs = [c for c in cs if c["rep"] in base]
+        if pairs:
+            ratio = f"{statistics.median(c['wall'] / base[c['rep']]['wall'] for c in pairs):.2f}"
+            cratio = f"{statistics.median(c['cpu'] / base[c['rep']]['cpu'] for c in pairs):.2f}"
     lines.append(f"| {repo} | {sc} | {tool} | {len(cs)} | {w:.2f} | {statistics.median(c['cpu'] for c in cs):.2f} | "
-                 f"{statistics.median(c['rss_kb'] for c in cs) / 1024:.0f} | {ratio} | {sum(1 for c in cs if c.get('fell_back'))} | {sorted({c['rc'] for c in cs})} |")
+                 f"{statistics.median(c['rss_kb'] for c in cs) / 1024:.0f} | {ratio} | {cratio} | {sum(1 for c in cs if c.get('fell_back'))} | {sorted({c['rc'] for c in cs})} |")
 lines += ["", "## Parity against go test", "", "| cell | scenario | tool | exit | mode | blocks | -func | coverage lines |", "|---|---|---|---|---|---|---|---|"]
 for r in parity:
     k = r["checks"]

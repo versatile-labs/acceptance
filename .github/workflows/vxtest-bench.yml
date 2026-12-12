@@ -31,6 +31,10 @@ on:
       base_ref:
         description: 'Coverage scenarios: ref of versatile-sh/vxc to build the base vxtest from'
         default: 'main'
+      arms:
+        description: 'Plain cold, warm and changed-warm cells of go test, base vxtest and the change under test, interleaved in one job (base_ref, change_ref, repos, reps apply)'
+        type: boolean
+        default: false
       change_ref:
         description: 'Coverage scenarios: ref of versatile-sh/vxc to build the vxtest under test from'
         default: 'feat/285-native-cover'
@@ -40,7 +44,7 @@ env:
   DEBUG: ${{ inputs.debug && '1' || '' }}
 jobs:
   plan:
-    if: ${{ !inputs.cover }}
+    if: ${{ !inputs.cover && !inputs.arms }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -90,7 +94,7 @@ jobs:
 
   measure:
     needs: plan
-    if: ${{ !inputs.cover && needs.plan.outputs.count != '0' }}
+    if: ${{ !inputs.cover && !inputs.arms && needs.plan.outputs.count != '0' }}
     name: ${{ matrix.r }} rep ${{ matrix.rep }}
     runs-on: ubuntu-latest
     timeout-minutes: 345
@@ -132,7 +136,7 @@ jobs:
 
   aggregate:
     needs: [plan, measure]
-    if: ${{ !inputs.cover && !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.count != '0' }}
+    if: ${{ !inputs.cover && !inputs.arms && !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.count != '0' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -153,7 +157,7 @@ jobs:
           path: results
           retention-days: 30
   cover-plan:
-    if: ${{ inputs.cover }}
+    if: ${{ inputs.cover || inputs.arms }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -222,7 +226,7 @@ jobs:
           SHORT: ${{ inputs.short && '1' || '0' }}
         run: |
           chmod +x "$VX_BASE" "$VX_CHANGE"
-          scripts/vxtest-bench/cover-cell.sh '${{ matrix.r }}' '${{ matrix.c }}' '${{ matrix.rep }}'
+          scripts/vxtest-bench/${{ inputs.arms && 'changed-cell.sh' || 'cover-cell.sh' }} '${{ matrix.r }}' '${{ matrix.c }}' '${{ matrix.rep }}'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -232,7 +236,7 @@ jobs:
           retention-days: 14
   cover-aggregate:
     needs: [cover-plan, cover-measure]
-    if: ${{ !cancelled() && needs.cover-plan.result == 'success' && needs.cover-plan.outputs.count != '0' }}
+    if: ${{ inputs.cover && !cancelled() && needs.cover-plan.result == 'success' && needs.cover-plan.outputs.count != '0' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

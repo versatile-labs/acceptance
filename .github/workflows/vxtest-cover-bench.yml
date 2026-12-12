@@ -1,0 +1,122 @@
+name: vxtest-cover-bench
+on:
+  workflow_dispatch:
+    inputs:
+      base_ref:
+        description: 'Ref of versatile-sh/vxc to build the base vxtest from'
+        default: 'main'
+      change_ref:
+        description: 'Ref of versatile-sh/vxc to build the vxtest under test from'
+        default: 'feat/285-native-cover'
+      repos:
+        description: 'Regex over owner/name of scripts/vxtest-bench/repos.txt'
+        default: '^(spf13/cobra|labstack/echo)$'
+      reps:
+        description: 'Repetitions (one job per repository and repetition, tool order rotates), 1 to 9'
+        default: '5'
+      short:
+        description: 'Pass -short to every tool'
+        type: boolean
+        default: true
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+      count: ${{ steps.m.outputs.count }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: build both vxtest binaries
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          for kind in base change; do
+            if [ "$kind" = base ]; then ref='${{ inputs.base_ref }}'; else ref='${{ inputs.change_ref }}'; fi
+            sha=$(git ls-remote https://github.com/versatile-sh/vxc.git "refs/heads/$ref" "refs/tags/$ref" | awk 'NR==1{print $1}')
+            [ -n "$sha" ] || sha=$ref
+            src=$RUNNER_TEMP/vxc-$kind
+            git init -q "$src"
+            git -C "$src" fetch -q --depth 1 https://github.com/versatile-sh/vxc.git "$sha"
+            git -C "$src" checkout -q FETCH_HEAD
+            (cd "$src" && go build -o "$RUNNER_TEMP/bin/vxtest-$kind" ./test/cmd/vxtest)
+            echo "$kind built from vxc $sha"
+            echo "$kind $sha" >>"$RUNNER_TEMP/bin/shas.txt"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vxtcover-bin
+          path: ${{ runner.temp }}/bin
+          retention-days: 14
+      - id: m
+        run: |
+          sha=$(awk '$1=="base"{print $2}' "$RUNNER_TEMP/bin/shas.txt")
+          curl -fsSL "https://raw.githubusercontent.com/versatile-sh/vxc/$sha/accept/repos.jsonl" -o repos.jsonl
+          scripts/vxtest-bench/plan.sh repos.jsonl scripts/vxtest-bench/repos.txt '${{ inputs.repos }}' '' '${{ inputs.reps }}' >plan.json
+          echo "count=$(jq -r .count plan.json)" >>"$GITHUB_OUTPUT"
+          echo "matrix=$(jq -c .matrix plan.json)" >>"$GITHUB_OUTPUT"
+          jq -r '"repositories: \(.count), reps: \(.reps), jobs: \(.matrix.include | length)"' plan.json
+  measure:
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    name: ${{ matrix.r }} rep ${{ matrix.rep }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: vxtcover-bin
+          path: ${{ runner.temp }}/vxbin
+      - name: measure
+        env:
+          VX_BASE: ${{ runner.temp }}/vxbin/vxtest-base
+          VX_CHANGE: ${{ runner.temp }}/vxbin/vxtest-change
+          OUT: ${{ runner.temp }}/out
+          WORK: ${{ runner.temp }}/work
+          SHORT: ${{ inputs.short && '1' || '0' }}
+        run: |
+          chmod +x "$VX_BASE" "$VX_CHANGE"
+          scripts/vxtest-bench/cover-cell.sh '${{ matrix.r }}' '${{ matrix.c }}' '${{ matrix.rep }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vxtcover-r${{ matrix.rep }}-${{ matrix.s }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: warn
+          retention-days: 14
+  aggregate:
+    needs: [plan, measure]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.count != '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: vxtcover-r*
+          path: records
+      - name: aggregate
+        run: |
+          python3 -I scripts/vxtest-bench/cover-aggregate.py --records records --out results \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          cat results/report.md >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vxtcover-results
+          path: results
+          retention-days: 30

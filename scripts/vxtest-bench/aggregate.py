@@ -7,7 +7,9 @@ ap.add_argument("--plan", required=True)
 ap.add_argument("--out", required=True)
 ap.add_argument("--run-url", default="")
 ap.add_argument("--meta", default="")
+ap.add_argument("--build", default="{}")
 a = ap.parse_args()
+build = json.loads(a.build)
 SCEN = ["full-cold", "pr-cold", "pr-warm", "rerun"]
 plan = json.load(open(a.plan))
 planned = sorted({m["r"] for m in plan["matrix"]["include"]})
@@ -87,7 +89,7 @@ for sc in SCEN:
                    "parity_failures": sum(1 for r in rows if r["scenario"] == sc and r["parity_fail"])}
 missing = [r for r in rows if r.get("ratio") is None]
 os.makedirs(a.out, exist_ok=True)
-json.dump({"run_url": a.run_url, "planned_repos": planned, "reps": plan["reps"], "summary": summary, "rows": rows, "meta": meta},
+json.dump({"run_url": a.run_url, "planned_repos": planned, "reps": plan["reps"], "build": build, "summary": summary, "rows": rows, "meta": meta},
           open(os.path.join(a.out, "results.json"), "w"), indent=1)
 
 
@@ -96,6 +98,7 @@ def f(x, n=1):
 
 
 md = [f"# vxtest vs go test", "", f"Run: {a.run_url}", f"Repositories planned: {len(planned)}, repetitions: {plan['reps']}", ""]
+md += [f"Measured: vxc {build.get('vxc_sha', 'unknown')} (ref {build.get('vxc_ref', 'unknown')}), {build.get('vxtest_version', 'unknown')}, go {build.get('go_version', 'unknown')}, runner image {build.get('runner_image', 'unknown')}", f"Inputs: repos={build.get('repos', '')!r} exclude={build.get('exclude', '')!r} reps={build.get('reps', '')} short={build.get('short', '')}", ""]
 md += ["| scenario | repos | wins | ties | losses | median wall ratio | median CPU ratio | median memory ratio | parity failures |", "|---|---|---|---|---|---|---|---|---|"]
 for sc in SCEN:
     s = summary[sc]

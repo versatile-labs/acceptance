@@ -74,10 +74,10 @@ run() { # round arm scenario cmd...
   log "r$rnd $a $sc rc=$rc wall=${wall:-?} cpu=$(echo "${user:-0} ${sys:-0}" | awk '{print $1+$2}') cg=${cg}KiB tests=${nv:-0}"
 }
 
-cmd() { # arm selection(all|since)
-  local a=$1 sel=$2
+cmd() { # arm selection(all|since) [scenario]
+  local a=$1 sel=$2 sc=${3:-x}
   if [ "$a" = go ]; then echo "go test -short -json ./..."; return; fi
-  if [ "$sel" = since ]; then echo "$vx -build $(buildmode "$a") --since $parent -- -short -json"; else echo "$vx -build $(buildmode "$a") --all -- -short -json"; fi
+  if [ "$sel" = since ]; then echo "$vx -build $(buildmode "$a") --trace $out/raw/trace-$a-edit.json --since $parent -- -short -json"; else echo "$vx -build $(buildmode "$a") --trace $out/raw/trace-$a-$sc.json --all -- -short -json"; fi
 }
 
 for ((rnd = 1; rnd <= rounds; rnd++)); do
@@ -87,10 +87,10 @@ for ((rnd = 1; rnd <= rounds; rnd++)); do
   for a in "${order[@]}"; do
     rm -rf "$work/gc-$a" "$work/vc-$a"; mkdir -p "$work/gc-$a" "$work/vc-$a"
     co "$commit"
-    run "$rnd" "$a" cold $(cmd "$a" all)
-    run "$rnd" "$a" warm $(cmd "$a" all)
+    run "$rnd" "$a" cold $(cmd "$a" all cold)
+    run "$rnd" "$a" warm $(cmd "$a" all warm)
     if [ "$a" = go ]; then (cd "$tree" && GOCACHE=$work/gc-$a go clean -testcache); else rm -rf "$work/vc-$a" "$work/gc-$a/vxtest"; mkdir -p "$work/vc-$a"; fi
-    run "$rnd" "$a" empty $(cmd "$a" all)
+    run "$rnd" "$a" empty $(cmd "$a" all empty)
     if [ -n "$child" ]; then
       co "$parent"; run "$rnd" "$a" prep $(cmd "$a" all)
       co "$child"; run "$rnd" "$a" edit $(cmd "$a" since)

@@ -55,8 +55,9 @@ all() { # <label>
   run "$l" vxgo -- "$vx" -all -build native -vet on -vet-engine go "${pk[@]}" -- -count=1 -run '^$'
   if [ "$engine" = ok ]; then
     run "$l" vxlint -- "$vx" -all -build native -vet on -vet-engine vxlint "${pk[@]}" -- -count=1 -run '^$'
+    run "$l" vxlintgo -- "$vx" -all -build go -vet on -vet-engine vxlint "${pk[@]}" -- -count=1 -run '^$'
   else
-    echo "$reason" >"$raw/$l-vxlint.unavailable"
+    echo "$reason" >"$raw/$l-vxlint.unavailable"; echo "$reason" >"$raw/$l-vxlintgo.unavailable"
   fi
 }
 

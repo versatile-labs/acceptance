@@ -27,11 +27,11 @@ def cell(repo, label, engine):
 
 
 md.append(f"# vxtest vet parity against go test\n\nRun: {url}\n\nvxtest: {meta_any.get('vxtest', '?') if rows else '?'}\n")
-md.append("| repo | tag | packages | clean: go engine | clean: vxlint | seeded: go engine | seeded: vxlint |\n|---|---|---|---|---|---|---|")
-E1, E2 = "vxtest -vet-engine go (control)", "vxtest -vet-engine vxlint"
+md.append("| repo | tag | packages | clean: go engine | clean: vxlint | clean: vxlint -build go | seeded: go engine | seeded: vxlint | seeded: vxlint -build go |\n|---|---|---|---|---|---|---|---|---|")
+E1, E2, E3 = "vxtest -vet-engine go (control)", "vxtest -vet-engine vxlint", "vxtest -vet-engine vxlint -build go"
 for repo in repos:
     r0 = next(r for r in rows if r.get("repo") == repo)
-    md.append(f"| {repo} | {r0.get('tag','')} | `{r0.get('pkgs','')}` | {cell(repo,'clean',E1)} | {cell(repo,'clean',E2)} | {cell(repo,'seeded',E1)} | {cell(repo,'seeded',E2)} |")
+    md.append(f"| {repo} | {r0.get('tag','')} | `{r0.get('pkgs','')}` | {cell(repo,'clean',E1)} | {cell(repo,'clean',E2)} | {cell(repo,'clean',E3)} | {cell(repo,'seeded',E1)} | {cell(repo,'seeded',E2)} | {cell(repo,'seeded',E3)} |")
 md.append("\n## Seeded diagnostics per analyzer (go test count / vxlint count)\n")
 names = sorted({k for r in rows for k in (r.get("analyzers_go") or {})})
 md.append("| repo | " + " | ".join(names) + " |\n|---|" + "---|" * len(names))

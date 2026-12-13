@@ -55,21 +55,29 @@ log "memory accounting: $memsrc"
 fresh() { rm -rf "$work/gocache" "$work/vxcache" "$tree/$wdir/.vxtest" 2>/dev/null; mkdir -p "$work/gocache" "$work/vxcache"; }
 export GOCACHE=$work/gocache VXTEST_CACHE=$work/vxcache
 
+foreign() { # prints the foreign busy processes: go/vxtest/vxlint/compiler/test binaries not started by this script
+  ps -eo pid,ppid,comm | awk -v me=$$ 'NR>1{par[$1]=$2; comm[$1]=$3} END{for(p in comm){ if(comm[p] !~ /^(go|vxtest|vxlint|compile|link|asm|cgo|gcc|cc1|ld|collect2|.*\.test|vxlint-typed)$/) continue; a=p; own=0; while(a>1 && a in par){ if(a==me){own=1;break} a=par[a]} if(!own) printf "%s:%s ", p, comm[p]}}'
+}
 # measure <scenario> <variant> <build> <vet> <tag> -- cmd...  (cwd is the work directory of the repository)
 measure() {
   local sc=$1 variant=$2 build=$3 vet=$4 tag=$5; shift 6
   local base=$out/raw/$sc-$variant-$build-$vet tf=$work/time.out peak=$work/m.peak ev=$work/m.ev
   rm -f "$tf" "$peak" "$ev"
   sync; echo 3 | sudo -n tee /proc/sys/vm/drop_caches >/dev/null 2>&1
+  local busy_pre busy_post w
+  for w in 1 2 3 4 5 6; do busy_pre=$(foreign); [ -z "$busy_pre" ] && break; sleep 10; done
+  log "pgrep before $sc $variant $tag: ${busy_pre:-none}"
   (cd "$tree/$wdir" && "${scope[@]}" "$here/cgrun.sh" "$peak" "$ev" -- env "PATH=$PATH" "HOME=$HOME" "GOCACHE=$GOCACHE" "VXTEST_CACHE=$VXTEST_CACHE" "GOMODCACHE=$GOMODCACHE" GOPROXY=off GOTOOLCHAIN=local GOFLAGS= CGO_ENABLED=1 /usr/bin/time -f '%e %U %S %M' -o "$tf" timeout --signal=KILL "${tmo}m" "$@" >"$base.$tag.out" 2>"$base.$tag.err")
   local rc=$?
+  busy_post=$(foreign)
+  local busy=0; [ -n "$busy_pre$busy_post" ] && busy=1
   local wall user sys rss
   read -r wall user sys rss < <(tail -n1 "$tf" 2>/dev/null) || true
   local cg=0; [ -s "$peak" ] && cg=$(( $(cat "$peak") / 1024 ))
   jq -nc --arg sc "$sc" --arg variant "$variant" --arg build "$build" --arg vet "$vet" --arg tag "$tag" --arg repo "$repo" --argjson rep "$rep" --argjson rc "$rc" \
-    --argjson wall "${wall:-0}" --argjson user "${user:-0}" --argjson sys "${sys:-0}" --argjson rss "${rss:-0}" --argjson cg "$cg" --arg mem "$memsrc" \
+    --argjson wall "${wall:-0}" --argjson user "${user:-0}" --argjson sys "${sys:-0}" --argjson rss "${rss:-0}" --argjson cg "$cg" --arg mem "$memsrc" --argjson busy "$busy" --arg bp "$busy_pre" --arg bq "$busy_post" \
     --arg tail "$(tail -n 4 "$base.$tag.err" | cut -c1-400)" \
-    '{repo:$repo,rep:$rep,scenario:$sc,variant:$variant,build:$build,vet:$vet,tag:$tag,status:"ok",rc:$rc,wall:$wall,cpu:($user+$sys),rss_kb:$rss,cg_peak_kb:$cg,mem_method:$mem,timeout:($rc==137 or $rc==124),stderr_tail:$tail}' >>"$cells"
+    '{repo:$repo,rep:$rep,scenario:$sc,variant:$variant,build:$build,vet:$vet,tag:$tag,status:"ok",rc:$rc,wall:$wall,cpu:($user+$sys),rss_kb:$rss,cg_peak_kb:$cg,mem_method:$mem,busy:$busy,busy_pre:$bp,busy_post:$bq,timeout:($rc==137 or $rc==124),stderr_tail:$tail}' >>"$cells"
   gzip -f "$base.$tag.out" 2>/dev/null
   log "$sc $variant build=$build vet=$vet $tag rc=$rc wall=${wall:-?}"
   return 0
@@ -80,6 +88,7 @@ gocmd() { # vet -> command words
 }
 vxcmd() { # build vet -> command words up to the package list; the callers append "${pk[@]}" -- -count=1 ...
   case $2 in
+    default) echo "$vx --all" ;;
     off) echo "$vx --all -build $1 -vet off" ;;
     go) echo "$vx --all -build $1 -vet on -vet-engine go" ;;
     vxlint) echo "$vx --all -build $1 -vet on -vet-engine vxlint" ;;
@@ -146,7 +155,7 @@ measure after-vxlint go-test go on t -- go test -count=1 "${sflag[@]}" -json "${
 for bv in "${variants[@]}"; do
   read -r vet build <<<"$bv"
   if skipv "$build" "$vet"; then for sc in cold empty-vx-go-warm after-vxlint warm; do note vxtest $sc "$build" "$vet" "engine unavailable: $(whyv "$build")"; done; continue; fi
-  [ "$vet" != off ] && proof "$build" "$vet"
+  [ "$vet" != off ] && [ "$vet" != default ] && proof "$build" "$vet"
   fresh
   measure cold vxtest "$build" "$vet" t -- $(vxcmd "$build" "$vet") "${pk[@]}" -- -count=1 "${sflag[@]}" -json
   fresh

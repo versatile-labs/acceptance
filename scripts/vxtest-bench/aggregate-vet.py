@@ -114,5 +114,15 @@ for repo in planned:
 md += ["## Warm guard", "", "A warm vxtest run slower than the cached go test run: " + ("none" if not slow else "; ".join(slow)), ""]
 if slow:
     open(os.path.join(a.out, "warm.fail"), "w").write("\n".join(slow) + "\n")
+heavy = []
+for repo in planned:
+    for sc in SCEN:
+        ref = next((r for r in rows if r["repo"] == repo and r["scenario"] == sc and r["label"] == "go test (vet on)" and r["n"]), None)
+        for r in rows:
+            if ref and r["repo"] == repo and r["scenario"] == sc and r["label"] == "vxtest -build native -vet vxlint" and r["n"] and r["rss_mib_median"] > ref["rss_mib_median"]:
+                heavy.append(f"{repo} {TITLE[sc]}: {r['rss_mib_median']:.0f} MiB against go test {ref['rss_mib_median']:.0f} MiB")
+md += ["## Memory guard", "", "A vxtest vxlint run with a higher median peak RSS than go test (vet on): " + ("none" if not heavy else "; ".join(heavy)), ""]
+if heavy:
+    open(os.path.join(a.out, "rss.fail"), "w").write("\n".join(heavy) + "\n")
 open(os.path.join(a.out, "report.md"), "w").write("\n".join(md) + "\n")
 print("\n".join(md[:12]))

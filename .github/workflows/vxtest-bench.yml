@@ -153,3 +153,4 @@ jobs:
         if: ${{ inputs.mode != 'parity' }}
         run: |
           if [ -s results/parity.fail ]; then echo "parity differences:" >&2; cat results/parity.fail >&2; exit 1; fi
+          if [ -s results/rss.fail ]; then echo "vxlint peak memory above go test:" >&2; cat results/rss.fail >&2; exit 1; fi

@@ -21,6 +21,9 @@ on:
       job_budget_min:
         description: 'Minutes after which a job stops starting new scenarios'
         default: '270'
+      mode:
+        description: 'standard (vxtest against go test) or vet (vet engines: -vet off|go|vxlint x -build go|native, four cache cases, parity)'
+        default: 'standard'
       debug:
         type: boolean
         default: false
@@ -52,17 +55,20 @@ jobs:
           GOBIN=$RUNNER_TEMP/bin go install "github.com/versatile-sh/vxc/test/cmd/vxtest@$sha"
           "$RUNNER_TEMP/bin/vxtest" -version
           echo "vxtest built from vxc $sha"
+          GOBIN=$RUNNER_TEMP/bin go install "github.com/versatile-sh/vxc/lint/cmd/vxlint@$sha" || echo "vxlint not built at $sha"
       - uses: actions/upload-artifact@v4
         with:
           name: vxtest-bin
-          path: ${{ runner.temp }}/bin/vxtest
+          path: ${{ runner.temp }}/bin
           retention-days: 14
       - id: m
         env:
           SHA: ${{ steps.b.outputs.sha }}
         run: |
           curl -fsSL "https://raw.githubusercontent.com/versatile-sh/vxc/$SHA/accept/repos.jsonl" -o repos.jsonl
-          scripts/vxtest-bench/plan.sh repos.jsonl scripts/vxtest-bench/repos.txt '${{ inputs.repos }}' '${{ inputs.exclude }}' '${{ inputs.reps }}' >plan.json
+          list=scripts/vxtest-bench/repos.txt
+          [ '${{ inputs.mode }}' = vet ] && list=scripts/vxtest-bench/vet-repos.tsv
+          scripts/vxtest-bench/plan.sh repos.jsonl "$list" '${{ inputs.repos }}' '${{ inputs.exclude }}' '${{ inputs.reps }}' '${{ inputs.mode }}' >plan.json
           echo "count=$(jq -r .count plan.json)" >>"$GITHUB_OUTPUT"
           echo "matrix=$(jq -c .matrix plan.json)" >>"$GITHUB_OUTPUT"
           jq -r '"repositories: \(.count), reps: \(.reps), jobs: \(.matrix.include | length)"' plan.json
@@ -103,8 +109,9 @@ jobs:
           WORK: ${{ runner.temp }}/vxtbench-work
           SHORT: ${{ inputs.short && '1' || '0' }}
           JOB_BUDGET_MIN: ${{ inputs.job_budget_min }}
+          MODE: ${{ inputs.mode }}
         run: |
-          chmod +x "$VXTEST_BIN"
+          chmod +x "$VXTEST_BIN" "$RUNNER_TEMP/vxbin/vxlint" 2>/dev/null || true
           scripts/vxtest-bench/cell.sh '${{ matrix.r }}' '${{ matrix.c }}' '${{ matrix.rep }}'
       - uses: actions/upload-artifact@v4
         if: always()
@@ -128,7 +135,7 @@ jobs:
       - name: aggregate
         run: |
           python3 -I scripts/vxtest-bench/aggregate.py --records records --plan records/vxtbench-plan/plan.json --out results \
-            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --mode '${{ inputs.mode }}'
           cat results/report.md >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -136,3 +143,6 @@ jobs:
           name: vxtbench-results
           path: results
           retention-days: 30
+      - name: parity gate
+        run: |
+          if [ -s results/parity.fail ]; then echo "parity differences:" >&2; cat results/parity.fail >&2; exit 1; fi

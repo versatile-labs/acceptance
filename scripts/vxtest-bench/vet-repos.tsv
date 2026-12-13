@@ -1,0 +1,4 @@
+gorilla/mux	db9d1d0073d27a0a2d9a8c1bc52aa0af4374d265	.	./...	.
+spf13/cobra	adbc8813901bba65827259daa8e22ff94ec1f30e	.	./...	.
+go-chi/chi	7a71d40988a63728d8a700c0667325ed29fd3933	.	./...	.
+etcd-io/etcd	4e090c033abc29636df2f844fbdd363adffcd90b	server	./etcdserver	./etcdserver

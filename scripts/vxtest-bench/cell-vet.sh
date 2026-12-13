@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# Vet-engine matrix of vxtest on one repository in one job (one repetition), plus the parity runs.
+# Variants: go test with vet on and off (reference), vxtest -build go|native x -vet off|go|vxlint.
+# Scenarios: cold, empty-vx-go-warm, after-vxlint, warm.
+# Usage: cell-vet.sh <owner/name> <commit> <rep>
+# Env: VXTEST_BIN OUT WORK SHORT(1|0) CMD_TIMEOUT_MIN VXLINT_BIN (optional)
+set -uo pipefail
+[ -n "${DEBUG:-}" ] && set -x
+repo=${1:?}; commit=${2:?}; rep=${3:?}
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+out=${OUT:?}; work=${WORK:?}; vx=${VXTEST_BIN:?}
+vxlint=${VXLINT_BIN:-$(dirname "$vx")/vxlint}
+short=${SHORT:-1}; tmo=${CMD_TIMEOUT_MIN:-45}
+tree=$work/tree
+mkdir -p "$out/raw" "$work" || exit 1
+cells=$out/cells.jsonl
+: >"$cells"
+export GOTOOLCHAIN=local GOFLAGS= GOMAXPROCS= CGO_ENABLED=1
+export GOMODCACHE=$work/modcache
+sflag=(); [ "$short" = 1 ] && sflag=(-short)
+t0=$(date +%s)
+log() { echo "[$(( $(date +%s) - t0 ))s] $*"; }
+
+IFS=$'\t' read -r _ _ wdir pkgs seedpkg < <(awk -F'\t' -v r="$repo" '$1==r' "$here/vet-repos.tsv")
+[ -n "${pkgs:-}" ] || { echo "no entry for $repo in vet-repos.tsv" >&2; exit 1; }
+read -r -a pk <<<"$pkgs"
+
+note() { jq -nc --arg v "$1" --arg s "$2" --arg b "$3" --arg vet "$4" --arg m "$5" --argjson rep "$rep" --arg repo "$repo" \
+  '{repo:$repo,rep:$rep,scenario:$s,variant:$v,build:$b,vet:$vet,status:"skipped",reason:$m}' >>"$cells"; }
+
+git init -q "$tree" || exit 1
+git -C "$tree" remote add origin "https://github.com/$repo.git"
+ok=0
+for a in 1 2 3; do
+  git -C "$tree" fetch -q --depth 1 origin "$commit" && ok=1 && break
+  sleep $((a * 5))
+done
+[ $ok = 1 ] || { echo "clone failed" >&2; exit 1; }
+git -C "$tree" checkout -q -f FETCH_HEAD || exit 1
+for a in 1 2 3; do (cd "$tree/$wdir" && go mod download >/dev/null 2>&1) && break; sleep 3; done
+export GOPROXY=off
+jq -nc --arg repo "$repo" --arg pin "$commit" --arg rep "$rep" --arg wdir "$wdir" --arg pkgs "$pkgs" --arg go "$(go version)" \
+  '{repo:$repo,pin:$pin,rep:($rep|tonumber),workdir:$wdir,pkgs:$pkgs,go:$go}' >"$out/meta.json"
+
+scope=()
+probe() { local p=$work/probe.peak e=$work/probe.ev; rm -f "$p" "$e"; "$@" "$here/cgrun.sh" "$p" "$e" -- true >/dev/null 2>&1 && [ -s "$p" ]; }
+if [ "$(stat -fc %T /sys/fs/cgroup 2>/dev/null)" = cgroup2fs ] && command -v systemd-run >/dev/null; then
+  sys=(sudo -n systemd-run --scope --quiet --collect --uid="$(id -u)" --gid="$(id -g)" -p MemoryAccounting=yes --)
+  probe "${sys[@]}" && scope=("${sys[@]}")
+fi
+memsrc=none; [ ${#scope[@]} -gt 0 ] && memsrc=cgroup
+log "memory accounting: $memsrc"
+
+fresh() { rm -rf "$work/gocache" "$work/vxcache" "$tree/$wdir/.vxtest" 2>/dev/null; mkdir -p "$work/gocache" "$work/vxcache"; }
+export GOCACHE=$work/gocache VXTEST_CACHE=$work/vxcache
+
+# measure <scenario> <variant> <build> <vet> <tag> -- cmd...  (cwd is the work directory of the repository)
+measure() {
+  local sc=$1 variant=$2 build=$3 vet=$4 tag=$5; shift 6
+  local base=$out/raw/$sc-$variant-$build-$vet tf=$work/time.out peak=$work/m.peak ev=$work/m.ev
+  rm -f "$tf" "$peak" "$ev"
+  sync; echo 3 | sudo -n tee /proc/sys/vm/drop_caches >/dev/null 2>&1
+  (cd "$tree/$wdir" && "${scope[@]}" "$here/cgrun.sh" "$peak" "$ev" -- env "PATH=$PATH" "HOME=$HOME" "GOCACHE=$GOCACHE" "VXTEST_CACHE=$VXTEST_CACHE" "GOMODCACHE=$GOMODCACHE" GOPROXY=off GOTOOLCHAIN=local GOFLAGS= CGO_ENABLED=1 /usr/bin/time -f '%e %U %S %M' -o "$tf" timeout --signal=KILL "${tmo}m" "$@" >"$base.$tag.out" 2>"$base.$tag.err")
+  local rc=$?
+  local wall user sys rss
+  read -r wall user sys rss < <(tail -n1 "$tf" 2>/dev/null) || true
+  local cg=0; [ -s "$peak" ] && cg=$(( $(cat "$peak") / 1024 ))
+  jq -nc --arg sc "$sc" --arg variant "$variant" --arg build "$build" --arg vet "$vet" --arg tag "$tag" --arg repo "$repo" --argjson rep "$rep" --argjson rc "$rc" \
+    --argjson wall "${wall:-0}" --argjson user "${user:-0}" --argjson sys "${sys:-0}" --argjson rss "${rss:-0}" --argjson cg "$cg" --arg mem "$memsrc" \
+    --arg tail "$(tail -n 4 "$base.$tag.err" | cut -c1-400)" \
+    '{repo:$repo,rep:$rep,scenario:$sc,variant:$variant,build:$build,vet:$vet,tag:$tag,status:"ok",rc:$rc,wall:$wall,cpu:($user+$sys),rss_kb:$rss,cg_peak_kb:$cg,mem_method:$mem,timeout:($rc==137 or $rc==124),stderr_tail:$tail}' >>"$cells"
+  gzip -f "$base.$tag.out" 2>/dev/null
+  log "$sc $variant build=$build vet=$vet $tag rc=$rc wall=${wall:-?}"
+  return 0
+}
+
+gocmd() { # vet -> command words
+  if [ "$1" = off ]; then echo "go test -vet=off"; else echo "go test"; fi
+}
+vxcmd() { # build vet -> command words
+  case $2 in
+    off) echo "$vx --all -build $1 -vet off -- -count=1" ;;
+    go) echo "$vx --all -build $1 -vet on -vet-engine go -- -count=1" ;;
+    vxlint) echo "$vx --all -build $1 -vet on -vet-engine vxlint -- -count=1" ;;
+  esac
+}
+
+engine=unavailable
+reason=""
+if [ ! -x "$vxlint" ]; then reason="no vxlint binary built at this ref"
+else
+  pr=$("$vx" --all --dry-run -build native -vet on -vet-engine vxlint -- "${pk[@]}" 2>&1 >/dev/null); prc=$?
+  if [ $prc -ne 0 ] && grep -qiE 'not available|unknown -vet-engine|flag provided but not defined' <<<"$pr"; then reason="vxtest at this ref has no vxlint vet engine"
+  else engine=ok; fi
+fi
+export PATH="$(dirname "$vxlint"):$PATH"
+log "vxlint engine: $engine $reason"
+
+variants=("off go" "go go" "off native" "go native" "vxlint native")
+skipv() { [ "$2" = vxlint ] && [ "$engine" != ok ]; }
+
+# reference rows
+for vet in on off; do
+  fresh; measure cold go-test go "$vet" t -- $(gocmd "$vet") -count=1 "${sflag[@]}" -json "${pk[@]}"
+  fresh
+  measure warm go-test go "$vet" p -- $(gocmd "$vet") "${sflag[@]}" -json "${pk[@]}"
+  measure warm go-test go "$vet" t -- $(gocmd "$vet") "${sflag[@]}" -json "${pk[@]}"
+done
+
+for bv in "${variants[@]}"; do
+  read -r build vet <<<"$bv"
+  if skipv "$build" "$vet"; then for sc in cold empty-vx-go-warm after-vxlint warm; do note vxtest $sc "$build" "$vet" "engine unavailable: $reason"; done; continue; fi
+  fresh
+  measure cold vxtest "$build" "$vet" t -- $(vxcmd "$build" "$vet") "${sflag[@]}" -json "${pk[@]}"
+  fresh
+  measure empty-vx-go-warm go-test go on p -- go test -count=1 -run '^$' "${sflag[@]}" "${pk[@]}"
+  rm -rf "$work/vxcache"; mkdir -p "$work/vxcache"
+  measure empty-vx-go-warm vxtest "$build" "$vet" t -- $(vxcmd "$build" "$vet") "${sflag[@]}" -json "${pk[@]}"
+  if [ ! -x "$vxlint" ]; then note vxtest after-vxlint "$build" "$vet" "engine unavailable: $reason"
+  else
+    fresh
+    measure after-vxlint vxlint "$build" "$vet" p -- "$vxlint" ./...
+    measure after-vxlint vxtest "$build" "$vet" t -- $(vxcmd "$build" "$vet") "${sflag[@]}" -json "${pk[@]}"
+  fi
+  fresh
+  measure warm vxtest "$build" "$vet" p -- $(vxcmd "$build" "$vet") "${sflag[@]}" -json "${pk[@]}"
+  measure warm vxtest "$build" "$vet" t -- $(vxcmd "$build" "$vet") "${sflag[@]}" -json "${pk[@]}"
+done
+
+# parity runs: clean tree, then a tree with a seeded vet failure
+par=$out/parity-raw
+mkdir -p "$par"
+pruns() { # label
+  local l=$1 w=$par
+  fresh
+  (cd "$tree/$wdir" && go test -count=1 "${sflag[@]}" -json "${pk[@]}" >"$w/$l-go.out" 2>"$w/$l-go.err"; echo $? >"$w/$l-go.rc")
+  fresh
+  (cd "$tree/$wdir" && "$vx" --all -build go -vet on -vet-engine go -- -count=1 "${sflag[@]}" -json "${pk[@]}" >"$w/$l-vxgo.out" 2>"$w/$l-vxgo.err"; echo $? >"$w/$l-vxgo.rc")
+  if [ "$engine" = ok ]; then
+    fresh
+    (cd "$tree/$wdir" && "$vx" --all -build native -vet on -vet-engine vxlint -- -count=1 "${sflag[@]}" -json "${pk[@]}" >"$w/$l-vxlint.out" 2>"$w/$l-vxlint.err"; echo $? >"$w/$l-vxlint.rc")
+  else
+    echo "engine unavailable: $reason" >"$w/$l-vxlint.unavailable"
+  fi
+  gzip -f "$w"/$l-*.out 2>/dev/null
+  log "parity $l done"
+}
+pruns clean
+name=$(cd "$tree/$wdir" && go list -f '{{.Name}}' "$seedpkg" 2>/dev/null)
+if [ -n "$name" ]; then
+  seed=$tree/$wdir/$seedpkg/zzvetseed.go
+  printf 'package %s\n\nimport "fmt"\n\nfunc zzVetSeed() string { return fmt.Sprintf("%%d", "x") }\n' "$name" >"$seed"
+  pruns seeded
+  rm -f "$seed"
+else
+  echo "no seed package name for $repo" >"$par/seeded-go.unavailable"
+fi
+
+python3 -I "$here/parity-vet.py" "$out" || echo "parity script failed" >&2
+log done
+exit 0

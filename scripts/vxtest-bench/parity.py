@@ -8,6 +8,8 @@ parent and at the child (otherwise vxtest missed a regression); packages it ran 
 import gzip, json, os, re, sys
 
 out = sys.argv[1]
+if os.environ.get("MODE") == "vet":
+    os.execv(sys.executable, [sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "parity-vet.py"), out])
 
 
 def load(path):

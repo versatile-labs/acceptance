@@ -1,5 +1,5 @@
 """Aggregates the per-job cell records of a vxtest-bench run into results.json and report.md."""
-import argparse, glob, json, os, statistics
+import argparse, glob, json, os, statistics, sys
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--records", required=True)
@@ -7,7 +7,10 @@ ap.add_argument("--plan", required=True)
 ap.add_argument("--out", required=True)
 ap.add_argument("--run-url", default="")
 ap.add_argument("--meta", default="")
+ap.add_argument("--mode", default="")
 a = ap.parse_args()
+if a.mode == "vet":
+    os.execv(sys.executable, [sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "aggregate-vet.py"), "--records", a.records, "--plan", a.plan, "--out", a.out, "--run-url", a.run_url])
 SCEN = ["full-cold", "pr-cold", "pr-warm", "rerun"]
 plan = json.load(open(a.plan))
 planned = sorted({m["r"] for m in plan["matrix"]["include"]})

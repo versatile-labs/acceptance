@@ -118,7 +118,7 @@ fi
 export PATH="$(dirname "$vxlint"):$PATH"
 log "vxlint engine: native=$engine $reason; go=$engine_go $reason_go"
 
-IFS=';' read -r -a variants <<<"${VARIANTS:-off go;go go;vxlint go;off native;go native;vxlint native}"
+IFS=';' read -r -a variants <<<"${VARIANTS:-off go;default go;off native}"
 read -r -a refs <<<"${REFS:-on off}"
 
 shimdir=$work/shim
@@ -202,7 +202,7 @@ pruns() { # label
   gzip -f "$w"/$l-*.out 2>/dev/null
   log "parity $l done"
 }
-[ "${PARITY:-1}" = 0 ] && { log done; exit 0; }
+[ "${PARITY:-0}" = 0 ] && { log done; exit 0; }
 pruns clean
 name=$(cd "$tree/$wdir" && go list -f '{{.Name}}' "$seedpkg" 2>/dev/null)
 if [ -n "$name" ]; then

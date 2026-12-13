@@ -1,0 +1,83 @@
+name: vxtest-ab
+on:
+  workflow_dispatch:
+    inputs:
+      vxc_ref:
+        description: 'Ref of versatile-sh/vxc to build vxtest from'
+        default: 'main'
+      repos:
+        description: 'Regex over owner/name of scripts/vxtest-bench/repos.txt'
+        default: 'spf13/cobra'
+      rounds:
+        description: 'Interleaved rounds per repository'
+        default: '10'
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+      sha: ${{ steps.b.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - id: b
+        run: |
+          ref='${{ inputs.vxc_ref }}'
+          sha=$(git ls-remote https://github.com/versatile-sh/vxc.git "refs/heads/$ref" "refs/tags/$ref" | awk 'NR==1{print $1}')
+          [ -n "$sha" ] || sha=$ref
+          echo "sha=$sha" >>"$GITHUB_OUTPUT"
+          GOBIN=$RUNNER_TEMP/bin go install "github.com/versatile-sh/vxc/test/cmd/vxtest@$sha"
+          echo "vxtest built from vxc $sha"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vxtest-bin
+          path: ${{ runner.temp }}/bin/vxtest
+          retention-days: 7
+      - id: m
+        env:
+          SHA: ${{ steps.b.outputs.sha }}
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/versatile-sh/vxc/$SHA/accept/repos.jsonl" -o repos.jsonl
+          scripts/vxtest-bench/plan.sh repos.jsonl scripts/vxtest-bench/repos.txt '${{ inputs.repos }}' '' 1 >plan.json
+          echo "matrix=$(jq -c .matrix plan.json)" >>"$GITHUB_OUTPUT"
+  ab:
+    needs: plan
+    name: ${{ matrix.r }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: free disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: vxtest-bin
+          path: ${{ runner.temp }}/vxbin
+      - name: measure
+        env:
+          VXTEST_BIN: ${{ runner.temp }}/vxbin/vxtest
+          OUT: ${{ runner.temp }}/ab-out
+          WORK: ${{ runner.temp }}/ab-work
+        run: |
+          chmod +x "$VXTEST_BIN"
+          scripts/vxtest-ab/ab.sh '${{ matrix.r }}' '${{ matrix.c }}' '${{ inputs.rounds }}'
+          cat "$OUT/summary.md" >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ab-${{ matrix.s }}
+          path: ${{ runner.temp }}/ab-out
+          retention-days: 14

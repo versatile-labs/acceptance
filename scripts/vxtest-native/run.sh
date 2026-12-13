@@ -18,12 +18,17 @@ git init -q "$tree"; git -C "$tree" remote add origin "https://github.com/$repo.
 for a in 1 2 3; do git -C "$tree" fetch -q --depth 200 origin "$commit" && break; sleep $((a * 5)); done
 git -C "$tree" checkout -q -f FETCH_HEAD || exit 1
 child=""; parent=""
+if [ -n "${CHILD_OVERRIDE:-}" ]; then
+  git -C "$tree" fetch -q --depth 5 origin "$CHILD_OVERRIDE" || exit 1
+  child=$CHILD_OVERRIDE; parent=$commit
+else
 while read -r c; do
   p=$(git -C "$tree" rev-parse -q --verify "$c^" 2>/dev/null) || continue
   n=$(git -C "$tree" diff --name-only "$p" "$c" | wc -l)
   [ "$n" -le 60 ] || continue
   child=$c; parent=$p; break
 done < <(git -C "$tree" log --first-parent --format=%H -n 80 -- '*.go')
+fi
 log "repo=$repo child=$child parent=$parent kernel=$(uname -r) cpus=$(nproc) go=$(go env GOVERSION)"
 co() { git -C "$tree" checkout -q -f "$1" && git -C "$tree" clean -fdxq; }
 for r in "$parent" "$commit"; do [ -n "$r" ] || continue; co "$r"; for a in 1 2 3; do (cd "$tree" && go mod download >/dev/null 2>&1) && break; sleep 3; done; done

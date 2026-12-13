@@ -8,6 +8,9 @@ on:
       repos:
         description: 'Regex over owner/name of scripts/vxtest-native/repos.tsv'
         default: '.'
+      child:
+        description: 'Optional commit to use as the edit-run child (the pinned commit becomes the parent)'
+        default: ''
       rounds:
         description: 'Interleaved rounds per repository (0 = only the go test spawn probe)'
         default: '5'
@@ -71,6 +74,7 @@ jobs:
           VXTEST_BIN: ${{ runner.temp }}/vxbin/vxtest
           OUT: ${{ runner.temp }}/ab-out
           WORK: ${{ runner.temp }}/ab-work
+          CHILD_OVERRIDE: ${{ inputs.child }}
         run: |
           chmod +x "$VXTEST_BIN"
           scripts/vxtest-native/run.sh '${{ matrix.r }}' '${{ matrix.c }}' '${{ inputs.rounds }}'

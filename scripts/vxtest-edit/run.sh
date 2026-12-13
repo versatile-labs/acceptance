@@ -63,6 +63,11 @@ run() { # commit round arm tag cmd...
       '{commit:$c,round:$rnd,arm:$v,rc:$rc,wall:$wall,cpu:$cpu,rss_kb:$rss,cg_peak_kb:$cg,ran:$ran,failed:$failed}' >>"$cells"
     log "${c:0:8} r$rnd $v wall=${wall:-?} cpu=$(echo "${user:-0} ${sys:-0}" | awk '{print $1+$2}') ran=$ran failed=$failed"
   fi
+  if [ "$tag" = l ]; then
+    jq -nc --arg c "${c:0:8}" --arg v "$v" --argjson rnd "$rnd" --argjson wall "${wall:-0}" --argjson cpu "$(echo "${user:-0} ${sys:-0}" | awk '{print $1+$2}')" \
+      '{commit:$c,round:$rnd,arm:$v,learn_wall:$wall,learn_cpu:$cpu}' >>"$out/learn.jsonl"
+    log "${c:0:8} r$rnd $v learn wall=${wall:-?} cpu=$(echo "${user:-0} ${sys:-0}" | awk '{print $1+$2}')"
+  fi
   gzip -f "$base.$tag.out" 2>/dev/null
 }
 
@@ -76,9 +81,13 @@ for pr in "${pairs[@]}"; do
       co "$p"
       if [ "$v" = go ]; then run "$c" "$rnd" "$v" p go test -short -json ./...
       else run "$c" "$rnd" "$v" p "${bin[$v]}" --all -- -short -json; fi
+      case $v in dyn*) co "$p"; run "$c" "$rnd" "$v" l "${bin[$v]}" -learn -- -short ;; esac
       co "$c"
       if [ "$v" = go ]; then run "$c" "$rnd" "$v" t go test -short -json ./...
-      else run "$c" "$rnd" "$v" t "${bin[$v]}" --since "$p" -- -short -json; fi
+      else
+        case $v in dyn*) gran=(-granularity test) ;; *) gran=() ;; esac
+        run "$c" "$rnd" "$v" t "${bin[$v]}" --since "$p" "${gran[@]}" -- -short -json
+      fi
     done
   done
 done

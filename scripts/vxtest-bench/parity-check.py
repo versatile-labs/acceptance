@@ -24,6 +24,7 @@ def read(label, tool):
     except (OSError, ValueError):
         return {"missing": True}
     lines, failing = [], set()
+    fell = "running go test" in text and "vxtest: warning" in text
     for ln in text.splitlines():
         ln = TIME.sub("", ln.rstrip())
         if SKIP.match(ln):
@@ -37,7 +38,7 @@ def read(label, tool):
         m = re.search(r"zzvet_(\w+?)(_test)?\.go", ln)
         if m:
             per[m.group(1)] = per.get(m.group(1), 0) + 1
-    return {"rc": "ok" if rc == 0 else "fail", "rcn": rc, "failing": failing, "lines": lines, "per": per}
+    return {"rc": "ok" if rc == 0 else "fail", "rcn": rc, "failing": failing, "lines": lines, "per": per, "fell": fell}
 
 
 rows = []
@@ -54,6 +55,8 @@ for label in ("clean", "seeded"):
         elif ref.get("missing") or got.get("missing"):
             r["status"], r["diffs"] = "diff", ["missing output"]
         else:
+            if got["fell"]:
+                r["diffs"].append("vxtest fell back to go test: the comparison is vacuous")
             if ref["rc"] != got["rc"]:
                 r["diffs"].append(f"exit class {ref['rc']} ({ref['rcn']}) in go test vs {got['rc']} ({got['rcn']})")
             if ref["failing"] != got["failing"]:

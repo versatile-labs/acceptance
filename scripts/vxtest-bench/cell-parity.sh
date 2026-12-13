@@ -29,14 +29,14 @@ git -C "$tree" checkout -q -f FETCH_HEAD || exit 1
 for a in 1 2 3; do (cd "$tree/$wdir" && go mod download >/dev/null 2>&1) && break; sleep 3; done
 export GOPROXY=off
 export PATH="$(dirname "$vxlint"):$PATH"
-mod=$(cd "$tree/$wdir" && go list -m 2>/dev/null | head -n1)
+mod=""
 jq -nc --arg repo "$repo" --arg pin "$commit" --arg tag "$tag" --arg wdir "$wdir" --arg pkgs "$pkgs" --arg go "$(go version)" --arg mod "$mod" \
   --arg vx "$("$vx" -version 2>&1 | head -n1)" '{repo:$repo,pin:$pin,tag:$tag,workdir:$wdir,pkgs:$pkgs,go:$go,module:$mod,vxtest:$vx}' >"$out/meta.json"
 
 engine=unavailable; reason=""
 if [ ! -x "$vxlint" ]; then reason="no vxlint binary built at this ref"
 else
-  pr=$(cd "$tree/$wdir" && "$vx" --all --dry-run -build native -vet on -vet-engine vxlint -- "${pk[@]}" 2>&1 >/dev/null); prc=$?
+  pr=$(cd "$tree/$wdir" && "$vx" -all --dry-run -build native -vet on -vet-engine vxlint "${pk[@]}" -- 2>&1 >/dev/null); prc=$?
   if [ $prc -eq 0 ]; then engine=ok; else reason="probe exit $prc: $(head -c 200 <<<"$pr" | tr '\n' ' ')"; fi
 fi
 log "vxlint engine: $engine $reason"
@@ -52,9 +52,9 @@ run() { # <label> <tool> -- cmd...
 all() { # <label>
   local l=$1
   run "$l" go -- go test -count=1 -run '^$' "${pk[@]}"
-  run "$l" vxgo -- "$vx" --all -build native -vet on -vet-engine go -- -count=1 -run '^$' "${pk[@]}"
+  run "$l" vxgo -- "$vx" -all -build native -vet on -vet-engine go "${pk[@]}" -- -count=1 -run '^$'
   if [ "$engine" = ok ]; then
-    run "$l" vxlint -- "$vx" --all -build native -vet on -vet-engine vxlint -- -count=1 -run '^$' "${pk[@]}"
+    run "$l" vxlint -- "$vx" -all -build native -vet on -vet-engine vxlint "${pk[@]}" -- -count=1 -run '^$'
   else
     echo "$reason" >"$raw/$l-vxlint.unavailable"
   fi
@@ -67,9 +67,11 @@ seedinfo=$(cd "$tree/$wdir" && go list -f '{{if .GoFiles}}{{.Name}} {{.Dir}}{{en
 name=${seedinfo%% *}; sdir=${seedinfo#* }
 if [ -z "$name" ] || [ ! -d "$sdir" ]; then echo "no seed package for $repo" >"$raw/seeded-go.unavailable"; log "no seed package"
 else
-  depdir=$tree/$wdir/zzvetdep
+  mod=$(cd "$sdir" && go list -f '{{.Module.Path}}' . 2>/dev/null | head -n1)
+  moddir=$(cd "$sdir" && go list -f '{{.Module.Dir}}' . 2>/dev/null | head -n1)
+  depdir=$moddir/zzvetdep
   mkdir -p "$depdir"
-  printf 'package zzvetdep\n\nimport "fmt"\n\n// Logf wraps fmt.Sprintf.\nfunc Logf(format string, args ...any) string { return fmt.Sprintf(format, args...) }\n' >"$depdir/dep.go"
+  printf 'package zzvetdep\n\nimport "fmt"\n\n// Logf wraps fmt.Sprintf.\nfunc Logf(format string, args ...interface{}) string { return fmt.Sprintf(format, args...) }\n' >"$depdir/dep.go"
   seed() { printf 'package %s\n\n%s\n' "$name" "$2" >"$sdir/zzvet_$1.go"; }
   seed atomic 'import "sync/atomic"
 
@@ -102,7 +104,7 @@ func zzSlog() { slog.Info("msg", "key") }'
   seed printfdep "import \"$mod/zzvetdep\"
 
 func zzPrintfDep() string { return zzvetdep.Logf(\"%d\", \"x\") }"
-  printf '//go:build go1.21\n\npackage %s\n\nimport "cmp"\n\nfunc zzStdVersion() int { return cmp.Or(1, 2) }\n' "$name" >"$sdir/zzvet_stdversion.go"
+  printf '//go:build go1.21\n\npackage %s\n\nimport "math/rand/v2"\n\nfunc zzStdVersion() int { return rand.IntN(5) }\n' "$name" >"$sdir/zzvet_stdversion.go"
   printf 'package %s\n\n// +build zzvet\n' "$name" >"$sdir/zzvet_buildtag.go"
   printf 'package %s\n\nimport "testing"\n\nfunc Testzzbad(t *testing.T) {}\n\nfunc ExampleZzNoSuchIdent() {}\n\n//go:debug panicnil=1\n' "$name" >"$sdir/zzvet_tests_test.go"
   printf 'package %s_test\n\nfunc ExampleZzNoSuchIdentExternal() {}\n' "$name" >"$sdir/zzvet_testsx_test.go"

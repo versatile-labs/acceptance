@@ -89,7 +89,7 @@ for ((rnd = 1; rnd <= rounds; rnd++)); do
     co "$commit"
     run "$rnd" "$a" cold $(cmd "$a" all)
     run "$rnd" "$a" warm $(cmd "$a" all)
-    if [ "$a" = go ]; then (cd "$tree" && GOCACHE=$work/gc-$a go clean -testcache); else rm -rf "$work/vc-$a"; mkdir -p "$work/vc-$a"; fi
+    if [ "$a" = go ]; then (cd "$tree" && GOCACHE=$work/gc-$a go clean -testcache); else rm -rf "$work/vc-$a" "$work/gc-$a/vxtest"; mkdir -p "$work/vc-$a"; fi
     run "$rnd" "$a" empty $(cmd "$a" all)
     if [ -n "$child" ]; then
       co "$parent"; run "$rnd" "$a" prep $(cmd "$a" all)

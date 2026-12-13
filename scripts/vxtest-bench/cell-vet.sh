@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Vet-engine matrix of vxtest on one repository in one job (one repetition), plus the parity runs.
 # Variants: go test with vet on and off (reference), vxtest -build go|native x -vet off|go|vxlint.
-# Scenarios: cold, empty-vx-go-warm, after-vxlint, warm.
+# Scenarios: cold, empty-vx-go-warm, after-vxlint, warm. The warm vxtest arms pass no -count=1: it forces a rerun and bypasses the result cache the arm is meant to measure.
 # Usage: cell-vet.sh <owner/name> <commit> <rep>
 # Env: VXTEST_BIN OUT WORK SHORT(1|0) CMD_TIMEOUT_MIN VXLINT_BIN (optional)
 # Optional: VARIANTS ("vet build" pairs separated by ;), REFS (vet on/off reference rows of go test), PARITY=0 skips the parity runs.
@@ -174,8 +174,8 @@ for bv in "${variants[@]}"; do
     measure after-vxlint vxtest "$build" "$vet" t -- $(vxcmd "$build" "$vet") "${pk[@]}" -- -count=1 "${sflag[@]}" -json
   fi
   fresh
-  measure warm vxtest "$build" "$vet" p -- $(vxcmd "$build" "$vet") "${pk[@]}" -- -count=1 "${sflag[@]}" -json
-  measure warm vxtest "$build" "$vet" t -- $(vxcmd "$build" "$vet") "${pk[@]}" -- -count=1 "${sflag[@]}" -json
+  measure warm vxtest "$build" "$vet" p -- $(vxcmd "$build" "$vet") "${pk[@]}" -- "${sflag[@]}" -json
+  measure warm vxtest "$build" "$vet" t -- $(vxcmd "$build" "$vet") "${pk[@]}" -- "${sflag[@]}" -json
 done
 
 # parity runs: clean tree, then a tree with a seeded vet failure

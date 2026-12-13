@@ -8,6 +8,9 @@ on:
       repos:
         description: 'Regex over the ids of scripts/remote-cache/repos.json (empty = all)'
         default: ''
+      repeat:
+        description: 'Extra repetitions of the edit scenario per repository, each with a fresh server and fresh caches (0 = none)'
+        default: '0'
       debug:
         type: boolean
         default: false
@@ -124,6 +127,7 @@ jobs:
       - name: read
         env:
           VXTEST_BIN: ${{ runner.temp }}/vxbin/vxtest
+          REPEAT: ${{ inputs.repeat }}
           SEEDDIR: ${{ runner.temp }}/rc-seed
           OUT: ${{ runner.temp }}/rc-out
           WORK: ${{ runner.temp }}/rc-work

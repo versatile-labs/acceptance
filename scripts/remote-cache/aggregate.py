@@ -23,7 +23,7 @@ def trace(d, sc):
 
 
 ids = sorted({os.path.basename(p).split("-", 2)[2] for p in glob.glob(os.path.join(root, "rc-*-*")) if os.path.basename(p).split("-")[1] in ("seed", "read")})
-md, allpar, summary = ["# vxtest remote cache proof", ""], [], []
+md, allpar, summary, unmeasured = ["# vxtest remote cache proof", ""], [], [], []
 for rid in ids:
     md += [f"## {rid}", ""]
     rows = []
@@ -58,9 +58,13 @@ for rid in ids:
     md.append("")
 md += ["## Parity with go test", "", "| repo | comparison | ok | go rc | vxtest rc | packages | tests compared | failing (go) | diffs |", "|---|---|---|---|---|---|---|---|---|"]
 for rid, p in allpar:
-    md.append(f"| {rid} | {p['name']} | {'yes' if p['ok'] else '**NO**'} | {p.get('go_rc')} | {p.get('vx_rc')} | {p.get('packages', '')} | {p.get('tests_compared', '')} | {len(p.get('go_failing', []))} | {'; '.join(p['diffs'][:3])} |")
-    summary.append(p["ok"])
-md += ["", f"parity comparisons: {sum(summary)}/{len(summary)} identical"]
+    verdict = "unmeasured" if p.get("unmeasured") else ("yes" if p["ok"] else "**NO**")
+    md.append(f"| {rid} | {p['name']} | {verdict} | {p.get('go_rc')} | {p.get('vx_rc')} | {p.get('packages', '')} | {p.get('tests_compared', '')} | {len(p.get('go_failing', []))} | {'; '.join(p['diffs'][:3])} |")
+    if p.get("unmeasured"):
+        unmeasured.append(p["name"])
+    else:
+        summary.append(p["ok"])
+md += ["", f"parity comparisons: {sum(summary)}/{len(summary)} identical, {len(unmeasured)} unmeasured (no go test reference), {len(summary) - sum(summary)} different"]
 open(os.path.join(outdir, "report.md"), "w").write("\n".join(md) + "\n")
 json.dump([{"repo": r, **p} for r, p in allpar], open(os.path.join(outdir, "parity.json"), "w"), indent=1)
 print("\n".join(md))

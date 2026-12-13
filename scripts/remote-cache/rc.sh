@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Remote-cache proof for one repository. Usage: rc.sh seed|read
-# Env: VXTEST_BIN OUT WORK REPO SHA DIRSUB PKGS FLAGS TARGET EXTRAS SEEDDIR CMD_TIMEOUT_MIN
+# Env: REPEAT (extra edit-scenario repetitions, read phase) VXTEST_BIN OUT WORK REPO SHA DIRSUB PKGS FLAGS TARGET EXTRAS SEEDDIR CMD_TIMEOUT_MIN
 set -uo pipefail
 [ -n "${DEBUG:-}" ] && set -x
 phase=${1:?seed|read}
@@ -145,6 +145,14 @@ read)
   vxrun edit-vxr vxr
   cmp_parity edit-vxr-vs-go edit-go edit-vxr
   srv_stop
+  for i in $(seq 1 "${REPEAT:-0}"); do
+    rm -rf "$work/srv"; tar -C "$work" -xf "$SEEDDIR/server.tar"
+    srv_start "$work/srv"
+    gotest "edit-go-r$i"
+    vxrun "edit-vxr-r$i" vxr
+    cmp_parity "edit-r$i-vs-go" "edit-go-r$i" "edit-vxr-r$i"
+    srv_stop
+  done
   for d in 5ms 20ms 50ms; do
     rm -rf "$work/srv"; tar -C "$work" -xf "$SEEDDIR/server.tar"
     RC_DELAY=$d srv_start "$work/srv"

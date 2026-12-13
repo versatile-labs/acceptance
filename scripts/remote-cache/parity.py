@@ -31,6 +31,9 @@ def load(path):
 
 
 def rc_of(cells, out, sc):
+    seed = os.path.join(out, "seed-cells.jsonl")
+    if os.path.exists(seed):
+        cells = cells + [json.loads(l) for l in open(seed) if l.strip()]
     for c in cells:
         if c.get("scenario") == sc and "rc" in c:
             return c["rc"]
@@ -49,13 +52,21 @@ out = os.path.dirname(cellsp)
 cells = [json.loads(l) for l in open(cellsp) if l.strip()]
 g, v = load(gop), load(vxp)
 r = {"name": name, "ok": False, "diffs": [], "go_scenario": gsc, "vx_scenario": vsc}
-if g is None or v is None:
+if g is None:
+    r.update(unmeasured=True, reason="no go test reference output", diff_count=0)
+    print(json.dumps(r))
+    sys.exit(0)
+if v is None:
     r["diffs"].append("missing json output")
     print(json.dumps(r))
     sys.exit(0)
 grc, vrc = rc_of(cells, out, gsc), rc_of(cells, out, vsc)
+if grc is None:
+    r.update(unmeasured=True, reason="no go test exit code", diff_count=0, go_rc=None, vx_rc=vrc)
+    print(json.dumps(r))
+    sys.exit(0)
 r.update(go_rc=grc, vx_rc=vrc, packages=len(g), tests=sum(len(d["tests"]) for d in g.values()))
-if grc is None or vrc is None or klass(grc) != klass(vrc):
+if vrc is None or klass(grc) != klass(vrc):
     r["diffs"].append(f"exit class {grc} (go) vs {vrc} (vxtest)")
 gf = sorted(p for p, d in g.items() if d["status"] == "fail")
 vf = sorted(p for p, d in v.items() if d["status"] == "fail")

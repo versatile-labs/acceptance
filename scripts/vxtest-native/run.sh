@@ -99,15 +99,17 @@ for ((rnd = 1; rnd <= rounds; rnd++)); do
 done
 
 if [ -n "$parent" ]; then
-  for a in vxnat vxsch; do
+  for pa in vxnat:go vxnat:vxlint vxsch:go; do
+    a=${pa%%:*}; eng=${pa##*:}; tag=$a-$eng
     for sc in cold edit; do
       rm -rf "$work/gc-$a" "$work/vc-$a"; mkdir -p "$work/gc-$a" "$work/vc-$a"
-      sp=$out/raw/spawns-$a-$sc.txt; : >"$sp"
-      if [ "$sc" = cold ]; then co "$commit"; c=$(cmd "$a" all); else co "$parent"; (cd "$tree" && env "PATH=$PATH" GOCACHE=$work/gc-$a VXTEST_CACHE=$work/vc-$a $(cmd "$a" all) >/dev/null 2>&1); co "$child"; c=$(cmd "$a" since); fi
-      (cd "$tree" && env "PATH=$shim:$PATH" "GOTEST_SPAWNS=$sp" "GOCACHE=$work/gc-$a" "VXTEST_CACHE=$work/vc-$a" $c >"$out/raw/probe-$a-$sc.out" 2>"$out/raw/probe-$a-$sc.err")
-      log "probe $a $sc go-test spawns=$(wc -l <"$sp")"
-      jq -nc --arg a "$a" --arg sc "$sc" --argjson n "$(wc -l <"$sp")" --arg first "$(head -c 600 "$sp" | tr '\n' ';')" '{probe:true,arm:$a,scenario:$sc,go_test_spawns:$n,first:$first}' >>"$cells"
-      grep -hi 'running go test\|falling back\|fell back\|fallback' "$out/raw/probe-$a-$sc.err" | sort | uniq -c | head -20 >"$out/raw/reasons-$a-$sc.txt"
+      sp=$out/raw/spawns-$tag-$sc.txt; : >"$sp"
+      pe=(env "PATH=$PATH" "GOCACHE=$work/gc-$a" "VXTEST_CACHE=$work/vc-$a" "VXTEST_VET_ENGINE=$eng" "VXTEST_VXLINT=$(dirname "$vx")/vxlint")
+      if [ "$sc" = cold ]; then co "$commit"; c=$(cmd "$a" all); else co "$parent"; (cd "$tree" && "${pe[@]}" $(cmd "$a" all) >/dev/null 2>&1); co "$child"; c=$(cmd "$a" since); fi
+      (cd "$tree" && env "PATH=$shim:$PATH" "GOTEST_SPAWNS=$sp" "GOCACHE=$work/gc-$a" "VXTEST_CACHE=$work/vc-$a" "VXTEST_VET_ENGINE=$eng" "VXTEST_VXLINT=$(dirname "$vx")/vxlint" $c >"$out/raw/probe-$tag-$sc.out" 2>"$out/raw/probe-$tag-$sc.err")
+      log "probe $tag $sc vet-engine=$eng go-test spawns=$(wc -l <"$sp")"
+      jq -nc --arg a "$a" --arg eng "$eng" --arg sc "$sc" --argjson n "$(wc -l <"$sp")" --arg first "$(head -c 600 "$sp" | tr '\n' ';')" '{probe:true,arm:$a,vet_engine:$eng,scenario:$sc,go_test_spawns:$n,first:$first}' >>"$cells"
+      grep -hi 'running go test\|falling back\|fell back\|fallback\|warning' "$out/raw/probe-$tag-$sc.err" | sort | uniq -c | head -20 >"$out/raw/reasons-$tag-$sc.txt"
     done
   done
 fi

@@ -22,4 +22,4 @@ for sc in ["cold", "warm", "empty", "edit"]:
         print(f"| {sc} | {a} | {len(rs)} | {st.median(d[k]['wall'] for k in rs):.2f} | {st.median(ratio) if ratio else float('nan'):.3f} | {st.median(d[k]['cpu'] for k in rs):.1f} | {st.median(d[k]['cg_peak_kb'] for k in rs)/1024:.0f} | {st.median(rss) if rss else float('nan'):.3f} | {diff} | {','.join(str(c) for c in sorted({d[k]['rc'] for k in rs}))} |")
 print("\ngo test spawns of the native arms (untimed probe):")
 for p in probes:
-    print(f"- {p['arm']} {p['scenario']}: {p['go_test_spawns']} {p['first']}")
+    print(f"- {p['arm']} vet-engine={p.get('vet_engine','go')} {p['scenario']}: {p['go_test_spawns']} {p['first']}")

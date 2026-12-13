@@ -105,5 +105,14 @@ md += ["## Parity: go test against each vxtest vet engine", "", "| repo | rep | 
 for r in sorted(parity, key=lambda r: (r["repo"], r["rep"], r["label"], r["engine"])):
     md.append(f"| {r['repo']} | {r['rep']} | {r['label']} | {r['engine']} | {r['status']} | {'; '.join(r['diffs'])[:300]} |")
 md += ["", "Parity failures: " + (str(len(pfail)) if pfail else "none") + ". `unavailable` means the engine is not in the vxc ref under test; it is not a failure.", ""]
+slow = []
+for repo in planned:
+    ref = next((r for r in rows if r["repo"] == repo and r["scenario"] == "warm" and r["label"] == "go test (vet on)" and r["n"]), None)
+    for r in rows:
+        if ref and r["repo"] == repo and r["scenario"] == "warm" and r["label"].startswith("vxtest") and r["n"] and r["wall_ms_median"] > ref["wall_ms_median"]:
+            slow.append(f"{repo} {r['label']}: {r['wall_ms_median']:.0f} ms against go test {ref['wall_ms_median']:.0f} ms")
+md += ["## Warm guard", "", "A warm vxtest run slower than the cached go test run: " + ("none" if not slow else "; ".join(slow)), ""]
+if slow:
+    open(os.path.join(a.out, "warm.fail"), "w").write("\n".join(slow) + "\n")
 open(os.path.join(a.out, "report.md"), "w").write("\n".join(md) + "\n")
 print("\n".join(md[:12]))

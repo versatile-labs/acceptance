@@ -87,7 +87,7 @@ jobs:
     timeout-minutes: 345
     strategy:
       fail-fast: false
-      max-parallel: 20
+      max-parallel: 6
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
@@ -111,6 +111,9 @@ jobs:
           SHORT: ${{ inputs.short && '1' || '0' }}
           JOB_BUDGET_MIN: ${{ inputs.job_budget_min }}
           MODE: ${{ inputs.mode }}
+          VARIANTS: 'go go;vxlint go;vxlint native'
+          REFS: 'on'
+          PARITY: '0'
         run: |
           chmod +x "$VXTEST_BIN" "$RUNNER_TEMP/vxbin/vxlint" 2>/dev/null || true
           scripts/vxtest-bench/cell.sh '${{ matrix.r }}' '${{ matrix.c }}' '${{ matrix.rep }}'

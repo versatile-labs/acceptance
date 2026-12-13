@@ -55,8 +55,8 @@ log "memory accounting: $memsrc"
 fresh() { rm -rf "$work/gocache" "$work/vxcache" "$tree/$wdir/.vxtest" 2>/dev/null; mkdir -p "$work/gocache" "$work/vxcache"; }
 export GOCACHE=$work/gocache VXTEST_CACHE=$work/vxcache
 
-lockon() { exec 8>/tmp/vx-win.lock; flock 8; }
-lockoff() { flock -u 8; exec 8>&-; }
+lockon() { :; }
+lockoff() { :; }
 foreign() { # prints the foreign busy processes: go/vxtest/vxlint/compiler/test binaries not started by this script
   ps -eo pid,ppid,comm | awk -v me=$$ 'NR>1{par[$1]=$2; comm[$1]=$3} END{for(p in comm){ if(comm[p] !~ /^(go|vxtest|vxlint|compile|link|asm|cgo|gcc|cc1|ld|collect2|.*\.test|vxlint-typed)$/) continue; a=p; own=0; while(a>1 && a in par){ if(a==me){own=1;break} a=par[a]} if(!own) printf "%s:%s ", p, comm[p]}}'
 }

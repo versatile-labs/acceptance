@@ -8,7 +8,7 @@ import gzip, json, os, re, sys
 
 out = sys.argv[1]
 raw = os.path.join(out, "parity-raw")
-SKIP = re.compile(r"^(ok\s|\?\s|PASS$|--- |=== |coverage:|$)")
+SKIP = re.compile(r"^(vxtest:|FAIL$|ok\s|\?\s|PASS$|--- |=== |coverage:|$)")
 TIME = re.compile(r"\t(\(cached\)|[0-9.]+s)(\tcoverage:.*)?$")
 FAIL = re.compile(r"^FAIL\t(\S+)")
 SEED = re.compile(r"zzvet_([a-z]+?)(?:_test)?\.go|zzvet_(testsx)_test\.go")

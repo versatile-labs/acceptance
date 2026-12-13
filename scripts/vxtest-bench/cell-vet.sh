@@ -55,6 +55,8 @@ log "memory accounting: $memsrc"
 fresh() { rm -rf "$work/gocache" "$work/vxcache" "$tree/$wdir/.vxtest" 2>/dev/null; mkdir -p "$work/gocache" "$work/vxcache"; }
 export GOCACHE=$work/gocache VXTEST_CACHE=$work/vxcache
 
+lockon() { exec 8>/tmp/vx-win.lock; flock 8; }
+lockoff() { flock -u 8; exec 8>&-; }
 foreign() { # prints the foreign busy processes: go/vxtest/vxlint/compiler/test binaries not started by this script
   ps -eo pid,ppid,comm | awk -v me=$$ 'NR>1{par[$1]=$2; comm[$1]=$3} END{for(p in comm){ if(comm[p] !~ /^(go|vxtest|vxlint|compile|link|asm|cgo|gcc|cc1|ld|collect2|.*\.test|vxlint-typed)$/) continue; a=p; own=0; while(a>1 && a in par){ if(a==me){own=1;break} a=par[a]} if(!own) printf "%s:%s ", p, comm[p]}}'
 }
@@ -62,6 +64,7 @@ foreign() { # prints the foreign busy processes: go/vxtest/vxlint/compiler/test 
 measure() {
   local sc=$1 variant=$2 build=$3 vet=$4 tag=$5; shift 6
   local base=$out/raw/$sc-$variant-$build-$vet tf=$work/time.out peak=$work/m.peak ev=$work/m.ev
+  lockon
   rm -f "$tf" "$peak" "$ev"
   sync; echo 3 | sudo -n tee /proc/sys/vm/drop_caches >/dev/null 2>&1
   local busy_pre busy_post w
@@ -80,6 +83,7 @@ measure() {
     '{repo:$repo,rep:$rep,scenario:$sc,variant:$variant,build:$build,vet:$vet,tag:$tag,status:"ok",rc:$rc,wall:$wall,cpu:($user+$sys),rss_kb:$rss,cg_peak_kb:$cg,mem_method:$mem,busy:$busy,busy_pre:$bp,busy_post:$bq,timeout:($rc==137 or $rc==124),stderr_tail:$tail}' >>"$cells"
   gzip -f "$base.$tag.out" 2>/dev/null
   log "$sc $variant build=$build vet=$vet $tag rc=$rc wall=${wall:-?}"
+  lockoff
   return 0
 }
 
@@ -125,8 +129,9 @@ printf '#!/bin/sh\necho "go $*" >>"$VXSHIM_LOG"\nexec %s "$@"\n' "$realgo" >"$sh
 chmod +x "$shimdir"/* 2>/dev/null
 proof() { # build vet : one untimed run with logging shims on go and vxlint, to prove which engine ran
   local build=$1 vet=$2 log=$out/raw/proof-$build-$vet.log
-  fresh; : >"$log"
+  fresh; : >"$log"; lockon
   (cd "$tree/$wdir" && env VXSHIM_LOG="$log" VXTEST_VXLINT="$shimdir/vxlint" PATH="$shimdir:$PATH" $(vxcmd "$build" "$vet") "${pk[@]}" -- -count=1 -run '^$' >/dev/null 2>"$log.err"); local rc=$?
+  lockoff
   local gv wk
   gv=$(grep -c '^go vet' "$log"); wk=$(grep -c '^vxlint .*typed-worker' "$log")
   jq -nc --arg b "$build" --arg v "$vet" --arg repo "$repo" --argjson rc "$rc" --argjson gv "${gv:-0}" --argjson wk "${wk:-0}" \

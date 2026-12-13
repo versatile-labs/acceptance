@@ -22,7 +22,7 @@ on:
         description: 'Minutes after which a job stops starting new scenarios'
         default: '270'
       mode:
-        description: 'standard (vxtest against go test) or vet (vet engines: -vet off|go|vxlint x -build go|native, four cache cases, parity)'
+        description: 'standard (vxtest against go test), vet (vet engines: -vet off|go|vxlint x -build go|native, four cache cases, parity) or parity (15 pinned repos, clean and seeded, verdict only)'
         default: 'standard'
       debug:
         type: boolean
@@ -68,6 +68,7 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/versatile-sh/vxc/$SHA/accept/repos.jsonl" -o repos.jsonl
           list=scripts/vxtest-bench/repos.txt
           [ '${{ inputs.mode }}' = vet ] && list=scripts/vxtest-bench/vet-repos.tsv
+          [ '${{ inputs.mode }}' = parity ] && list=scripts/vxtest-bench/parity-repos.tsv
           scripts/vxtest-bench/plan.sh repos.jsonl "$list" '${{ inputs.repos }}' '${{ inputs.exclude }}' '${{ inputs.reps }}' '${{ inputs.mode }}' >plan.json
           echo "count=$(jq -r .count plan.json)" >>"$GITHUB_OUTPUT"
           echo "matrix=$(jq -c .matrix plan.json)" >>"$GITHUB_OUTPUT"
@@ -134,6 +135,11 @@ jobs:
           path: records
       - name: aggregate
         run: |
+          if [ '${{ inputs.mode }}' = parity ]; then
+            python3 -I scripts/vxtest-bench/aggregate-parity.py records results "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            cat results/report.md >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           python3 -I scripts/vxtest-bench/aggregate.py --records records --plan records/vxtbench-plan/plan.json --out results \
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --mode '${{ inputs.mode }}'
           cat results/report.md >>"$GITHUB_STEP_SUMMARY"
@@ -144,5 +150,6 @@ jobs:
           path: results
           retention-days: 30
       - name: parity gate
+        if: ${{ inputs.mode != 'parity' }}
         run: |
           if [ -s results/parity.fail ]; then echo "parity differences:" >&2; cat results/parity.fail >&2; exit 1; fi

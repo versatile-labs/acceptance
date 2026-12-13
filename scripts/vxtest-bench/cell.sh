@@ -8,6 +8,7 @@ set -uo pipefail
 repo=${1:?}; commit=${2:?}; rep=${3:?}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 [ "${MODE:-}" = vet ] && exec "$here/cell-vet.sh" "$@"
+[ "${MODE:-}" = parity ] && exec "$here/cell-parity.sh" "$@"
 out=${OUT:?}; work=${WORK:?}; vx=${VXTEST_BIN:?}
 short=${SHORT:-1}; tmo=${CMD_TIMEOUT_MIN:-45}; budget=${JOB_BUDGET_MIN:-270}
 t0=$(date +%s)

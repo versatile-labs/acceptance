@@ -6,7 +6,7 @@ set -euo pipefail
 jsonl=${1:?}; list=${2:?}; re=${3:-.}; ex=${4:-}; reps=${5:-3}
 [[ "$reps" =~ ^[1-9]$ ]] || { echo "plan: reps must be 1..9" >&2; exit 1; }
 mode=${6:-}
-if [ "$mode" = vet ]; then
+if [ "$mode" = vet ] || [ "$mode" = parity ]; then
   jq -sRc --arg re "${re:-.}" --arg ex "$ex" --argjson reps "$reps" '
     [split("\n")[] | select(length > 0) | split("\t") | {r: .[0], c: .[1]} | select(.r | test($re)) | select(($ex == "") or (.r | test($ex) | not))] as $repos
     | [range(1; $reps + 1) as $k | $repos[] | {r: .r, s: (.r | gsub("/"; "__")), c: .c, rep: $k}] as $inc

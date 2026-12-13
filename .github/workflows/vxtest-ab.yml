@@ -6,11 +6,11 @@ on:
         description: 'Ref of versatile-sh/vxc to build vxtest from'
         default: 'main'
       repos:
-        description: 'Regex over owner/name of scripts/vxtest-bench/repos.txt'
-        default: 'spf13/cobra'
+        description: 'Regex over owner/name of scripts/vxtest-native/repos.tsv'
+        default: '.'
       rounds:
-        description: 'Interleaved rounds per repository'
-        default: '10'
+        description: 'Interleaved rounds per repository (0 = only the go test spawn probe)'
+        default: '5'
 permissions:
   contents: read
 jobs:
@@ -41,11 +41,10 @@ jobs:
           retention-days: 7
       - id: m
         env:
-          SHA: ${{ steps.b.outputs.sha }}
+          RE: ${{ inputs.repos }}
         run: |
-          curl -fsSL "https://raw.githubusercontent.com/versatile-sh/vxc/$SHA/accept/repos.jsonl" -o repos.jsonl
-          scripts/vxtest-bench/plan.sh repos.jsonl scripts/vxtest-bench/repos.txt '${{ inputs.repos }}' '' 1 >plan.json
-          echo "matrix=$(jq -c .matrix plan.json)" >>"$GITHUB_OUTPUT"
+          m=$(awk -F'\t' -v re="$RE" '$1 ~ re {printf "%s{\"r\":\"%s\",\"s\":\"%s\",\"c\":\"%s\"}", (n++ ? "," : ""), $1, gensub("/", "__", "g", $1), $2}' scripts/vxtest-native/repos.tsv)
+          echo "matrix={\"include\":[$m]}" >>"$GITHUB_OUTPUT"
   ab:
     needs: plan
     name: ${{ matrix.r }}
@@ -53,6 +52,7 @@ jobs:
     timeout-minutes: 345
     strategy:
       fail-fast: false
+      max-parallel: 5
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
@@ -73,7 +73,7 @@ jobs:
           WORK: ${{ runner.temp }}/ab-work
         run: |
           chmod +x "$VXTEST_BIN"
-          scripts/vxtest-ab/ab.sh '${{ matrix.r }}' '${{ matrix.c }}' '${{ inputs.rounds }}'
+          scripts/vxtest-native/run.sh '${{ matrix.r }}' '${{ matrix.c }}' '${{ inputs.rounds }}'
           cat "$OUT/summary.md" >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()

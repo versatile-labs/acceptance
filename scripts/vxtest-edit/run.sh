@@ -43,12 +43,14 @@ if [ "$(stat -fc %T /sys/fs/cgroup 2>/dev/null)" = cgroup2fs ] && command -v sys
   probe "${sys[@]}" && scope=("${sys[@]}")
 fi
 
+armenv() { case $1 in dynsrc) echo VXTEST_REACH_SOURCE=1 VXTEST_TIER=off;; dynexp) echo VXTEST_TIER=off;; *) echo VXTEST_ARM=$1;; esac; }
+
 run() { # commit round arm tag cmd...
   local c=$1 rnd=$2 v=$3 tag=$4; shift 4
   local base=$out/raw/${c:0:8}-r$rnd-$v tf=$work/time.out peak=$work/m.peak ev=$work/m.ev
   rm -f "$tf" "$peak" "$ev"
   sync; echo 3 | sudo -n tee /proc/sys/vm/drop_caches >/dev/null 2>&1
-  (cd "$tree" && "${scope[@]}" "$here/../vxtest-bench/cgrun.sh" "$peak" "$ev" -- env "PATH=$PATH" "HOME=$HOME" "GOCACHE=$work/gc-$v" "VXTEST_CACHE=$work/vc-$v" "GOMODCACHE=$GOMODCACHE" GOPROXY=off GOTOOLCHAIN=local GOFLAGS= CGO_ENABLED=1 /usr/bin/time -f '%e %U %S %M' -o "$tf" timeout --signal=KILL 30m "$@" >"$base.$tag.out" 2>"$base.$tag.err")
+  (cd "$tree" && "${scope[@]}" "$here/../vxtest-bench/cgrun.sh" "$peak" "$ev" -- env $(armenv "$v") "PATH=$PATH" "HOME=$HOME" "GOCACHE=$work/gc-$v" "VXTEST_CACHE=$work/vc-$v" "GOMODCACHE=$GOMODCACHE" GOPROXY=off GOTOOLCHAIN=local GOFLAGS= CGO_ENABLED=1 /usr/bin/time -f '%e %U %S %M' -o "$tf" timeout --signal=KILL 30m "$@" >"$base.$tag.out" 2>"$base.$tag.err")
   local rc=$?
   local wall user sys rss
   read -r wall user sys rss < <(tail -n1 "$tf" 2>/dev/null) || true
@@ -83,10 +85,10 @@ for pr in "${pairs[@]}"; do
       else run "$c" "$rnd" "$v" p "${bin[$v]}" --all -- -short -json; fi
       case $v in dyn*) co "$p"; run "$c" "$rnd" "$v" l "${bin[$v]}" -learn -- -short ;; esac
       co "$c"
-      if [ "$v" = go ]; then run "$c" "$rnd" "$v" t go test -short -json ./...
+      if [ "$v" = go ]; then run "$c" "$rnd" "$v" t go test -count=1 -short -json ./...
       else
         case $v in dyn*) gran=(-granularity test) ;; *) gran=() ;; esac
-        run "$c" "$rnd" "$v" t "${bin[$v]}" --since "$p" "${gran[@]}" -- -short -json
+        run "$c" "$rnd" "$v" t "${bin[$v]}" --since "$p" -no-cache "${gran[@]}" -- -short -json
       fi
     done
   done

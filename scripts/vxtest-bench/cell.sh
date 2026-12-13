@@ -9,7 +9,7 @@ mkdir -p "$out" "$work"
 export GOTOOLCHAIN=local
 if [[ $r == faults:* ]]; then
   repo=${r#faults:}
-  sha=$(git ls-remote https://github.com/versatile-sh/vxc.git refs/heads/feat/544-coverage-map | awk 'NR==1{print $1}')
+  sha=$(git ls-remote https://github.com/versatile-sh/vxc.git refs/heads/chore/544-tier-spike | awk 'NR==1{print $1}')
   git clone -q https://github.com/versatile-sh/vxc.git "$work/vxc"
   git -C "$work/vxc" checkout -q "$sha"
   dir=$work/real/${repo#*/}
@@ -24,4 +24,4 @@ fi
 old=$work/vxtest-old
 GOBIN=$work/oldbin go install "github.com/versatile-sh/vxc/test/cmd/vxtest@main" && cp "$work/oldbin/vxtest" "$old"
 cp "${VXTEST_BIN:?}" "$work/vxtest-new"
-VX_ARMS="old=$old dyn=$work/vxtest-new" "$here/../vxtest-edit/run.sh" "$r" "${COMMITS:-6}" "${ROUNDS:-5}"
+VX_ARMS="pkg=$work/vxtest-new dynsrc=$work/vxtest-new dynexp=$work/vxtest-new dyntier=$work/vxtest-new" "$here/../vxtest-edit/run.sh" "$r" "${COMMITS:-6}" "${ROUNDS:-5}"

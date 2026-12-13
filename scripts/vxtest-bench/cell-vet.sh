@@ -86,18 +86,27 @@ vxcmd() { # build vet -> command words
 }
 
 engine=unavailable
+engine_go=unavailable
 reason=""
-if [ ! -x "$vxlint" ]; then reason="no vxlint binary built at this ref"
+reason_go=""
+if [ ! -x "$vxlint" ]; then reason="no vxlint binary built at this ref"; reason_go=$reason
 else
-  pr=$("$vx" --all --dry-run -build native -vet on -vet-engine vxlint -- "${pk[@]}" 2>&1 >/dev/null); prc=$?
-  if [ $prc -ne 0 ] && grep -qiE 'not available|unknown -vet-engine|flag provided but not defined' <<<"$pr"; then reason="vxtest at this ref has no vxlint vet engine"
-  else engine=ok; fi
+  for b in native go; do
+    pr=$("$vx" --all --dry-run -build $b -vet on -vet-engine vxlint -- "${pk[@]}" 2>&1 >/dev/null); prc=$?
+    why=""
+    if [ $prc -ne 0 ] && grep -qiE 'not available|unknown -vet-engine|flag provided but not defined' <<<"$pr"; then why="vxtest at this ref has no vxlint vet engine"
+    elif [ $prc -ne 0 ] && [ "$b" = go ] && grep -qiE 'requires -build native|-build native' <<<"$pr"; then why="the vxlint engine needs -build native until #460 merges"
+    elif [ $prc -ne 0 ]; then why="probe exit $prc: $(head -c 200 <<<"$pr" | tr '\n' ' ')"; fi
+    if [ "$b" = native ]; then reason=$why; [ -z "$why" ] && engine=ok
+    else reason_go=$why; [ -z "$why" ] && engine_go=ok; fi
+  done
 fi
 export PATH="$(dirname "$vxlint"):$PATH"
-log "vxlint engine: $engine $reason"
+log "vxlint engine: native=$engine $reason; go=$engine_go $reason_go"
 
-variants=("off go" "go go" "off native" "go native" "vxlint native")
-skipv() { [ "$2" = vxlint ] && [ "$engine" != ok ]; }
+variants=("off go" "go go" "vxlint go" "off native" "go native" "vxlint native")
+skipv() { [ "$2" = vxlint ] || return 1; if [ "$1" = go ]; then [ "$engine_go" != ok ]; else [ "$engine" != ok ]; fi; }
+whyv() { if [ "$1" = go ]; then echo "$reason_go"; else echo "$reason"; fi; }
 
 # reference rows
 for vet in on off; do
@@ -109,7 +118,7 @@ done
 
 for bv in "${variants[@]}"; do
   read -r build vet <<<"$bv"
-  if skipv "$build" "$vet"; then for sc in cold empty-vx-go-warm after-vxlint warm; do note vxtest $sc "$build" "$vet" "engine unavailable: $reason"; done; continue; fi
+  if skipv "$build" "$vet"; then for sc in cold empty-vx-go-warm after-vxlint warm; do note vxtest $sc "$build" "$vet" "engine unavailable: $(whyv "$build")"; done; continue; fi
   fresh
   measure cold vxtest "$build" "$vet" t -- $(vxcmd "$build" "$vet") "${sflag[@]}" -json "${pk[@]}"
   fresh
@@ -141,6 +150,12 @@ pruns() { # label
     (cd "$tree/$wdir" && "$vx" --all -build native -vet on -vet-engine vxlint -- -count=1 "${sflag[@]}" -json "${pk[@]}" >"$w/$l-vxlint.out" 2>"$w/$l-vxlint.err"; echo $? >"$w/$l-vxlint.rc")
   else
     echo "engine unavailable: $reason" >"$w/$l-vxlint.unavailable"
+  fi
+  if [ "$engine_go" = ok ]; then
+    fresh
+    (cd "$tree/$wdir" && "$vx" --all -build go -vet on -vet-engine vxlint -- -count=1 "${sflag[@]}" -json "${pk[@]}" >"$w/$l-vxlintgo.out" 2>"$w/$l-vxlintgo.err"; echo $? >"$w/$l-vxlintgo.rc")
+  else
+    echo "engine unavailable: $reason_go" >"$w/$l-vxlintgo.unavailable"
   fi
   gzip -f "$w"/$l-*.out 2>/dev/null
   log "parity $l done"

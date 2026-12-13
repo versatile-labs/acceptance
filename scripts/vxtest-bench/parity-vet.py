@@ -47,7 +47,7 @@ for label in ("clean", "seeded"):
     if ref is None:
         rows.append({"label": label, "engine": "-", "status": "unavailable", "diffs": ["no seed"]})
         continue
-    for tool, name in (("vxgo", "go"), ("vxlint", "vxlint")):
+    for tool, name in (("vxgo", "go"), ("vxlint", "vxlint (-build native)"), ("vxlintgo", "vxlint (-build go)")):
         got = read(label, tool)
         r = {"label": label, "engine": name, "status": "ok", "diffs": []}
         if got is None:

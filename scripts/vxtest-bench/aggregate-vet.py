@@ -30,8 +30,6 @@ med = statistics.median
 VARIANTS = [("go-test", "go", "on", "go test (vet on)"), ("go-test", "go", "off", "go test (vet off)")]
 for build in ("go", "native"):
     for vet in ("off", "go", "vxlint"):
-        if build == "go" and vet == "vxlint":
-            continue
         VARIANTS.append(("vxtest", build, vet, f"vxtest -build {build} -vet {vet}"))
 
 

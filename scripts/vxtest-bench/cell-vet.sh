@@ -4,6 +4,7 @@
 # Scenarios: cold, empty-vx-go-warm, after-vxlint, warm.
 # Usage: cell-vet.sh <owner/name> <commit> <rep>
 # Env: VXTEST_BIN OUT WORK SHORT(1|0) CMD_TIMEOUT_MIN VXLINT_BIN (optional)
+# Optional: VARIANTS ("vet build" pairs separated by ;), REFS (vet on/off reference rows of go test), PARITY=0 skips the parity runs.
 set -uo pipefail
 [ -n "${DEBUG:-}" ] && set -x
 repo=${1:?}; commit=${2:?}; rep=${3:?}
@@ -77,11 +78,11 @@ measure() {
 gocmd() { # vet -> command words
   if [ "$1" = off ]; then echo "go test -vet=off"; else echo "go test"; fi
 }
-vxcmd() { # build vet -> command words
+vxcmd() { # build vet -> command words up to the package list; the callers append "${pk[@]}" -- -count=1 ...
   case $2 in
-    off) echo "$vx --all -build $1 -vet off -- -count=1" ;;
-    go) echo "$vx --all -build $1 -vet on -vet-engine go -- -count=1" ;;
-    vxlint) echo "$vx --all -build $1 -vet on -vet-engine vxlint -- -count=1" ;;
+    off) echo "$vx --all -build $1 -vet off" ;;
+    go) echo "$vx --all -build $1 -vet on -vet-engine go" ;;
+    vxlint) echo "$vx --all -build $1 -vet on -vet-engine vxlint" ;;
   esac
 }
 
@@ -92,7 +93,7 @@ reason_go=""
 if [ ! -x "$vxlint" ]; then reason="no vxlint binary built at this ref"; reason_go=$reason
 else
   for b in native go; do
-    pr=$("$vx" --all --dry-run -build $b -vet on -vet-engine vxlint -- "${pk[@]}" 2>&1 >/dev/null); prc=$?
+    pr=$("$vx" --all --dry-run -build $b -vet on -vet-engine vxlint "${pk[@]}" -- 2>&1 >/dev/null); prc=$?
     why=""
     if [ $prc -ne 0 ] && grep -qiE 'not available|unknown -vet-engine|flag provided but not defined' <<<"$pr"; then why="vxtest at this ref has no vxlint vet engine"
     elif [ $prc -ne 0 ] && [ "$b" = go ] && grep -qiE 'requires -build native|-build native' <<<"$pr"; then why="the vxlint engine needs -build native until #460 merges"
@@ -104,36 +105,63 @@ fi
 export PATH="$(dirname "$vxlint"):$PATH"
 log "vxlint engine: native=$engine $reason; go=$engine_go $reason_go"
 
-variants=("off go" "go go" "vxlint go" "off native" "go native" "vxlint native")
+IFS=';' read -r -a variants <<<"${VARIANTS:-off go;go go;vxlint go;off native;go native;vxlint native}"
+read -r -a refs <<<"${REFS:-on off}"
+
+shimdir=$work/shim
+mkdir -p "$shimdir"
+realgo=$(command -v go)
+printf '#!/bin/sh\necho "go $*" >>"$VXSHIM_LOG"\nexec %s "$@"\n' "$realgo" >"$shimdir/go"
+[ -x "$vxlint" ] && printf '#!/bin/sh\necho "vxlint $*" >>"$VXSHIM_LOG"\nexec %s "$@"\n' "$vxlint" >"$shimdir/vxlint"
+chmod +x "$shimdir"/* 2>/dev/null
+proof() { # build vet : one untimed run with logging shims on go and vxlint, to prove which engine ran
+  local build=$1 vet=$2 log=$out/raw/proof-$build-$vet.log
+  fresh; : >"$log"
+  (cd "$tree/$wdir" && env VXSHIM_LOG="$log" VXTEST_VXLINT="$shimdir/vxlint" PATH="$shimdir:$PATH" $(vxcmd "$build" "$vet") "${pk[@]}" -- -count=1 -run '^$' >/dev/null 2>"$log.err"); local rc=$?
+  local gv wk
+  gv=$(grep -c '^go vet' "$log"); wk=$(grep -c '^vxlint .*typed-worker' "$log")
+  jq -nc --arg b "$build" --arg v "$vet" --arg repo "$repo" --argjson rc "$rc" --argjson gv "${gv:-0}" --argjson wk "${wk:-0}" \
+    '{repo:$repo,build:$b,vet:$v,rc:$rc,go_vet_calls:$gv,vxlint_worker_calls:$wk}' >>"$out/proof.jsonl"
+  log "proof build=$build vet=$vet rc=$rc go_vet_calls=${gv:-0} vxlint_worker_calls=${wk:-0}"
+}
 skipv() { [ "$2" = vxlint ] || return 1; if [ "$1" = go ]; then [ "$engine_go" != ok ]; else [ "$engine" != ok ]; fi; }
 whyv() { if [ "$1" = go ]; then echo "$reason_go"; else echo "$reason"; fi; }
 
 # reference rows
-for vet in on off; do
+for vet in "${refs[@]}"; do
   fresh; measure cold go-test go "$vet" t -- $(gocmd "$vet") -count=1 "${sflag[@]}" -json "${pk[@]}"
   fresh
   measure warm go-test go "$vet" p -- $(gocmd "$vet") "${sflag[@]}" -json "${pk[@]}"
   measure warm go-test go "$vet" t -- $(gocmd "$vet") "${sflag[@]}" -json "${pk[@]}"
 done
 
+# go test baselines for the two scenarios that prime a cache first
+fresh
+measure empty-vx-go-warm go-test go on p -- go test -count=1 -run '^$' "${sflag[@]}" "${pk[@]}"
+measure empty-vx-go-warm go-test go on t -- go test -count=1 "${sflag[@]}" -json "${pk[@]}"
+fresh
+[ -x "$vxlint" ] && measure after-vxlint vxlint go on p -- "$vxlint" ./...
+measure after-vxlint go-test go on t -- go test -count=1 "${sflag[@]}" -json "${pk[@]}"
+
 for bv in "${variants[@]}"; do
-  read -r build vet <<<"$bv"
+  read -r vet build <<<"$bv"
   if skipv "$build" "$vet"; then for sc in cold empty-vx-go-warm after-vxlint warm; do note vxtest $sc "$build" "$vet" "engine unavailable: $(whyv "$build")"; done; continue; fi
+  [ "$vet" != off ] && proof "$build" "$vet"
   fresh
-  measure cold vxtest "$build" "$vet" t -- $(vxcmd "$build" "$vet") "${sflag[@]}" -json "${pk[@]}"
+  measure cold vxtest "$build" "$vet" t -- $(vxcmd "$build" "$vet") "${pk[@]}" -- -count=1 "${sflag[@]}" -json
   fresh
   measure empty-vx-go-warm go-test go on p -- go test -count=1 -run '^$' "${sflag[@]}" "${pk[@]}"
   rm -rf "$work/vxcache"; mkdir -p "$work/vxcache"
-  measure empty-vx-go-warm vxtest "$build" "$vet" t -- $(vxcmd "$build" "$vet") "${sflag[@]}" -json "${pk[@]}"
+  measure empty-vx-go-warm vxtest "$build" "$vet" t -- $(vxcmd "$build" "$vet") "${pk[@]}" -- -count=1 "${sflag[@]}" -json
   if [ ! -x "$vxlint" ]; then note vxtest after-vxlint "$build" "$vet" "engine unavailable: $reason"
   else
     fresh
     measure after-vxlint vxlint "$build" "$vet" p -- "$vxlint" ./...
-    measure after-vxlint vxtest "$build" "$vet" t -- $(vxcmd "$build" "$vet") "${sflag[@]}" -json "${pk[@]}"
+    measure after-vxlint vxtest "$build" "$vet" t -- $(vxcmd "$build" "$vet") "${pk[@]}" -- -count=1 "${sflag[@]}" -json
   fi
   fresh
-  measure warm vxtest "$build" "$vet" p -- $(vxcmd "$build" "$vet") "${sflag[@]}" -json "${pk[@]}"
-  measure warm vxtest "$build" "$vet" t -- $(vxcmd "$build" "$vet") "${sflag[@]}" -json "${pk[@]}"
+  measure warm vxtest "$build" "$vet" p -- $(vxcmd "$build" "$vet") "${pk[@]}" -- -count=1 "${sflag[@]}" -json
+  measure warm vxtest "$build" "$vet" t -- $(vxcmd "$build" "$vet") "${pk[@]}" -- -count=1 "${sflag[@]}" -json
 done
 
 # parity runs: clean tree, then a tree with a seeded vet failure
@@ -144,22 +172,23 @@ pruns() { # label
   fresh
   (cd "$tree/$wdir" && go test -count=1 "${sflag[@]}" -json "${pk[@]}" >"$w/$l-go.out" 2>"$w/$l-go.err"; echo $? >"$w/$l-go.rc")
   fresh
-  (cd "$tree/$wdir" && "$vx" --all -build go -vet on -vet-engine go -- -count=1 "${sflag[@]}" -json "${pk[@]}" >"$w/$l-vxgo.out" 2>"$w/$l-vxgo.err"; echo $? >"$w/$l-vxgo.rc")
+  (cd "$tree/$wdir" && "$vx" --all -build go -vet on -vet-engine go "${pk[@]}" -- -count=1 "${sflag[@]}" -json >"$w/$l-vxgo.out" 2>"$w/$l-vxgo.err"; echo $? >"$w/$l-vxgo.rc")
   if [ "$engine" = ok ]; then
     fresh
-    (cd "$tree/$wdir" && "$vx" --all -build native -vet on -vet-engine vxlint -- -count=1 "${sflag[@]}" -json "${pk[@]}" >"$w/$l-vxlint.out" 2>"$w/$l-vxlint.err"; echo $? >"$w/$l-vxlint.rc")
+    (cd "$tree/$wdir" && "$vx" --all -build native -vet on -vet-engine vxlint "${pk[@]}" -- -count=1 "${sflag[@]}" -json >"$w/$l-vxlint.out" 2>"$w/$l-vxlint.err"; echo $? >"$w/$l-vxlint.rc")
   else
     echo "engine unavailable: $reason" >"$w/$l-vxlint.unavailable"
   fi
   if [ "$engine_go" = ok ]; then
     fresh
-    (cd "$tree/$wdir" && "$vx" --all -build go -vet on -vet-engine vxlint -- -count=1 "${sflag[@]}" -json "${pk[@]}" >"$w/$l-vxlintgo.out" 2>"$w/$l-vxlintgo.err"; echo $? >"$w/$l-vxlintgo.rc")
+    (cd "$tree/$wdir" && "$vx" --all -build go -vet on -vet-engine vxlint "${pk[@]}" -- -count=1 "${sflag[@]}" -json >"$w/$l-vxlintgo.out" 2>"$w/$l-vxlintgo.err"; echo $? >"$w/$l-vxlintgo.rc")
   else
     echo "engine unavailable: $reason_go" >"$w/$l-vxlintgo.unavailable"
   fi
   gzip -f "$w"/$l-*.out 2>/dev/null
   log "parity $l done"
 }
+[ "${PARITY:-1}" = 0 ] && { log done; exit 0; }
 pruns clean
 name=$(cd "$tree/$wdir" && go list -f '{{.Name}}' "$seedpkg" 2>/dev/null)
 if [ -n "$name" ]; then

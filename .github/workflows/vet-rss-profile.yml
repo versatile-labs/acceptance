@@ -1,0 +1,40 @@
+name: vet-rss-profile
+on:
+  workflow_dispatch:
+    inputs:
+      vxc_ref:
+        default: 'main'
+      repo:
+        default: 'gorilla/mux'
+      commit:
+        default: 'db9d1d0073d27a0a2d9a8c1bc52aa0af4374d265'
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: build
+        run: |
+          sha=$(git ls-remote https://github.com/versatile-sh/vxc.git "refs/heads/${{ inputs.vxc_ref }}" | awk 'NR==1{print $1}')
+          [ -n "$sha" ] || sha=${{ inputs.vxc_ref }}
+          echo "vxc $sha"
+          GOBIN=$RUNNER_TEMP/bin go install "github.com/versatile-sh/vxc/test/cmd/vxtest@$sha"
+          GOBIN=$RUNNER_TEMP/bin go install "github.com/versatile-sh/vxc/lint/cmd/vxlint@$sha"
+      - name: profile
+        env:
+          VXTEST_BIN: ${{ runner.temp }}/bin/vxtest
+          OUT: ${{ runner.temp }}/rssout
+        run: scripts/vxtest-bench/rss-profile.sh '${{ inputs.repo }}' '${{ inputs.commit }}' . ./... | tee "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rss-profile
+          path: ${{ runner.temp }}/rssout
+          retention-days: 14

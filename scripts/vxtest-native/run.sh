@@ -114,9 +114,9 @@ if [ "${SEQ:-1}" = 1 ] && [ "$rounds" != 0 ]; then
         log "seq$r $arm run$n rc=$rc wall=${wall:-?} cg=${cg}KiB"; gzip -f "$base.out" 2>/dev/null; }
       seqrun 1 go go test -short -json ./...
       seqrun 2 go go test -short -json ./...
-      seqrun 2 "$a" $vx -build "$(buildmode "$a")" --trace "$out/raw/trace-seq-$a.json" --all -- -short -json
-      seqrun 3 "$a" $vx -build "$(buildmode "$a")" --all -- -short -json
-      seqrun 4 "$a" $vx -build "$(buildmode "$a")" --all -- -short -json
+      seqrun 2 "$a" $vx -build $(buildmode "$a") --trace "$out/raw/trace-seq-$a.json" --all -- -short -json
+      seqrun 3 "$a" $vx -build $(buildmode "$a") --all -- -short -json
+      seqrun 4 "$a" $vx -build $(buildmode "$a") --all -- -short -json
     done
   done
 fi

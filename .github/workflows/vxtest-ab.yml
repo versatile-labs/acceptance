@@ -11,6 +11,9 @@ on:
       child:
         description: 'Optional commit to use as the edit-run child (the pinned commit becomes the parent)'
         default: ''
+      mode:
+        description: 'ab (default) or telemetry (process census, phases, pprof)'
+        default: 'ab'
       rounds:
         description: 'Interleaved rounds per repository (0 = only the go test spawn probe)'
         default: '5'
@@ -78,8 +81,14 @@ jobs:
           CHILD_OVERRIDE: ${{ inputs.child }}
         run: |
           chmod +x "$VXTEST_BIN"; [ -f "$(dirname "$VXTEST_BIN")/vxlint" ] && chmod +x "$(dirname "$VXTEST_BIN")/vxlint"; true
-          scripts/vxtest-native/run.sh '${{ matrix.r }}' '${{ matrix.c }}' '${{ inputs.rounds }}'
-          cat "$OUT/summary.md" >>"$GITHUB_STEP_SUMMARY"
+          if [ '${{ inputs.mode }}' = telemetry ]; then
+            sudo sysctl -w kernel.yama.ptrace_scope=0 >/dev/null 2>&1 || true
+            scripts/vxtest-native/telemetry.sh '${{ matrix.r }}' '${{ matrix.c }}' '${{ inputs.rounds }}'
+            cat "$OUT/telemetry.md" >>"$GITHUB_STEP_SUMMARY"
+          else
+            scripts/vxtest-native/run.sh '${{ matrix.r }}' '${{ matrix.c }}' '${{ inputs.rounds }}'
+            cat "$OUT/summary.md" >>"$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

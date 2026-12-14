@@ -2,3 +2,6 @@ gorilla/mux	db9d1d0073d27a0a2d9a8c1bc52aa0af4374d265	.	./...	.
 spf13/cobra	adbc8813901bba65827259daa8e22ff94ec1f30e	.	./...	.
 go-chi/chi	7a71d40988a63728d8a700c0667325ed29fd3933	.	./...	.
 etcd-io/etcd	4e090c033abc29636df2f844fbdd363adffcd90b	server	./etcdserver	./etcdserver
+gohugoio/hugo	59a415c0330e00599ad45e4a4ae84a170a651a41	.	./hugolib	./hugolib
+prometheus/prometheus	09044a3c117f4690a75518ae0ef591a9c7181939	.	./tsdb	./tsdb
+kubernetes/kubernetes	f1f5c455cad34a306c94bf844cc68f5feb1ee861	.	./pkg/util/...	./pkg/util/wait

@@ -24,6 +24,9 @@ on:
       mode:
         description: 'standard (vxtest against go test), vet (vet engines: -vet off|go|vxlint x -build go|native, four cache cases, parity) or parity (15 pinned repos, clean and seeded, verdict only)'
         default: 'standard'
+      memmax:
+        description: 'systemd MemoryMax of every measured command (for example 4G); swap is off then'
+        default: ''
       debug:
         type: boolean
         default: false
@@ -115,6 +118,7 @@ jobs:
           VARIANTS: 'default go'
           REFS: 'on'
           PARITY: '0'
+          MEMMAX: ${{ inputs.memmax }}
         run: |
           chmod +x "$VXTEST_BIN" "$RUNNER_TEMP/vxbin/vxlint" 2>/dev/null || true
           if [ "$MODE" = rss ]; then scripts/vxtest-bench/rss-profile.sh '${{ matrix.r }}' '${{ matrix.c }}' . ./...; exit 0; fi

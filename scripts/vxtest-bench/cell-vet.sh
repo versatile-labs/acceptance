@@ -46,7 +46,7 @@ jq -nc --arg repo "$repo" --arg pin "$commit" --arg rep "$rep" --arg wdir "$wdir
 scope=()
 probe() { local p=$work/probe.peak e=$work/probe.ev; rm -f "$p" "$e"; "$@" "$here/cgrun.sh" "$p" "$e" -- true >/dev/null 2>&1 && [ -s "$p" ]; }
 if [ "$(stat -fc %T /sys/fs/cgroup 2>/dev/null)" = cgroup2fs ] && command -v systemd-run >/dev/null; then
-  sys=(sudo -n systemd-run --scope --quiet --collect --uid="$(id -u)" --gid="$(id -g)" -p MemoryAccounting=yes --)
+  sys=(sudo -n systemd-run --scope --quiet --collect --uid="$(id -u)" --gid="$(id -g)" -p MemoryAccounting=yes ${MEMMAX:+-p MemoryMax=$MEMMAX -p MemorySwapMax=0} --)
   probe "${sys[@]}" && scope=("${sys[@]}")
 fi
 memsrc=none; [ ${#scope[@]} -gt 0 ] && memsrc=cgroup

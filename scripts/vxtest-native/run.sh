@@ -52,15 +52,15 @@ exec $realgo "\$@"
 SH
 chmod +x "$shim/go"
 
-arms=(go vxgo vxnat vxsch)
-buildmode() { case $1 in vxgo) echo go ;; vxnat) echo native ;; vxsch) echo scheduled ;; esac; }
+arms=(go vxgo vxnat vxsch vxnlx)
+buildmode() { case $1 in vxgo) echo go ;; vxnat) echo native ;; vxsch) echo scheduled ;; vxnlx) echo "native -vet-engine vxlint" ;; esac; }
 
 run() { # round arm scenario cmd...
   local rnd=$1 a=$2 sc=$3; shift 3
   local base=$out/raw/r$rnd-$a-$sc tf=$work/time.out peak=$work/m.peak ev=$work/m.ev
   rm -f "$tf" "$peak" "$ev"
   sync; echo 3 | sudo -n tee /proc/sys/vm/drop_caches >/dev/null 2>&1
-  (cd "$tree" && "${scope[@]}" "$here/../vxtest-bench/cgrun.sh" "$peak" "$ev" -- env "PATH=$PATH" "HOME=$HOME" "GOCACHE=$work/gc-$a" "VXTEST_CACHE=$work/vc-$a" "GOMODCACHE=$GOMODCACHE" GOPROXY=off GOTOOLCHAIN=local GOFLAGS= CGO_ENABLED=1 /usr/bin/time -f '%e %U %S %M' -o "$tf" timeout --signal=KILL 30m "$@" >"$base.out" 2>"$base.err")
+  (cd "$tree" && "${scope[@]}" "$here/../vxtest-bench/cgrun.sh" "$peak" "$ev" -- env "PATH=$PATH" "HOME=$HOME" "GOCACHE=$work/gc-$a" "VXTEST_CACHE=$work/vc-$a" "GOMODCACHE=$GOMODCACHE" "VXTEST_VXLINT=$(dirname "$vx")/vxlint" GOPROXY=off GOTOOLCHAIN=local GOFLAGS= CGO_ENABLED=1 /usr/bin/time -f '%e %U %S %M' -o "$tf" timeout --signal=KILL 30m "$@" >"$base.out" 2>"$base.err")
   local rc=$?
   local wall user sys rss
   read -r wall user sys rss < <(tail -n1 "$tf" 2>/dev/null) || true
@@ -83,7 +83,7 @@ cmd() { # arm selection(all|since) [scenario]
 for ((rnd = 1; rnd <= rounds; rnd++)); do
   k=$(( (rnd - 1) % ${#arms[@]} ))
   order=("${arms[@]:k}" "${arms[@]:0:k}")
-  (( rnd % 2 == 0 )) && order=("${order[3]}" "${order[2]}" "${order[1]}" "${order[0]}")
+  (( rnd % 2 == 0 )) && order=("${order[4]}" "${order[3]}" "${order[2]}" "${order[1]}" "${order[0]}")
   for a in "${order[@]}"; do
     rm -rf "$work/gc-$a" "$work/vc-$a"; mkdir -p "$work/gc-$a" "$work/vc-$a"
     co "$commit"
@@ -99,7 +99,7 @@ for ((rnd = 1; rnd <= rounds; rnd++)); do
 done
 
 if [ "${SEQ:-1}" = 1 ] && [ "$rounds" != 0 ]; then
-  for a in vxnat vxsch; do
+  for a in vxnat vxsch vxnlx; do
     for r in 1 2; do
       rm -rf "$work/gc-seq" "$work/vc-seq"; mkdir -p "$work/gc-seq" "$work/vc-seq"
       co "$commit"
@@ -107,7 +107,7 @@ if [ "${SEQ:-1}" = 1 ] && [ "$rounds" != 0 ]; then
       seqrun() { local n=$1 arm=$2; shift 2
         local base=$out/raw/seq$r-$arm-$n tf=$work/time.out peak=$work/m.peak ev=$work/m.ev
         rm -f "$tf" "$peak" "$ev"; sync
-        (cd "$tree" && "${scope[@]}" "$here/../vxtest-bench/cgrun.sh" "$peak" "$ev" -- env "PATH=$PATH" "HOME=$HOME" "GOCACHE=$work/gc-seq" "VXTEST_CACHE=$work/vc-seq" "GOMODCACHE=$GOMODCACHE" GOPROXY=off GOTOOLCHAIN=local GOFLAGS= CGO_ENABLED=1 /usr/bin/time -f '%e %U %S %M' -o "$tf" timeout --signal=KILL 30m "$@" >"$base.out" 2>"$base.err")
+        (cd "$tree" && "${scope[@]}" "$here/../vxtest-bench/cgrun.sh" "$peak" "$ev" -- env "PATH=$PATH" "HOME=$HOME" "GOCACHE=$work/gc-seq" "VXTEST_CACHE=$work/vc-seq" "GOMODCACHE=$GOMODCACHE" "VXTEST_VXLINT=$(dirname "$vx")/vxlint" GOPROXY=off GOTOOLCHAIN=local GOFLAGS= CGO_ENABLED=1 /usr/bin/time -f '%e %U %S %M' -o "$tf" timeout --signal=KILL 30m "$@" >"$base.out" 2>"$base.err")
         local rc=$?; local wall user sys rss; read -r wall user sys rss < <(tail -n1 "$tf" 2>/dev/null) || true
         local cg=0; [ -s "$peak" ] && cg=$(( $(cat "$peak") / 1024 ))
         jq -nc --arg a "$arm" --arg sc "seq$n" --argjson rnd "$r" --argjson rc "$rc" --argjson wall "${wall:-0}" --argjson cpu "$(echo "${user:-0} ${sys:-0}" | awk '{print $1+$2}')" --argjson rss "${rss:-0}" --argjson cg "$cg" '{round:$rnd,arm:$a,scenario:$sc,rc:$rc,wall:$wall,cpu:$cpu,rss_kb:$rss,cg_peak_kb:$cg,verdict:"",tests:0}' >>"$cells"

@@ -8,7 +8,7 @@ rows = [r for r in rows if not r.get("probe") and r["scenario"] != "prep" and no
 by = collections.defaultdict(dict)
 for r in rows:
     by[(r["scenario"], r["arm"])][r["round"]] = r
-arms = ["go", "vxgo", "vxnat", "vxsch"]
+arms = ["go", "vxgo", "vxnat", "vxsch", "vxnlx"]
 print("| scenario | arm | n | wall s | wall / go | cpu s | peak cgroup MiB | rss / go | verdict DIFF vs go | rc |\n|---|---|---|---|---|---|---|---|---|---|")
 for sc in ["cold", "warm", "empty", "edit"]:
     g = by.get((sc, "go"), {})

@@ -36,7 +36,7 @@ jobs:
           [ -n "$sha" ] || sha=$ref
           echo "sha=$sha" >>"$GITHUB_OUTPUT"
           GOBIN=$RUNNER_TEMP/bin go install "github.com/versatile-sh/vxc/test/cmd/vxtest@$sha"
-          GOBIN=$RUNNER_TEMP/bin go install "github.com/versatile-sh/vxc/lint/cmd/vxlint@$sha" || echo "vxlint did not build; the vxlint probe is skipped"
+          git clone -q https://github.com/versatile-sh/vxc.git "$RUNNER_TEMP/vxc-src" && git -C "$RUNNER_TEMP/vxc-src" checkout -q "$sha" && (cd "$RUNNER_TEMP/vxc-src/lint" && go build -o "$RUNNER_TEMP/bin/vxlint" ./cmd/vxlint) || echo "vxlint did not build; the vxlint arm is skipped"
           echo "vxtest built from vxc $sha"
       - uses: actions/upload-artifact@v4
         with:

@@ -20,12 +20,13 @@ declare -A bin
 names=(go)
 for kv in $arms_spec; do bin[${kv%%=*}]=${kv#*=}; names+=("${kv%%=*}"); done
 
-pairs=()
+pairs=(); skipped=0
 while read -r c; do
   p=$(git -C "$tree" rev-parse -q --verify "$c^" 2>/dev/null) || continue
   n=$(git -C "$tree" diff --name-only "$p" "$c" | wc -l)
   [ "$n" -le 60 ] || continue
   git -C "$tree" diff --name-only "$p" "$c" | grep -qE '\.go$' && git -C "$tree" diff --name-only "$p" "$c" | grep -vE '_test\.go$' | grep -qE '\.go$' || continue
+  if [ "$skipped" -lt "${OFFSET:-0}" ]; then skipped=$((skipped + 1)); continue; fi
   pairs+=("$c:$p")
   [ ${#pairs[@]} -ge "$ncommits" ] && break
 done < <(git -C "$tree" log --first-parent --no-merges --format=%H -n 200)
@@ -88,7 +89,8 @@ for pr in "${pairs[@]}"; do
       if [ "$v" = go ]; then run "$c" "$rnd" "$v" t go test -count=1 -short -json ./...
       else
         case $v in dyn*) gran=(-granularity test) ;; *) gran=() ;; esac
-        run "$c" "$rnd" "$v" t "${bin[$v]}" --since "$p" -no-cache "${gran[@]}" -- -short -json
+        run "$c" "$rnd" "$v" t "${bin[$v]}" --since "$p" -no-cache -trace "$out/raw/${c:0:8}-r$rnd-$v.trace.json" "${gran[@]}" -- -short -json
+        (cd "$tree" && env $(armenv "$v") GOCACHE="$work/gc-$v" VXTEST_CACHE="$work/vc-$v" GOMODCACHE="$GOMODCACHE" GOPROXY=off "${bin[$v]}" --since "$p" "${gran[@]}" -dry-run -- -short >"$out/raw/${c:0:8}-r$rnd-$v.plan.txt" 2>&1)
       fi
     done
   done

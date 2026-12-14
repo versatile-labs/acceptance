@@ -56,7 +56,7 @@
       "slug": "system",
       "kind": "map",
       "why": "Several peers (a release, a repository list, three workflows and two stores) with edges between them: a context map, not a chain.",
-      "label": "The system. A vxc release named vxaccept-shortsha, built from a vxc commit, supplies the tools. The repository list accept/repos.jsonl of the same commit pins 105 repositories. Three workflows read both: acceptance.yml lints and formats the 90 forks on self-hosted runners, vxaccept.yml checks that vxc finds what golangci-lint finds, and vxaccept-bench.yml measures speed and memory. The benchmark reads stored golangci-lint measurements from baselines and, with the parity run, writes results. Both folders are committed in this repository.",
+      "label": "The system. A vxc release named vxaccept-shortsha, built from a vxc commit, supplies the tools. The repository list accept/repos.jsonl of the same commit pins 105 repositories. Three workflows read both: acceptance.yml lints and formats the 90 forks, vxaccept.yml checks that vxc finds what golangci-lint finds, and vxaccept-bench.yml measures speed and memory. The benchmark reads stored golangci-lint measurements from baselines and, with the parity run, writes results. Both folders are committed in this repository.",
       "cols": 3,
       "gap": [
         90,
@@ -105,7 +105,7 @@
         {
           "id": "acc",
           "title": "acceptance",
-          "sub": "self-hosted",
+          "sub": "hosted runners",
           "rows": [
             "lint + fmt",
             "90 forks"

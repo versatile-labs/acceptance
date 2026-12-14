@@ -16,6 +16,7 @@ def load(name, file):
 
 imp = load("baseline_import", "baseline_import.py")
 look = load("baseline_lookup", "baseline_lookup.py")
+promote = load("result_promote", "result_promote.py")
 
 EPYC = {"cpuModel": "AMD EPYC 7763 64-Core Processor", "vcpus": 4, "ramMiB": 15983, "kernel": "7.0.0-1020-azure",
         "goMaxProcsEnv": 4}
@@ -53,7 +54,7 @@ class Import(unittest.TestCase):
         self.assertTrue((base / "timings/spf13__cobra.jsonl").exists())
         self.assertEqual(json.loads((base / "BASELINE.json").read_text())["sha256"], "g" * 64)
         res = self.root / "results/vxc-12345678/go1.27.3/top-test"
-        self.assertTrue((res / "records/spf13__cobra.jsonl").exists())
+        self.assertTrue((res / "records.jsonl").exists())
 
     def test_tagged_vxc_commit_is_named_by_its_version(self):
         imp.import_bench_records(self.root, [record("vxc", 1, 2.0)], 7, {"1234567890": "v0.4.0"}, self.sets)
@@ -86,6 +87,7 @@ class Import(unittest.TestCase):
             (d / "out").mkdir(parents=True)
             (d / "status.json").write_text(json.dumps({"vxcCommit": "1234567890", "class": "identical", "tag": "t"}))
             (d / "header.txt").write_text("go version go1.27.3 linux/amd64\ngolangci-lint build: go1.27.3 sha256 " + "g" * 64 + "\n")
+            (d / "out/comparison-vxc-migrate.json").write_text(json.dumps({"verdict": "identical", "run": run}))
             (d / "out/golangci.json").write_text(json.dumps({
                 "repo": "spf13/cobra", "commit": "abc", "inputs": {"harness": harness},
                 "tools": [{"name": "golangci-lint", "version": "golangci-lint has version 2.15.0"}],
@@ -98,6 +100,8 @@ class Import(unittest.TestCase):
         self.assertEqual(kept["lint"]["findings"][0]["rule"], "new")
         meta = json.loads((base / "BASELINE.json").read_text())
         self.assertEqual(meta["findingsConflicts"], [{"repo": "spf13/cobra", "kept": 20, "dropped": 10, "sameHarness": False}])
+        comps = (self.root / "results/vxc-12345678/go1.27.3/top-test/parity-comparisons.jsonl").read_text().splitlines()
+        self.assertEqual(sorted(json.loads(c)["comparison"]["run"] for c in comps), [10, 20])
 
     def test_stored_findings_are_byte_stable(self):
         self.assertEqual(imp.gzip_bytes(b"x"), imp.gzip_bytes(b"x"))
@@ -151,6 +155,56 @@ class Lookup(unittest.TestCase):
 
     def test_ram_is_compared_in_whole_gib(self):
         self.assertEqual(look.machine_key(dict(EPYC, ramMiB=15983)), look.machine_key(dict(EPYC, ramMiB=16010)))
+
+
+class Promote(unittest.TestCase):
+    M = "a" * 40
+
+    def cmp(self, files, behind=0, base=None):
+        return {"status": "ahead", "ahead_by": 2, "behind_by": behind, "merge_base": base or self.M,
+                "files": [{"filename": f} for f in files]}
+
+    def test_docs_and_release_notes_after_the_measured_commit_keep_the_result(self):
+        rel = promote.check(self.M, "v0.5.0", promote.ALLOWED,
+                            self.cmp(["docs/guide.md", "changes/v0.5.0.md", "CHANGELOG.md", "README.md"]), "b" * 40)
+        self.assertEqual(rel["measuredCommit"], self.M)
+        self.assertEqual(rel["commitsAfter"], 2)
+
+    def test_any_code_change_after_the_measured_commit_is_refused(self):
+        with self.assertRaises(SystemExit) as e:
+            promote.check(self.M, "v0.5.0", promote.ALLOWED, self.cmp(["docs/a.md", "cmd/vxlint/main.go"]), "b" * 40)
+        self.assertIn("cmd/vxlint/main.go", str(e.exception))
+
+    def test_a_tag_that_does_not_descend_from_the_measured_commit_is_refused(self):
+        with self.assertRaises(SystemExit):
+            promote.check(self.M, "v0.5.0", promote.ALLOWED, self.cmp(["docs/a.md"], behind=1, base="c" * 40), "b" * 40)
+
+    def test_a_file_moved_out_of_docs_is_refused(self):
+        cmp = self.cmp([])
+        cmp["files"] = [{"filename": "docs/x.go", "previous_filename": "lint/x.go"}]
+        with self.assertRaises(SystemExit):
+            promote.check(self.M, "v0.5.0", promote.ALLOWED, cmp, "b" * 40)
+
+    def test_a_bump_of_vxc_own_module_versions_is_allowed(self):
+        cmp = self.cmp(["CHANGELOG.md"])
+        cmp["files"].append({"filename": "bench/go.mod", "patch": "@@ -1 +1 @@\n-\tgithub.com/versatile-sh/vxc/kit v0.1.0\n+\tgithub.com/versatile-sh/vxc/kit v0.4.0"})
+        cmp["files"].append({"filename": "go.work", "patch": "-\tgithub.com/versatile-sh/vxc/fmt v0.1.0 => ../fmt\n+\tgithub.com/versatile-sh/vxc/fmt v0.4.0 => ../fmt"})
+        self.assertEqual(promote.check(self.M, "v0.4.0", promote.ALLOWED, cmp, "b" * 40)["tag"], "v0.4.0")
+
+    def test_a_third_party_dependency_change_is_refused(self):
+        cmp = self.cmp([])
+        cmp["files"] = [{"filename": "lint/go.mod", "patch": "-\tgolang.org/x/tools v0.30.0\n+\tgolang.org/x/tools v0.31.0"}]
+        with self.assertRaises(SystemExit):
+            promote.check(self.M, "v0.4.0", promote.ALLOWED, cmp, "b" * 40)
+
+    def test_later_imports_of_a_promoted_commit_go_to_the_release_folder(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            d = root / "results/vxc-v0.5.0/go1.27.3/top"
+            d.mkdir(parents=True)
+            (d / "RESULT.json").write_text(json.dumps({"vxcCommit": "1234567890", "release": {
+                "tag": "v0.5.0", "measuredCommit": "1234567890"}}))
+            self.assertEqual(imp.promoted(root), {"1234567890": "v0.5.0"})
 
 
 if __name__ == "__main__":

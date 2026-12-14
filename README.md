@@ -12,7 +12,7 @@
   <a href="#development-and-tests">Development</a>
 </p>
 
-Private. Compares vxc, a fast Go linter and formatter suite, with golangci-lint v2.15.0 on the most-starred Go repositories at pinned commits: do they find the same things, and how much faster and lighter is vxc.
+Compares vxc, a fast Go linter and formatter suite, with golangci-lint v2.15.0 on the most-starred Go repositories at pinned commits: do they find the same things, and how much faster and lighter is vxc.
 
 <a id="what-it-is"></a>
 
@@ -25,7 +25,7 @@ Three GitHub Actions workflows, fed by a vxc release and a pinned repository lis
 
 | Workflow | Answers | Runs on | Details |
 |---|---|---|---|
-| `acceptance.yml` | Do lint and fmt agree over the 90 forks? | self-hosted | [acceptance](docs/acceptance.md) |
+| `acceptance.yml` | Do lint and fmt agree over the 90 forks? | GitHub-hosted | [acceptance](docs/acceptance.md) |
 | `vxaccept.yml` | Does vxc report the same findings? | GitHub-hosted | [vxaccept](docs/vxaccept.md) |
 | `vxaccept-bench.yml` | How much faster and lighter, fairly measured? | GitHub-hosted | [bench](docs/bench.md) |
 | `platform-smoke.yml` | Same output on macOS and arm64? | GitHub-hosted | [platform smoke](docs/platform-smoke.md) |
@@ -54,7 +54,7 @@ Inputs: a vxc release `vxaccept-<shortsha>` with the tools, and `accept/repos.js
   <img src="docs/assets/diagram-decision-light.svg" alt="How a bench job decides. It looks up stored golangci-lint lines from the same machine. With three or more it measures only vxc and compares against their median. With fewer it measures both tools and adds new lines to the baseline. Both paths end in a result." width="100%">
 </picture>
 
-5. Results land in `results/` per vxc version, and `results/HISTORY.md` compares versions against the same baseline ([baselines](docs/baselines.md)).
+5. Each run pushes its measurements to a `data/<kind>-<run id>` branch to open as a pull request; results land in `results/` per vxc version, a result measured at a commit is promoted to its release when only docs changed after it, and `results/HISTORY.md` compares versions against the same baseline ([baselines](docs/baselines.md)).
 
 <a id="quick-start"></a>
 

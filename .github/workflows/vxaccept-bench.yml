@@ -163,7 +163,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
-      contents: read
+      contents: write
       actions: read
     steps:
       - uses: actions/checkout@v4
@@ -187,6 +187,7 @@ jobs:
             "$RUNNER_TEMP/parity" \
             "$PARITY_RUN_ID"
       - name: aggregate
+        id: aggregate
         env:
           PRESET: ${{ inputs.config_preset }}
         run: |
@@ -200,7 +201,7 @@ jobs:
             --plan records/vxbench-plan/plan.json \
             "${parity[@]}" \
             --meta "$RUNNER_TEMP/tools/META.json" \
-            --out results \
+            --out run-out \
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
       - name: standalone tool summary
         if: inputs.config_preset != ''
@@ -209,14 +210,17 @@ jobs:
         run: |
           python3 scripts/vxaccept/bench-staticcheck.py \
             --records records \
-            --aggregate results/bench-summary.json \
-            --out results \
+            --aggregate run-out/bench-summary.json \
+            --out run-out \
             --preset "$PRESET" \
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          cat "results/$PRESET-report.md" >>"$GITHUB_STEP_SUMMARY"
+          cat "run-out/$PRESET-report.md" >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: vxbench-results
-          path: results
+          path: run-out
           retention-days: 30
+      - name: commit the measurements to a data branch
+        if: ${{ !cancelled() && steps.aggregate.outcome == 'success' }}
+        run: scripts/vxaccept/data-branch.sh bench run-out

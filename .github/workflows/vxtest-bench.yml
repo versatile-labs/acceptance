@@ -112,7 +112,7 @@ jobs:
           SHORT: ${{ inputs.short && '1' || '0' }}
           JOB_BUDGET_MIN: ${{ inputs.job_budget_min }}
           MODE: ${{ inputs.mode }}
-          VARIANTS: 'go go;vxlint go;vxlint native'
+          VARIANTS: 'default go;go go;vxlint go'
           REFS: 'on'
           PARITY: '0'
         run: |

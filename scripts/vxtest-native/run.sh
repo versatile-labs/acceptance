@@ -52,7 +52,7 @@ exec $realgo "\$@"
 SH
 chmod +x "$shim/go"
 
-arms=(go vxgo vxnat vxsch vxnlx)
+read -r -a arms <<<"${ARMS:-go vxgo vxnat vxsch vxnlx}"
 buildmode() { case $1 in vxgo) echo go ;; vxnat) echo native ;; vxsch) echo scheduled ;; vxnlx) echo "native -vet-engine vxlint" ;; esac; }
 
 run() { # round arm scenario cmd...
@@ -83,14 +83,16 @@ cmd() { # arm selection(all|since) [scenario]
 for ((rnd = 1; rnd <= rounds; rnd++)); do
   k=$(( (rnd - 1) % ${#arms[@]} ))
   order=("${arms[@]:k}" "${arms[@]:0:k}")
-  (( rnd % 2 == 0 )) && order=("${order[4]}" "${order[3]}" "${order[2]}" "${order[1]}" "${order[0]}")
+  if (( rnd % 2 == 0 )); then rev=(); for ((i = ${#order[@]} - 1; i >= 0; i--)); do rev+=("${order[i]}"); done; order=("${rev[@]}"); fi
   for a in "${order[@]}"; do
     rm -rf "$work/gc-$a" "$work/vc-$a"; mkdir -p "$work/gc-$a" "$work/vc-$a"
     co "$commit"
     run "$rnd" "$a" cold $(cmd "$a" all cold)
     run "$rnd" "$a" warm $(cmd "$a" all warm)
-    if [ "$a" = go ]; then (cd "$tree" && GOCACHE=$work/gc-$a go clean -testcache); else rm -rf "$work/vc-$a" "$work/gc-$a/vxtest"; mkdir -p "$work/vc-$a"; fi
-    run "$rnd" "$a" empty $(cmd "$a" all empty)
+    if [ "${EMPTY:-0}" = 1 ]; then
+      if [ "$a" = go ]; then (cd "$tree" && GOCACHE=$work/gc-$a go clean -testcache); else rm -rf "$work/vc-$a" "$work/gc-$a/vxtest"; mkdir -p "$work/vc-$a"; fi
+      run "$rnd" "$a" empty $(cmd "$a" all empty)
+    fi
     if [ -n "$child" ]; then
       co "$parent"; run "$rnd" "$a" prep $(cmd "$a" all)
       co "$child"; run "$rnd" "$a" edit $(cmd "$a" since)

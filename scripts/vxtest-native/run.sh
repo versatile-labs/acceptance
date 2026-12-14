@@ -101,6 +101,7 @@ done
 if [ -n "$parent" ]; then
   for pa in vxnat:go vxnat:vxlint vxsch:go; do
     a=${pa%%:*}; eng=${pa##*:}; tag=$a-$eng
+    [ "$eng" = vxlint ] && [ ! -x "$(dirname "$vx")/vxlint" ] && { log "probe $tag skipped: no vxlint binary"; continue; }
     for sc in cold edit; do
       rm -rf "$work/gc-$a" "$work/vc-$a"; mkdir -p "$work/gc-$a" "$work/vc-$a"
       sp=$out/raw/spawns-$tag-$sc.txt; : >"$sp"

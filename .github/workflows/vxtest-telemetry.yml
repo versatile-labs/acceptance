@@ -1,0 +1,55 @@
+name: vxtest-telemetry
+on:
+  workflow_dispatch:
+    inputs:
+      vxc_ref:
+        description: 'Ref of versatile-sh/vxc to build vxtest and vxlint from'
+        default: 'telemetry/285-phases'
+      repo:
+        description: 'owner/name with its pin in scripts/vxtest-native/repos.tsv'
+        default: 'uber-go/zap'
+      rounds:
+        description: 'Rounds'
+        default: '3'
+permissions:
+  contents: read
+jobs:
+  telemetry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: build vxtest and vxlint
+        id: b
+        run: |
+          ref='${{ inputs.vxc_ref }}'
+          sha=$(git ls-remote https://github.com/versatile-sh/vxc.git "refs/heads/$ref" "refs/tags/$ref" | awk 'NR==1{print $1}')
+          [ -n "$sha" ] || sha=$ref
+          echo "sha=$sha" >>"$GITHUB_OUTPUT"
+          git clone -q https://github.com/versatile-sh/vxc.git "$RUNNER_TEMP/vxc-src"
+          git -C "$RUNNER_TEMP/vxc-src" checkout -q "$sha"
+          mkdir -p "$RUNNER_TEMP/bin"
+          (cd "$RUNNER_TEMP/vxc-src/test" && go build -o "$RUNNER_TEMP/bin/vxtest" ./cmd/vxtest)
+          (cd "$RUNNER_TEMP/vxc-src/lint" && go build -o "$RUNNER_TEMP/bin/vxlint" ./cmd/vxlint) || echo "vxlint did not build"
+          echo "vxtest built from vxc $sha"
+      - name: free disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+      - name: telemetry
+        env:
+          VXTEST_BIN: ${{ runner.temp }}/bin/vxtest
+          OUT: ${{ runner.temp }}/tel-out
+          WORK: ${{ runner.temp }}/tel-work
+        run: |
+          commit=$(awk -F'\t' -v r='${{ inputs.repo }}' '$1==r {print $2}' scripts/vxtest-native/repos.tsv)
+          scripts/vxtest-native/telemetry.sh '${{ inputs.repo }}' "$commit" '${{ inputs.rounds }}'
+          cat "$OUT/telemetry.md" >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: telemetry-${{ inputs.rounds }}
+          path: ${{ runner.temp }}/tel-out
+          retention-days: 14

@@ -9,7 +9,7 @@ mkdir -p "$out" "$work"
 export GOTOOLCHAIN=local
 if [[ $r == faults:* ]]; then
   repo=${r#faults:}
-  sha=$(git ls-remote https://github.com/versatile-sh/vxc.git refs/heads/chore/544-guard-bench | awk 'NR==1{print $1}')
+  sha=$(git ls-remote https://github.com/versatile-sh/vxc.git refs/heads/chore/544-guard-bench2 | awk 'NR==1{print $1}')
   git clone -q https://github.com/versatile-sh/vxc.git "$work/vxc"
   git -C "$work/vxc" checkout -q "$sha"
   dir=$work/real/${repo#*/}

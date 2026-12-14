@@ -68,9 +68,9 @@ jobs:
         run: |
           curl -fsSL "https://raw.githubusercontent.com/versatile-sh/vxc/$SHA/accept/repos.jsonl" -o repos.jsonl
           list=scripts/vxtest-bench/repos.txt
-          [ '${{ inputs.mode }}' = vet ] && list=scripts/vxtest-bench/vet-repos.tsv
+          [ '${{ inputs.mode }}' = vet ] || [ '${{ inputs.mode }}' = rss ] && list=scripts/vxtest-bench/vet-repos.tsv
           [ '${{ inputs.mode }}' = parity ] && list=scripts/vxtest-bench/parity-repos.tsv
-          scripts/vxtest-bench/plan.sh repos.jsonl "$list" '${{ inputs.repos }}' '${{ inputs.exclude }}' '${{ inputs.reps }}' '${{ inputs.mode }}' >plan.json
+          scripts/vxtest-bench/plan.sh repos.jsonl "$list" '${{ inputs.repos }}' '${{ inputs.exclude }}' '${{ inputs.reps }}' "$([ '${{ inputs.mode }}' = rss ] && echo vet || echo '${{ inputs.mode }}')" >plan.json
           echo "count=$(jq -r .count plan.json)" >>"$GITHUB_OUTPUT"
           echo "matrix=$(jq -c .matrix plan.json)" >>"$GITHUB_OUTPUT"
           jq -r '"repositories: \(.count), reps: \(.reps), jobs: \(.matrix.include | length)"' plan.json
@@ -117,6 +117,7 @@ jobs:
           PARITY: '0'
         run: |
           chmod +x "$VXTEST_BIN" "$RUNNER_TEMP/vxbin/vxlint" 2>/dev/null || true
+          if [ "$MODE" = rss ]; then scripts/vxtest-bench/rss-profile.sh '${{ matrix.r }}' '${{ matrix.c }}' . ./...; exit 0; fi
           scripts/vxtest-bench/cell.sh '${{ matrix.r }}' '${{ matrix.c }}' '${{ matrix.rep }}'
       - uses: actions/upload-artifact@v4
         if: always()

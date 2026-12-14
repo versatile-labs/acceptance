@@ -77,7 +77,7 @@ jobs:
           WORK: ${{ runner.temp }}/ab-work
           CHILD_OVERRIDE: ${{ inputs.child }}
         run: |
-          chmod +x "$VXTEST_BIN" "$(dirname "$VXTEST_BIN")/vxlint"
+          chmod +x "$VXTEST_BIN"; [ -f "$(dirname "$VXTEST_BIN")/vxlint" ] && chmod +x "$(dirname "$VXTEST_BIN")/vxlint"; true
           scripts/vxtest-native/run.sh '${{ matrix.r }}' '${{ matrix.c }}' '${{ inputs.rounds }}'
           cat "$OUT/summary.md" >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4

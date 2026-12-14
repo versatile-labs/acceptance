@@ -16,8 +16,7 @@ for a in 1 2 3; do git -C "$tree" fetch -q --depth 50 origin "$commit" && break;
 git -C "$tree" checkout -q -f FETCH_HEAD || exit 1
 (cd "$tree" && for a in 1 2 3; do go mod download >/dev/null 2>&1 && break; sleep 3; done)
 export GOPROXY=off
-(cd "$here/proccensus" && go build -o "$work/proccensus" .) || exit 1
-census=$work/proccensus
+(cd "$here/acctwatch" && go build -o "$work/acctwatch" .) || exit 1
 log "repo=$repo kernel=$(uname -r) cpus=$(nproc) go=$(go env GOVERSION)"
 
 rm -rf "$work/gc-warm"; mkdir -p "$work/gc-warm"
@@ -37,11 +36,18 @@ one() { # round arm scenario
   if [ "$a" = go ]; then cmdv=(go test -short -json ./...); else cmdv=("$vx" -build $(mode "$a") --trace "$b.trace.json" --all -- -short -json); fi
   mkdir -p "$b.debug"
   local s e
+  sudo -n "$work/acctwatch" "$b.pacct" "$b.acct.jsonl" 2>"$b.acct.err" &
+  local aw=$!
+  sleep 0.4
   s=$(date +%s.%N)
-  (cd "$tree" && env "PATH=$PATH" "HOME=$HOME" "GOCACHE=$gc" "VXTEST_CACHE=$vc" "GOMODCACHE=$GOMODCACHE" "VXTEST_VXLINT=$(dirname "$vx")/vxlint" "VXTEST_PHASES=$b.phases.tsv" "VXC_DEBUG=cpu,heap" "VXC_DEBUG_DIR=$b.debug" GOPROXY=off GOTOOLCHAIN=local GOFLAGS= CGO_ENABLED=1 "$census" "$b.census.jsonl" -- "${cmdv[@]}" >"$b.out" 2>"$b.err")
+  (cd "$tree" && env "PATH=$PATH" "HOME=$HOME" "GOCACHE=$gc" "VXTEST_CACHE=$vc" "GOMODCACHE=$GOMODCACHE" "VXTEST_VXLINT=$(dirname "$vx")/vxlint" "VXTEST_PHASES=$b.phases.tsv" "VXTEST_SPAWNTRACE_LOG=1" "VXC_DEBUG=cpu,heap" "VXC_DEBUG_DIR=$b.debug" GOPROXY=off GOTOOLCHAIN=local GOFLAGS= CGO_ENABLED=1 bash -c 'echo $$ >"$0"; exec "$@"' "$b.rootpid" "${cmdv[@]}" >"$b.out" 2>"$b.err")
   local rc=$?
   e=$(date +%s.%N)
+  sleep 0.4
+  sudo -n kill -TERM "$aw" 2>/dev/null; wait "$aw" 2>/dev/null
+  sudo -n chmod 644 "$b.acct.jsonl" "$b.pacct" 2>/dev/null
   echo "$(echo "$e - $s" | bc) $rc" >"$b.wall"
+  grep -hiE 'spawn tracer|trace incomplete|incomplete' "$b.err" | sort | uniq -c >"$b.tracer"
   gzip -f "$b.out" 2>/dev/null
   log "r$rnd $a $sc rc=$rc wall=$(cut -d' ' -f1 "$b.wall")"
 }

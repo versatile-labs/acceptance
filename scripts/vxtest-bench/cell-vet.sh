@@ -65,7 +65,7 @@ measure() {
   local sc=$1 variant=$2 build=$3 vet=$4 tag=$5; shift 6
   local base=$out/raw/$sc-$variant-$build-$vet tf=$work/time.out peak=$work/m.peak ev=$work/m.ev
   lockon
-  rm -f "$tf" "$peak" "$ev"
+  rm -f "$tf" "$peak" "$peak.anon" "$ev"
   sync; echo 3 | sudo -n tee /proc/sys/vm/drop_caches >/dev/null 2>&1
   local busy_pre busy_post w
   for w in 1 2 3 4 5 6; do busy_pre=$(foreign); [ -z "$busy_pre" ] && break; sleep 10; done
@@ -76,11 +76,12 @@ measure() {
   local busy=0; [ -n "$busy_pre$busy_post" ] && busy=1
   local wall user sys rss
   read -r wall user sys rss < <(tail -n1 "$tf" 2>/dev/null) || true
-  local cg=0; [ -s "$peak" ] && cg=$(( $(cat "$peak") / 1024 ))
+  local cg=0 anon=0 file=0; [ -s "$peak" ] && cg=$(( $(cat "$peak") / 1024 ))
+  [ -s "$peak.anon" ] && read -r anon file <"$peak.anon"; anon=$(( ${anon:-0} / 1024 )); file=$(( ${file:-0} / 1024 ))
   jq -nc --arg sc "$sc" --arg variant "$variant" --arg build "$build" --arg vet "$vet" --arg tag "$tag" --arg repo "$repo" --argjson rep "$rep" --argjson rc "$rc" \
-    --argjson wall "${wall:-0}" --argjson user "${user:-0}" --argjson sys "${sys:-0}" --argjson rss "${rss:-0}" --argjson cg "$cg" --arg mem "$memsrc" --argjson busy "$busy" --arg bp "$busy_pre" --arg bq "$busy_post" \
+    --argjson wall "${wall:-0}" --argjson user "${user:-0}" --argjson sys "${sys:-0}" --argjson rss "${rss:-0}" --argjson cg "$cg" --argjson anon "$anon" --argjson file "$file" --arg mem "$memsrc" --argjson busy "$busy" --arg bp "$busy_pre" --arg bq "$busy_post" \
     --arg tail "$(tail -n 4 "$base.$tag.err" | cut -c1-400)" \
-    '{repo:$repo,rep:$rep,scenario:$sc,variant:$variant,build:$build,vet:$vet,tag:$tag,status:"ok",rc:$rc,wall:$wall,cpu:($user+$sys),rss_kb:$rss,cg_peak_kb:$cg,mem_method:$mem,busy:$busy,busy_pre:$bp,busy_post:$bq,timeout:($rc==137 or $rc==124),stderr_tail:$tail}' >>"$cells"
+    '{repo:$repo,rep:$rep,scenario:$sc,variant:$variant,build:$build,vet:$vet,tag:$tag,status:"ok",rc:$rc,wall:$wall,cpu:($user+$sys),rss_kb:$rss,cg_peak_kb:$cg,cg_anon_kb:$anon,cg_file_kb:$file,mem_method:$mem,busy:$busy,busy_pre:$bp,busy_post:$bq,timeout:($rc==137 or $rc==124),stderr_tail:$tail}' >>"$cells"
   gzip -f "$base.$tag.out" 2>/dev/null
   log "$sc $variant build=$build vet=$vet $tag rc=$rc wall=${wall:-?}"
   lockoff

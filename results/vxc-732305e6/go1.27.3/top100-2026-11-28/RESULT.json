@@ -1,0 +1,31 @@
+{
+  "go": "go1.27.3",
+  "repoSet": "top100-2026-11-28",
+  "sources": [
+    {
+      "kind": "vxaccept",
+      "run": 47907560397
+    },
+    {
+      "kind": "vxaccept",
+      "run": 47907626940
+    },
+    {
+      "kind": "vxaccept",
+      "run": 47916049615
+    },
+    {
+      "kind": "vxaccept-bench",
+      "run": 47907593179,
+      "url": "https://github.com/versatile-labs/acceptance/actions/runs/47907593179"
+    },
+    {
+      "kind": "vxaccept-bench",
+      "run": 47916430849,
+      "url": "https://github.com/versatile-labs/acceptance/actions/runs/47916430849"
+    }
+  ],
+  "tag": "vxaccept-732305e6",
+  "vxcCommit": "732305e618371c2fd6c6e81c09c9a9b5379d0ce4",
+  "vxlintSha256": "2f2868c5da6cac3173f2b18023ce790fe7b951d34b20e40387dadb965769e22f"
+}

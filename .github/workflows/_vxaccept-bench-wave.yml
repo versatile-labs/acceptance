@@ -36,7 +36,7 @@ jobs:
   chunk_1:
     if: inputs.chunk1 != '{"include":[]}' && inputs.chunk1 != ''
     name: r${{ inputs.run_num }} ${{ matrix.r }} (${{ matrix.k }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 360
     strategy:
       fail-fast: false
@@ -78,7 +78,7 @@ jobs:
           TOOLS: ${{ runner.temp }}/tools
           OUT: ${{ runner.temp }}/vxbench-out
           WORK_ROOT: ${{ runner.temp }}/vxbench-work
-          RUNNER_LABEL: ubuntu-latest
+          RUNNER_LABEL: ubuntu-26.04
           PHASE_TIMEOUT_MIN: '140'
           TOOL_BUDGET_MIN: '145'
           BENCH_REPO: ${{ matrix.r }}
@@ -97,7 +97,7 @@ jobs:
     needs: chunk_1
     if: ${{ !cancelled() && inputs.chunk2 != '{"include":[]}' && inputs.chunk2 != '' }}
     name: r${{ inputs.run_num }} ${{ matrix.r }} (${{ matrix.k }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 360
     strategy:
       fail-fast: false
@@ -139,7 +139,7 @@ jobs:
           TOOLS: ${{ runner.temp }}/tools
           OUT: ${{ runner.temp }}/vxbench-out
           WORK_ROOT: ${{ runner.temp }}/vxbench-work
-          RUNNER_LABEL: ubuntu-latest
+          RUNNER_LABEL: ubuntu-26.04
           PHASE_TIMEOUT_MIN: '140'
           TOOL_BUDGET_MIN: '145'
           BENCH_REPO: ${{ matrix.r }}
@@ -158,7 +158,7 @@ jobs:
     needs: [chunk_1, chunk_2]
     if: ${{ !cancelled() && inputs.chunk3 != '{"include":[]}' && inputs.chunk3 != '' }}
     name: r${{ inputs.run_num }} ${{ matrix.r }} (${{ matrix.k }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 360
     strategy:
       fail-fast: false
@@ -200,7 +200,7 @@ jobs:
           TOOLS: ${{ runner.temp }}/tools
           OUT: ${{ runner.temp }}/vxbench-out
           WORK_ROOT: ${{ runner.temp }}/vxbench-work
-          RUNNER_LABEL: ubuntu-latest
+          RUNNER_LABEL: ubuntu-26.04
           PHASE_TIMEOUT_MIN: '140'
           TOOL_BUDGET_MIN: '145'
           BENCH_REPO: ${{ matrix.r }}

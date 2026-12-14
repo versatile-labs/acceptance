@@ -1,88 +1,101 @@
-# acceptance
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-hero-dark.svg">
+    <img src="docs/assets/banner-hero-light.svg" alt="acceptance: Does vxc match golangci-lint, and how much faster? Parity and fair speed on the most-starred Go repositories." width="100%">
+  </picture>
+</p>
 
-Private. Runs `golangci-lint` v2.15.0 and `vxc lint` / `vxc fmt` over the 90 forked Go repositories in `versatile-labs` and compares them.
+<p align="center">
+  <b><a href="#quick-start">Quick start</a></b> &nbsp;·&nbsp;
+  <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
+  <a href="#docs">Docs</a> &nbsp;·&nbsp;
+  <a href="#development-and-tests">Development</a>
+</p>
 
-- Run: `gh workflow run acceptance.yml -R versatile-labs/acceptance -f repos='^(spf13|ollama)/' -f vxc_tag=vxc-72848924` (empty `repos` = all 90).
-- Tools come from the release `vxc-<shortsha>` (vxc, vxc-typed, golangci-lint built with go1.27.3, SHA256SUMS). Go 1.27.3 with `GOTOOLCHAIN=auto` for every repository, so a go.mod that needs a newer Go gets the same toolchain for both tools. The vxfmt config is written beside the golangci-lint config. A config with no formatter gives fmt `N/A`; a config with a custom plugin gives `LIMIT` (known limit, not counted).
-- Jobs run on `[self-hosted, vxc-accept]` ephemeral runners; `scripts/runner-loop.sh` mints a JIT config per job.
-- Per-repo logic: `scripts/run-one.sh`; the report: `scripts/aggregate.sh` (every DIFF and ERROR listed).
+Private. Compares vxc, a fast Go linter and formatter suite, with golangci-lint v2.15.0 on the most-starred Go repositories at pinned commits: do they find the same things, and how much faster and lighter is vxc.
 
-## vxaccept
+<a id="what-it-is"></a>
 
-A second, separate workflow, `vxaccept.yml`, runs vxc's own acceptance harness (`vxaccept`, from vxc's `bench/cmd/vxaccept` and `accept/`) on GitHub-hosted `ubuntu-latest` runners: golangci-lint 2.15.0 against vxc reading the `.golangci.yml` (`vxc-readthrough`) and vxc after `vxc migrate` (`vxc-migrate`), on the repositories pinned in that vxc commit's `accept/repos.jsonl`. It changes none of the workflows, scripts or releases above; its files are `.github/workflows/vxaccept.yml` and `scripts/vxaccept/`, and its releases are tagged `vxaccept-<shortsha>`.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-what-it-is-dark.svg">
+  <img src="docs/assets/section-what-it-is-light.svg" alt="What it is" width="100%">
+</picture>
 
-- Release: `VXC_SRC=<vxc checkout> TMPDIR=<dir> scripts/vxaccept/release.sh <vxc commit>` (Go 1.27.3) builds `vxc`, `vxc-typed`, `vxlint`, `vxfmt` and `vxaccept` with `CGO_ENABLED=0 -trimpath -buildvcs=true` (so `go version -m` shows the commit; when the commit has `bench/go.work`, `vxaccept` is built separately with `GOWORK=<src>/bench/go.work` and untracked `go.work.sum` files created by `go` are ignored by the clean-tree check), packs the commit's `accept/` folder as `accept.tar.gz`, writes `META.json` and `SHA256SUMS`, and publishes the pre-release `vxaccept-<shortsha>`. golangci-lint is not in the release: the `plan` job builds 2.15.0 from source with go1.27.3 (`scripts/vxaccept/golangci.sh`, `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0`, checked by the Go checksum database) and hands the same binary to every job as the artifact `golangci-lint-go1.27.3`. The upstream release binary is built with go1.27.0, which cannot read go1.27.3 export data (go.dev/issue/81188), so its type-aware revive rules report nothing. The job header records the Go version it was built with.
-- Run: `gh workflow run vxaccept.yml -R versatile-labs/acceptance -f vxc_tag=vxaccept-<shortsha> -f repos='^(junegunn/fzf|labstack/echo|spf13/cobra)$'` (empty `repos` = every repository that is not excluded). `baseline` names a local run under `accept/results/` of that commit to compare with. `exclude` leaves out the repositories that match its regex, for example the slowest ones run on another machine at the same time: run `scripts/vxaccept/cell.sh header|side <side>|compare <repo>` there with the same release (`scripts/vxaccept/tools.sh`) and `GOLANGCI_BIN` set to the run's `golangci-lint-go1.27.3` artifact, put each cell's folder next to the downloaded artifacts as `vxaccept-<owner>__<name>/`, and run `scripts/vxaccept/aggregate.sh` over all of them with a plan of every repository. Such cells carry `ranOn: local` and the summary lists them.
-- Jobs: `plan` builds the matrix from `accept/repos.jsonl` of the release (large repositories first, with a disk cleanup); one job per repository, 15 at a time (the org shares 20 hosted jobs with the other workflows), runs `scripts/vxaccept/cell.sh` as separate steps: `header`, then one step per side with `vxaccept side` (`golangci`, `vxc-readthrough`, `vxc-migrate`, each `continue-on-error`, so a failing side never stops the others), then `compare`, the only step that decides the verdict; `aggregate` runs `vxaccept all -reuse -reuse-failed` over the downloaded side outputs (`scripts/vxaccept/aggregate.sh`), so `summary.json` and `report.md` are the harness's own, with that commit's `known-differences.jsonl` and `causes.jsonl`.
-- Results: the artifact `vxaccept-results` holds `summary.json`, `report.md`, `runs.json` (one entry per job: class, reason, wall time, artifact link), `infra-failed.json` and `vs-baseline.md` (verdicts against the local run); `vs-baseline.md` is also the run's summary page.
+Three GitHub Actions workflows, fed by a vxc release and a pinned repository list. Every golangci-lint measurement is committed with its machine, so it can be reused and rerun instead of repeated.
 
-### Classes
+| Workflow | Answers | Runs on | Details |
+|---|---|---|---|
+| `acceptance.yml` | Do lint and fmt agree over the 90 forks? | self-hosted | [acceptance](docs/acceptance.md) |
+| `vxaccept.yml` | Does vxc report the same findings? | GitHub-hosted | [vxaccept](docs/vxaccept.md) |
+| `vxaccept-bench.yml` | How much faster and lighter, fairly measured? | GitHub-hosted | [bench](docs/bench.md) |
+| `platform-smoke.yml` | Same output on macOS and arm64? | GitHub-hosted | [platform smoke](docs/platform-smoke.md) |
 
-Each side gets its own class in `sides/<side>.status.json` (also under `ci` in its side JSON and in the job summary): `ok`, `crash` (the tool exited with a failure or panicked), `timeout`, `OOM` or `environment` (missing C header, network, disk, a clone that failed, a side that did not run), with its exit code, wall time, CPU time, peak RSS and number of findings. The cell then gets one class in its `status.json`: `identical`, `known`, `real difference`, `missing C header`, `environment`, `tool crash`, `timeout` or `OOM`. `timeout` (the cell's 330 minute budget, a side's share of it, or the harness's 90 minute step limit), `OOM` (the kernel OOM killer, or a step killed by a signal) and an `environment` failure with no comparison are infra-failed: they are left out of `summary.json`, listed in `infra-failed.json` and at the end of `report.md`, and never counted as a verdict. `known` is a cell whose every difference is a known one or an accepted cause of the vxc commit's `accept/causes.jsonl` (the same failure on both sides, a package the runner cannot load, a linter v1 never had); it is its own class, never `identical`. A job is red for every cell class except `identical`, `known` and `real difference`. The aggregate exits 1 when any repository has a difference nothing explains (verdict `different`).
+Inputs: a vxc release `vxaccept-<shortsha>` with the tools, and `accept/repos.jsonl` of vxc (surveyed 2026-11-28, vxc commit `9e1ed8f4`, 105 pinned repositories).
 
-The aggregate adds a robustness table per tool (how many repositories each side ran clean, crashed, timed out, went OOM or failed on the environment) and a table of the repositories where one tool completes and the other fails, in both directions (for example golangci-lint failing to type-check where vxc completes).
+<a id="how-it-works"></a>
 
-Timings in `vxaccept.yml` are from the same runner, run sequentially (`golangci` first, then `vxc` with warm caches): they are not a speed comparison. Use `vxaccept-bench.yml` for fair speed and memory measurements.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-how-it-works-dark.svg">
+  <img src="docs/assets/section-how-it-works-light.svg" alt="How it works" width="100%">
+</picture>
 
-### Fair speed and memory benchmark (`vxaccept-bench.yml`)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagram-system-dark.svg">
+  <img src="docs/assets/diagram-system-light.svg" alt="The system. A vxc release named vxaccept-shortsha supplies the tools and the repository list pins 105 repositories. Three workflows read both: acceptance lints and formats the 90 forks, vxaccept checks that vxc finds what golangci-lint finds, and vxaccept-bench measures speed and memory. The benchmark reads stored golangci-lint measurements from baselines, adds to them, and writes results. Both folders are committed in this repository." width="100%">
+</picture>
 
-`vxaccept-bench.yml` measures wall time, CPU time and peak memory of the whole process tree (cgroup v2 `memory.peak`, page cache included; the largest single-process RSS from `/usr/bin/time -v` is kept next to it) with separate GitHub-hosted `ubuntu-latest` jobs per repository × tool × run, reusing the same `vxaccept-<shortsha>` release assets and building `golangci-lint` 2.15.0 from source with Go 1.27.3:
+1. A vxc commit is built into the release `vxaccept-<shortsha>` ([release](docs/vxaccept.md#release)).
+2. `vxaccept.yml` runs golangci-lint and vxc on each repository and compares the findings ([parity](docs/vxaccept.md)).
+3. `vxaccept-bench.yml` measures cold, edit and noop runs per repository, in waves, with cgroup memory and A/A noise bands ([bench](docs/bench.md)).
+4. Next step, not wired yet: each bench job decides from the committed baselines of the same machine:
 
-- **Inputs:** `vxc_tag` (required), `repos` (regex, empty = all), `exclude` (regex), `runs` (2 to 5, default 3), `parity_run_id` (optional `vxaccept.yml` run ID to validate findings against; auto-discovered if omitted), `debug`.
-- **Isolation and caches:** `go mod download` (and any `GOTOOLCHAIN` download) runs identically outside the timing on both sides; the timed runs then use `GOPROXY=off` and a pinned `GOTOOLCHAIN` (`local`, or the exact toolchain already downloaded), so a missing module fails on the spot instead of costing one side network time. An offline package-graph preflight runs outside timing, using a disposable build cache and the pinned config. The cold phase starts with empty build and result caches. The edited phase adds one deterministic Go declaration to a compiled, tracked file. The unchanged phase immediately repeats the edited run on that tool's caches. The archive contains the workload fingerprint and edit identity; a measured command must not change the tree. V2 configs use yq v4 for settings. A v1 configuration needs a separate equivalence gate.
-- **Process tree and delegation:** every timed command runs in its own cgroup v2 scope (`systemd-run --scope`), so memory covers `vxlint` plus the `golangci-lint` it spawns when it delegates. Each timed VXC command uses a scoped executable probe. The record and archived trace count peer invocations and distinguish `run` from version and inventory calls. Native results have zero peer calls. Fallback includes at least one peer lint run and is summarized separately. A probe-only or mixed phase has no ratio.
-- **Tool failures:** a timeout, OOM (from the scope's `memory.events`, not `dmesg`) or crash of one tool is a result: the repository becomes `tool-failed`, and per-tool counts by phase and reason are in the headline of the report.
-- **Waves and matrix limits:** runs execute in waves (`run_1`, `run_2`, …, `run_N`; every job is its own runner, so job order has no effect) via `_vxaccept-bench-wave.yml`, chunked to stay well under the 256-job matrix cap, with `max-parallel: 15`. At least three unique pairs from the same planned waves are required for a ratio. A missing, out-of-plan, or duplicated result cannot be paired. The reported ratio is the median of the per-wave ratios.
-- **Diagnostic equivalence:** the parity reference must pass, but a parity verdict alone is not sufficient. Cold runs must reproduce the reference counts and exit code. Both tools must emit the same diagnostic multiset and exit for each phase, and the unchanged run must reproduce the edited run. Every accepted fingerprint is recomputed from the archived normalized findings. The fingerprint preserves file, line, column, rule, message and duplicates. Only paths that vary between runners and equivalent rule names are normalized. Known parity differences do not waive benchmark output differences. Mismatched or missing fingerprints and typecheck diagnostics make a repository `not comparable`, with no speed ratio. Older benchmark records must be rerun to produce the new fingerprint.
-- **Hardware and noise checks:** pair only records for the same planned wave, repository pin, configuration, toolchain, binary hashes, runner hardware, image and memory mode. The largest cohort is selected by unique pair count, and a tie emits no ratio. Native and fallback use separate A/A noise bands per cohort, phase and metric. A band needs at least three pairs from at least two repositories for each tool. A ratio outside the band is directional only if all its pairs agree.
-- **Results:** `vxbench-results` holds `bench-summary.json`, `bench-report.md` (also written to the step summary) and `all-records.json`.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagram-decision-dark.svg">
+  <img src="docs/assets/diagram-decision-light.svg" alt="How a bench job decides. It looks up stored golangci-lint lines from the same machine. With three or more it measures only vxc and compares against their median. With fewer it measures both tools and adds new lines to the baseline. Both paths end in a result." width="100%">
+</picture>
 
-#### Staticcheck-only preset (`config_preset: staticcheck`)
+5. Results land in `results/` per vxc version, and `results/HISTORY.md` compares versions against the same baseline ([baselines](docs/baselines.md)).
 
-Replaces every repository's own configuration with `scripts/vxaccept/presets/staticcheck.golangci.yml` (`version: "2"`, `linters.default: none`, only `staticcheck`, default checks), passed by absolute path to golangci-lint and vxc, so every repository (v1 configurations included) gets the same workload. The run adds standalone `staticcheck` as a third side of every pair job (`scripts/vxaccept/staticcheck.sh` builds the `honnef.co/go/tools` version embedded in golangci-lint 2.15.0, v0.8.2 = staticcheck 2026.2.2, with Go 1.27.3) and an `aa-staticcheck` A/A control. Its position in the job rotates by wave (last, first, middle) so it is not always measured on the warmest or the coldest runner; the golangci-lint/vxc order is unchanged.
+<a id="quick-start"></a>
 
-- **Standalone command:** `staticcheck -f json -checks all,-U1000,-ST1000,-ST1003,-ST1016,-ST1020,-ST1021,-ST1022 ./...`, golangci-lint's default staticcheck check list. `U1000` is left out because golangci-lint ships it as the separate `unused` linter; the `QF` quickfix checks that golangci-lint and vxc run do not exist in the standalone binary, so those two do slightly more work and the findings comparison drops `QF` findings from vxc.
-- **Standalone cache:** `$XDG_CACHE_HOME/staticcheck` (per-package facts and results keyed by the Go build cache), isolated like the other tools: cold = empty `GOCACHE` and `XDG_CACHE_HOME`; edit = the same caches after the one-file edit (the edited package and its importers are re-analysed); noop = unchanged tree, everything from cache.
-- **Parity:** golangci-lint and vxc must give identical normalized findings on every measured run (there is no acceptance reference; a difference makes the repository `not comparable`). Standalone staticcheck honours `//lint:ignore`, not `//nolint`, so it reports more; `bench-staticcheck.py` compares counts and normalized `file:line:col:message` sets (vxc without `QF`) and flags which standalone-only findings sit next to a `//nolint` comment (`cold.nolint-near.json`). A standalone exit code must agree with its findings, otherwise the run is a crash rather than an `ok`.
-- **Results:** `bench-summary.json` and `bench-report.md` (golangci-lint against vxc, as usual) plus `staticcheck-summary.json` and `staticcheck-report.md` (`bench-staticcheck.py`): per-repository medians and ratios for golangci-lint/vxc and staticcheck/vxc, overall medians per phase for wall, CPU, tree-peak memory and max RSS, ties marked by each pair's A/A band, and the parity numbers.
-
-#### go vet and revive presets (`config_preset: govet`, `config_preset: revive`)
-
-Same mechanism as the staticcheck preset: `scripts/vxaccept/presets/<preset>.golangci.yml` (`version: "2"`, `linters.default: none`, only `govet` or only `revive`, default analyzers or rules) replaces every repository configuration for golangci-lint and vxc, the standalone tool is a rotating third side of every pair job, plus an `aa-<preset>` control, and `bench-staticcheck.py --preset <preset>` writes `<preset>-summary.json` and `<preset>-report.md`.
-
-- **govet:** the standalone tool is `go vet -json ./...` of the run's Go 1.27.3 (its `vet` binary hash is recorded); results are cached in `GOCACHE`. golangci-lint runs its own pinned `golang.org/x/tools` analyzers, so the two sets of default analyzers can differ; the findings comparison reports it.
-- **revive:** the standalone tool is `revive -formatter json -set_exit_status ./...`, built by `scripts/vxaccept/revive.sh` at the `github.com/mgechev/revive` version embedded in golangci-lint 2.15.0 (v1.17.1) with Go 1.27.3. It has no result cache, so all three phases analyse everything. It skips `vendor/` and generated files by default.
-- **Parity:** as for staticcheck, golangci-lint and vxc must be identical; standalone findings are counted against vxc and reported, not required to match.
-
-### When a job fails
-
-Each job prints a header first (release, vxc commit, the SHA256 of each binary, `go version -m` of vxc and vxc-typed, golangci-lint and Go versions, `go env`, the repository and its pinned commit, the runner image, CPUs, RAM and disk, and the exact `vxaccept` command line) and writes a job summary with the verdicts, the class and reason, the top differences and the repro command. Its artifact `vxaccept-<owner>__<name>` is uploaded even when the job fails or is cancelled, and kept 30 days:
-
-| File | Holds |
-| --- | --- |
-| `header.txt` | The header above |
-| `status.json` | Cell class, reason, wall time, verdicts, and the status of each side |
-| `sides/` | Per side: `status.json` (class, exit, wall, CPU, peak RSS, findings), `steps.tsv`, `errors.txt`, stdout, stderr, dmesg and OOM lines |
-| `out/` | The side outputs (`golangci.json`, `vxc-readthrough.json`, `vxc-migrate.json`) and the comparisons, every difference included |
-| `logs/` | stdout and stderr of every step: golangci-lint lint, fmt and migrate, vxlint on both vxc sides, vxc migrate, vxlint migrate and vxfmt migrate, vxfmt |
-| `vxc.yml` | The config `vxc migrate` wrote |
-| `errors.txt` | The lint errors of each side, `go list` and loader errors included |
-| `steps.tsv` | Exit code, wall time, CPU time and peak RSS of every step of every side, as the harness measured them |
-| `dmesg.txt`, `oom.txt` | The kernel log of the job, and its OOM killer lines |
-| `repro.sh` | Reruns that cell, or one side of it, locally with the same release and commits |
-
-To continue locally (linux/amd64, with curl, jq, git and Go 1.27.3 on PATH):
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-quick-start-dark.svg">
+  <img src="docs/assets/section-quick-start-light.svg" alt="Quick start" width="100%">
+</picture>
 
 ```sh
-gh run download <run id> -R versatile-labs/acceptance -n vxaccept-<owner>__<name> -D cell
-bash cell/<owner>__<name>/repro.sh work                  # the three sides and the comparisons
-bash cell/<owner>__<name>/repro.sh work vxc-migrate      # one side only
+gh workflow run acceptance.yml -R versatile-labs/acceptance -f vxc_tag=vxc-72848924 -f repos='^(spf13|ollama)/'
+gh workflow run vxaccept.yml -R versatile-labs/acceptance -f vxc_tag=vxaccept-<shortsha> -f repos='^(junegunn/fzf|labstack/echo|spf13/cobra)$'
+gh workflow run vxaccept-bench.yml -R versatile-labs/acceptance -f vxc_tag=vxaccept-<shortsha>
+gh workflow run platform-smoke.yml -R versatile-labs/acceptance -f vxc_ref=<sha>
 ```
 
-`repro.sh` downloads `scripts/vxaccept/tools.sh` at the commit the job ran, fetches and verifies the same release, builds golangci-lint 2.15.0 the same way (so the binary hash can differ from the job's), and runs the same `vxaccept one` (or `vxaccept side` for one side); the outputs land in `work/cache/out/<owner>__<name>/`. The `debug` input traces the scripts and prints every log in the job log; for the runner's own debug log, use "Re-run jobs" with "Enable debug logging".
+An empty `repos` runs every repository. Every input of each workflow is in its page under [Docs](#docs).
 
-## Platform smoke (`platform-smoke.yml`)
+<a id="docs"></a>
 
-Builds vxc from a commit of `versatile-sh/vxc` (`vxc_ref`, default `main`) and golangci-lint 2.15.0 with go1.27.3 on `macos-latest` (darwin/arm64), `ubuntu-24.04-arm` (linux/arm64) and `ubuntu-latest` (linux/amd64, the control), then runs `scripts/smoke/platform.sh` on a few small repositories of that commit's `accept/repos.jsonl`, cloned at their pinned commits. Per repository it compares standard output and exit code byte for byte: `golangci-lint run ./...` against `vxlint run ./...` (`lint`), the same with both caps at 0 (`lint-uncapped`), and `gofmt -l .` against `vxfmt -no-config -l .` (`fmt`). On a version 1 config, golangci-lint runs on a copy after `golangci-lint migrate --skip-validation`. The job summary has one row per platform, repository and check (SAME or DIFF); the artifact `smoke-<runner>` holds every output. A pull request that changes the workflow or the script runs it on vxc `main`.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-docs-dark.svg">
+  <img src="docs/assets/section-docs-light.svg" alt="Docs" width="100%">
+</picture>
 
-- Run: `gh workflow run platform-smoke.yml -R versatile-labs/acceptance -f vxc_ref=<sha>` (optional `-f repos='spf13/cobra spf13/viper'`).
+| Page | Covers |
+|---|---|
+| [docs/acceptance.md](docs/acceptance.md) | `acceptance.yml`: lint and format over the 90 forks |
+| [docs/vxaccept.md](docs/vxaccept.md) | `vxaccept.yml`: release, jobs, results, classes, when a job fails |
+| [docs/bench.md](docs/bench.md) | `vxaccept-bench.yml`: fair speed and memory, staticcheck, go vet and revive presets |
+| [docs/baselines.md](docs/baselines.md) | Committed baselines and results, per machine, and the scripts that use them |
+| [docs/platform-smoke.md](docs/platform-smoke.md) | `platform-smoke.yml`: macOS and arm64 smoke |
+
+<a id="development-and-tests"></a>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/section-development-and-tests-dark.svg">
+  <img src="docs/assets/section-development-and-tests-light.svg" alt="Development and tests" width="100%">
+</picture>
+
+```sh
+python3 -m unittest discover -s scripts/vxaccept -p 'test_*.py'
+```
+
+The README images are generated: `cd docs/assets/src && npm ci && npm run check`.

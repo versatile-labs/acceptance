@@ -1,0 +1,299 @@
+{
+  "name": "acceptance",
+  "pitch": [
+    "Does vxc match golangci-lint, ",
+    "and how much faster",
+    "?"
+  ],
+  "sub": "Parity and fair speed on the most-starred Go repositories.",
+  "badge": "private",
+  "tags": [
+    "105 pinned repositories",
+    "golangci-lint v2.15.0",
+    "Committed baselines",
+    "GitHub Actions"
+  ],
+  "heroLabel": "acceptance: Does vxc match golangci-lint, and how much faster? Parity and fair speed on the most-starred Go repositories.",
+  "sections": [
+    [
+      "what-it-is",
+      "overview",
+      "What it ",
+      "is",
+      null
+    ],
+    [
+      "how-it-works",
+      "overview",
+      "How it ",
+      "works",
+      null
+    ],
+    [
+      "quick-start",
+      "start here",
+      "Quick ",
+      "start",
+      null
+    ],
+    [
+      "docs",
+      "reference",
+      "",
+      "Docs",
+      null
+    ],
+    [
+      "development-and-tests",
+      "develop",
+      "Development and ",
+      "tests",
+      null
+    ]
+  ],
+  "diagrams": [
+    {
+      "slug": "system",
+      "kind": "map",
+      "why": "Several peers (a release, a repository list, three workflows and two stores) with edges between them: a context map, not a chain.",
+      "label": "The system. A vxc release named vxaccept-shortsha, built from a vxc commit, supplies the tools. The repository list accept/repos.jsonl of the same commit pins 105 repositories. Three workflows read both: acceptance.yml lints and formats the 90 forks on self-hosted runners, vxaccept.yml checks that vxc finds what golangci-lint finds, and vxaccept-bench.yml measures speed and memory. The benchmark reads stored golangci-lint measurements from baselines and, with the parity run, writes results. Both folders are committed in this repository.",
+      "cols": 3,
+      "gap": [
+        90,
+        90
+      ],
+      "groups": [
+        {
+          "title": "committed here",
+          "nodes": [
+            "base",
+            "res"
+          ],
+          "accent": true
+        }
+      ],
+      "nodes": [
+        {
+          "id": "rel",
+          "title": "vxc release",
+          "sub": "vxaccept-<sha>",
+          "rows": [
+            "vxc, vxlint, vxfmt",
+            "vxaccept, accept/"
+          ],
+          "at": [
+            0,
+            0
+          ]
+        },
+        {
+          "id": "list",
+          "title": "repos.jsonl",
+          "sub": "vxc accept/",
+          "rows": [
+            "105 pinned repos",
+            [
+              "surveyed 2026-11-28",
+              "muted"
+            ]
+          ],
+          "at": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "acc",
+          "title": "acceptance",
+          "sub": "self-hosted",
+          "rows": [
+            "lint + fmt",
+            "90 forks"
+          ],
+          "at": [
+            1,
+            0
+          ]
+        },
+        {
+          "id": "par",
+          "title": "vxaccept",
+          "sub": "hosted runners",
+          "rows": [
+            "same findings?",
+            "3 sides, compare"
+          ],
+          "at": [
+            1,
+            1
+          ]
+        },
+        {
+          "id": "bench",
+          "title": "vxaccept-bench",
+          "sub": "hosted runners",
+          "rows": [
+            "speed and memory",
+            "cold, edit, noop"
+          ],
+          "at": [
+            1,
+            2
+          ],
+          "accent": true
+        },
+        {
+          "id": "base",
+          "title": "baselines/",
+          "sub": "golangci-lint",
+          "rows": [
+            "timings per machine",
+            "findings in LFS"
+          ],
+          "at": [
+            2,
+            1
+          ]
+        },
+        {
+          "id": "res",
+          "title": "results/",
+          "sub": "per vxc version",
+          "rows": [
+            "RESULT.json",
+            "parity, bench, HISTORY"
+          ],
+          "at": [
+            2,
+            2
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "from": "rel",
+          "to": "acc"
+        },
+        {
+          "from": "rel",
+          "to": "par"
+        },
+        {
+          "from": "list",
+          "to": "par"
+        },
+        {
+          "from": "list",
+          "to": "bench"
+        },
+        {
+          "from": "par",
+          "to": "bench",
+          "label": "parity run"
+        },
+        {
+          "from": "base",
+          "to": "bench",
+          "label": "reads"
+        },
+        {
+          "from": "bench",
+          "to": "base",
+          "label": "adds",
+          "accent": true
+        },
+        {
+          "from": "bench",
+          "to": "res",
+          "label": "writes",
+          "accent": true
+        }
+      ]
+    },
+    {
+      "slug": "decision",
+      "kind": "states",
+      "why": "A bench job moves through stored-baseline states and branches on one count, which a state machine shows better than a row of boxes.",
+      "label": "How a bench job decides. It looks up stored golangci-lint lines from the same machine. With three or more, it measures only vxc and compares against the median of those lines. With fewer, it measures both tools in the job and adds new lines to the baseline. Both paths end in a result.",
+      "cols": 3,
+      "gap": [
+        110,
+        70
+      ],
+      "nodes": [
+        {
+          "id": "start",
+          "title": "job starts",
+          "at": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "look",
+          "title": "same machine?",
+          "sub": "baseline lookup",
+          "at": [
+            1,
+            1
+          ],
+          "accent": true
+        },
+        {
+          "id": "vxc",
+          "title": "vxc only",
+          "sub": "3+ stored lines",
+          "at": [
+            2,
+            0
+          ]
+        },
+        {
+          "id": "both",
+          "title": "both tools",
+          "sub": "under 3 lines",
+          "at": [
+            2,
+            2
+          ]
+        },
+        {
+          "id": "done",
+          "title": "result",
+          "sub": "ratio in the band",
+          "at": [
+            2,
+            1
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "from": "start",
+          "to": "look"
+        },
+        {
+          "from": "look",
+          "to": "vxc",
+          "label": "3+",
+          "accent": true
+        },
+        {
+          "from": "look",
+          "to": "both",
+          "label": "under 3"
+        },
+        {
+          "from": "vxc",
+          "to": "done",
+          "label": "median"
+        },
+        {
+          "from": "both",
+          "to": "done",
+          "label": "adds"
+        }
+      ]
+    }
+  ]
+}

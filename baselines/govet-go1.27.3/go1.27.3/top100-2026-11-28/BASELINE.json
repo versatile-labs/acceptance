@@ -1,0 +1,13 @@
+{
+  "go": "go1.27.3",
+  "repoSet": "top100-2026-11-28",
+  "sha256": "4c459358f5fc720f74fc53dd0fc032655e038e2461d8230f1667d0931661ff6c",
+  "sources": [
+    {
+      "kind": "vxaccept-bench",
+      "run": 48573852560,
+      "url": "https://github.com/versatile-labs/acceptance/actions/runs/48573852560"
+    }
+  ],
+  "tool": "govet-go1.27.3"
+}

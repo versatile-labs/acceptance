@@ -1,0 +1,524 @@
+{
+  "findings": {
+    "1Panel-dev__1Panel": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "99designs__aws-vault": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "AlistGo__alist": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "FiloSottile__mkcert": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "IceWhaleTech__CasaOS": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "JuliusBrussee__caveman": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "MHSanaei__3x-ui": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "QuantumNous__new-api": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "SagerNet__sing-box": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "Tencent__WeKnora": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "The-Vibe-Company__quivr": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "TheAlgorithms__Go": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "Wei-Shaw__sub2api": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "XIU2__CloudflareSpeedTest": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "XTLS__Xray-core": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "abiosoft__colima": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "alibaba__open-code-review": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "aquasecurity__trivy": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "authelia__authelia": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "avelino__awesome-go": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "beego__beego": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "binwiederhier__ntfy": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "caddyserver__caddy": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "charmbracelet__bubbletea": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "chubin__wttr.in": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "cli__cli": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "cockroachdb__cockroach": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "danielmiessler__Fabric": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "derailed__k9s": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "docker__compose": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "ehang-io__nps": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "etcd-io__etcd": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "ethereum__go-ethereum": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "evanw__esbuild": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "fatedier__frp": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "gin-gonic__gin": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "github__github-mcp-server": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "gitleaks__gitleaks": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "glanceapp__glance": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "go-gitea__gitea": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "go-gorm__gorm": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "go-playground__validator": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "gofiber__fiber": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "gogs__gogs": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "goharbor__harbor": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "gohugoio__hugo": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "grafana__k6": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "halfrost__LeetCode-Go": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "harness__harness": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "hashicorp__consul": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "hashicorp__terraform": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "hashicorp__vault": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "helm__helm": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "iawia002__lux": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "infiniflow__ragflow": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "istio__istio": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "jesseduffield__lazydocker": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "jesseduffield__lazygit": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "juanfont__headscale": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "junegunn__fzf": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "k3s-io__k3s": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "kubernetes__kubernetes": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "kubernetes__minikube": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "labstack__echo": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "micro-editor__micro": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "milvus-io__milvus": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "moby__moby": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "mudler__LocalAI": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "multica-ai__multica": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "nektos__act": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "netbirdio__netbird": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "netdata__netdata": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "ollama__ollama": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "opentofu__opentofu": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "photoprism__photoprism": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "pingcap__tidb": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "podman-container-tools__podman": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "projectdiscovery__nuclei": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "prometheus__prometheus": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "rclone__rclone": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "restic__restic": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "robertkrimen__otto": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "router-for-me__CLIProxyAPI": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "schollz__croc": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "seaweedfs__seaweedfs": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "segmentio__kafka-go": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "sipeed__picoclaw": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "spf13__cobra": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "spf13__viper": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "syncthing__syncthing": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "tailscale__tailscale": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "traefik__traefik": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "usememos__memos": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "v2fly__v2ray-core": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "v2ray__v2ray-core": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "vxcontrol__pentagi": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "wagoodman__dive": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "wailsapp__wails": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "yetone__magpie": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    },
+    "zeromicro__go-zero": {
+      "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+      "run": 48100708524
+    }
+  },
+  "findingsConflicts": [
+    {
+      "dropped": 47971548710,
+      "kept": 48100708524,
+      "repo": "Tencent/WeKnora",
+      "sameHarness": false
+    },
+    {
+      "dropped": 47971548710,
+      "kept": 48100708524,
+      "repo": "ehang-io/nps",
+      "sameHarness": false
+    },
+    {
+      "dropped": 47971548710,
+      "kept": 48100708524,
+      "repo": "photoprism/photoprism",
+      "sameHarness": false
+    },
+    {
+      "dropped": 47971548710,
+      "kept": 48100708524,
+      "repo": "podman-container-tools/podman",
+      "sameHarness": false
+    },
+    {
+      "dropped": 47907626940,
+      "kept": 48100708524,
+      "repo": "Tencent/WeKnora",
+      "sameHarness": false
+    },
+    {
+      "dropped": 47907626940,
+      "kept": 48100708524,
+      "repo": "photoprism/photoprism",
+      "sameHarness": false
+    },
+    {
+      "dropped": 47907626940,
+      "kept": 48100708524,
+      "repo": "podman-container-tools/podman",
+      "sameHarness": false
+    },
+    {
+      "dropped": 47907626940,
+      "kept": 48100708524,
+      "repo": "sipeed/picoclaw",
+      "sameHarness": false
+    }
+  ],
+  "go": "go1.27.3",
+  "repoSet": "top100-2026-11-28",
+  "sha256": "4c3d751538401771362f3b9ae0be09346b550007bbf21ee473cfa9f1a6a585fb",
+  "sources": [
+    {
+      "kind": "vxaccept",
+      "run": 47907560397
+    },
+    {
+      "kind": "vxaccept",
+      "run": 47907626940
+    },
+    {
+      "kind": "vxaccept",
+      "run": 47916049615
+    },
+    {
+      "kind": "vxaccept",
+      "run": 47971548710
+    },
+    {
+      "kind": "vxaccept",
+      "run": 47971560499
+    },
+    {
+      "kind": "vxaccept",
+      "run": 48100708524
+    },
+    {
+      "kind": "vxaccept-bench",
+      "run": 47851385722,
+      "url": "https://github.com/versatile-labs/acceptance/actions/runs/47851385722"
+    },
+    {
+      "kind": "vxaccept-bench",
+      "run": 47907593179,
+      "url": "https://github.com/versatile-labs/acceptance/actions/runs/47907593179"
+    },
+    {
+      "kind": "vxaccept-bench",
+      "run": 47916430849,
+      "url": "https://github.com/versatile-labs/acceptance/actions/runs/47916430849"
+    },
+    {
+      "kind": "vxaccept-bench",
+      "run": 47983968215,
+      "url": "https://github.com/versatile-labs/acceptance/actions/runs/47983968215"
+    },
+    {
+      "kind": "vxaccept-bench",
+      "run": 48100731112,
+      "url": "https://github.com/versatile-labs/acceptance/actions/runs/48100731112"
+    },
+    {
+      "kind": "vxaccept-bench",
+      "run": 48572586290,
+      "url": "https://github.com/versatile-labs/acceptance/actions/runs/48572586290"
+    },
+    {
+      "kind": "vxaccept-bench",
+      "run": 48573852560,
+      "url": "https://github.com/versatile-labs/acceptance/actions/runs/48573852560"
+    },
+    {
+      "kind": "vxaccept-bench",
+      "run": 48573858593,
+      "url": "https://github.com/versatile-labs/acceptance/actions/runs/48573858593"
+    }
+  ],
+  "tool": "golangci-lint-v2.15.0"
+}

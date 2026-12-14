@@ -1,0 +1,22 @@
+{
+  "go": "go1.27.3",
+  "repoSet": "top100-2026-11-28",
+  "sources": [
+    {
+      "kind": "vxaccept",
+      "run": 47971548710
+    },
+    {
+      "kind": "vxaccept",
+      "run": 47971560499
+    },
+    {
+      "kind": "vxaccept-bench",
+      "run": 47983968215,
+      "url": "https://github.com/versatile-labs/acceptance/actions/runs/47983968215"
+    }
+  ],
+  "tag": "vxaccept-006fa7a9",
+  "vxcCommit": "006fa7a96b7dce8dc682086d3a22a4cdffb8fd51",
+  "vxlintSha256": "5c71a0cfe4bc4c175eb2874ed988e3beeb4a19667d7f4b0c9387322ff6de9ed4"
+}

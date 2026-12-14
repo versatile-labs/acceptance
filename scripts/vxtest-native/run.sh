@@ -98,6 +98,29 @@ for ((rnd = 1; rnd <= rounds; rnd++)); do
   done
 done
 
+if [ "${SEQ:-1}" = 1 ] && [ "$rounds" != 0 ]; then
+  for a in vxnat vxsch; do
+    for r in 1 2; do
+      rm -rf "$work/gc-seq" "$work/vc-seq"; mkdir -p "$work/gc-seq" "$work/vc-seq"
+      co "$commit"
+      GOCACHE=$work/gc-seq
+      seqrun() { local n=$1 arm=$2; shift 2
+        local base=$out/raw/seq$r-$arm-$n tf=$work/time.out peak=$work/m.peak ev=$work/m.ev
+        rm -f "$tf" "$peak" "$ev"; sync
+        (cd "$tree" && "${scope[@]}" "$here/../vxtest-bench/cgrun.sh" "$peak" "$ev" -- env "PATH=$PATH" "HOME=$HOME" "GOCACHE=$work/gc-seq" "VXTEST_CACHE=$work/vc-seq" "GOMODCACHE=$GOMODCACHE" GOPROXY=off GOTOOLCHAIN=local GOFLAGS= CGO_ENABLED=1 /usr/bin/time -f '%e %U %S %M' -o "$tf" timeout --signal=KILL 30m "$@" >"$base.out" 2>"$base.err")
+        local rc=$?; local wall user sys rss; read -r wall user sys rss < <(tail -n1 "$tf" 2>/dev/null) || true
+        local cg=0; [ -s "$peak" ] && cg=$(( $(cat "$peak") / 1024 ))
+        jq -nc --arg a "$arm" --arg sc "seq$n" --argjson rnd "$r" --argjson rc "$rc" --argjson wall "${wall:-0}" --argjson cpu "$(echo "${user:-0} ${sys:-0}" | awk '{print $1+$2}')" --argjson rss "${rss:-0}" --argjson cg "$cg" '{round:$rnd,arm:$a,scenario:$sc,rc:$rc,wall:$wall,cpu:$cpu,rss_kb:$rss,cg_peak_kb:$cg,verdict:"",tests:0}' >>"$cells"
+        log "seq$r $arm run$n rc=$rc wall=${wall:-?} cg=${cg}KiB"; gzip -f "$base.out" 2>/dev/null; }
+      seqrun 1 go go test -short -json ./...
+      seqrun 2 go go test -short -json ./...
+      seqrun 2 "$a" $vx -build "$(buildmode "$a")" --trace "$out/raw/trace-seq-$a.json" --all -- -short -json
+      seqrun 3 "$a" $vx -build "$(buildmode "$a")" --all -- -short -json
+      seqrun 4 "$a" $vx -build "$(buildmode "$a")" --all -- -short -json
+    done
+  done
+fi
+
 if [ -n "$parent" ]; then
   for pa in vxnat:go vxnat:vxlint vxsch:go; do
     a=${pa%%:*}; eng=${pa##*:}; tag=$a-$eng

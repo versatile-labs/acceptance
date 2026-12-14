@@ -3,7 +3,8 @@ import json, statistics as st, sys, collections
 
 rows = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
 probes = [r for r in rows if r.get("probe")]
-rows = [r for r in rows if not r.get("probe") and r["scenario"] != "prep"]
+seqs = [r for r in rows if not r.get("probe") and r["scenario"].startswith("seq")]
+rows = [r for r in rows if not r.get("probe") and r["scenario"] != "prep" and not r["scenario"].startswith("seq")]
 by = collections.defaultdict(dict)
 for r in rows:
     by[(r["scenario"], r["arm"])][r["round"]] = r
@@ -23,3 +24,11 @@ for sc in ["cold", "warm", "empty", "edit"]:
 print("\ngo test spawns of the native arms (untimed probe):")
 for p in probes:
     print(f"- {p['arm']} vet-engine={p.get('vet_engine','go')} {p['scenario']}: {p['go_test_spawns']} {p['first']}")
+
+print("\nrun sequence on a go-warm GOCACHE (run 1 and 2 of go test, then the engine from run 2 on; medians):")
+print("| arm | run | n | wall s | cpu s | peak cgroup MiB |\n|---|---|---|---|---|---|")
+g = collections.defaultdict(list)
+for r in seqs:
+    g[(r["arm"], r["scenario"])].append(r)
+for (a, sc), rs in sorted(g.items(), key=lambda kv: (kv[0][0] != "go", kv[0][0], kv[0][1])):
+    print(f"| {a} | {sc} | {len(rs)} | {st.median(x['wall'] for x in rs):.2f} | {st.median(x['cpu'] for x in rs):.1f} | {st.median(x['cg_peak_kb'] for x in rs)/1024:.0f} |")

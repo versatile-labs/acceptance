@@ -7,8 +7,9 @@ ap.add_argument("--plan", required=True)
 ap.add_argument("--out", required=True)
 ap.add_argument("--run-url", default="")
 a = ap.parse_args()
-SCEN = ["cold", "empty-vx-go-warm", "after-vxlint", "warm"]
-TITLE = {"cold": "all cold", "empty-vx-go-warm": "vxtest cache empty, go GOCACHE warm", "after-vxlint": "after vxlint ./...", "warm": "warm"}
+SCEN = ["cold", "empty-vx-go-warm", "gocache-restored", "after-vxlint", "warm"]
+TITLE = {"cold": "all cold", "empty-vx-go-warm": "vxtest cache empty, go GOCACHE warm",
+         "gocache-restored": "GOCACHE restored from an earlier vxtest run, vxtest result cache empty", "after-vxlint": "after vxlint ./...", "warm": "warm"}
 plan = json.load(open(a.plan))
 planned = sorted({m["r"] for m in plan["matrix"]["include"]})
 cells, parity, meta = [], [], {}

@@ -157,9 +157,13 @@ fresh
 [ -x "$vxlint" ] && measure after-vxlint vxlint go on p -- "$vxlint" ./...
 measure after-vxlint go-test go on t -- go test -count=1 "${sflag[@]}" -json "${pk[@]}"
 
+fresh
+measure gocache-restored go-test go on p -- go test -count=1 -run '^$' "${sflag[@]}" "${pk[@]}"
+measure gocache-restored go-test go on t -- go test -count=1 "${sflag[@]}" -json "${pk[@]}"
+
 for bv in "${variants[@]}"; do
   read -r vet build <<<"$bv"
-  if skipv "$build" "$vet"; then for sc in cold empty-vx-go-warm after-vxlint warm; do note vxtest $sc "$build" "$vet" "engine unavailable: $(whyv "$build")"; done; continue; fi
+  if skipv "$build" "$vet"; then for sc in cold empty-vx-go-warm gocache-restored after-vxlint warm; do note vxtest $sc "$build" "$vet" "engine unavailable: $(whyv "$build")"; done; continue; fi
   [ "$vet" != off ] && [ "$vet" != default ] && proof "$build" "$vet"
   fresh
   measure cold vxtest "$build" "$vet" t -- $(vxcmd "$build" "$vet") "${pk[@]}" -- -count=1 "${sflag[@]}" -json
@@ -173,6 +177,10 @@ for bv in "${variants[@]}"; do
     measure after-vxlint vxlint "$build" "$vet" p -- "$vxlint" ./...
     measure after-vxlint vxtest "$build" "$vet" t -- $(vxcmd "$build" "$vet") "${pk[@]}" -- -count=1 "${sflag[@]}" -json
   fi
+  fresh
+  measure gocache-restored vxtest "$build" "$vet" p -- $(vxcmd "$build" "$vet") "${pk[@]}" -- -count=1 -run '^$' "${sflag[@]}" -json
+  rm -rf "$work/vxcache"; mkdir -p "$work/vxcache"
+  measure gocache-restored vxtest "$build" "$vet" t -- $(vxcmd "$build" "$vet") "${pk[@]}" -- -count=1 "${sflag[@]}" -json
   fresh
   measure warm vxtest "$build" "$vet" p -- $(vxcmd "$build" "$vet") "${pk[@]}" -- "${sflag[@]}" -json
   measure warm vxtest "$build" "$vet" t -- $(vxcmd "$build" "$vet") "${pk[@]}" -- "${sflag[@]}" -json

@@ -32,7 +32,7 @@ class Workload(unittest.TestCase):
         (root / "dist" / "index.html").write_bytes(content)
         package_file = root / "package-graph.json"
         package_file.write_text(json.dumps({"Dir": str(root), "ImportPath": "example.test/module",
-                                           "GoFiles": ["main.go"], "EmbedFiles": [str(root / "dist/index.html")]}))
+                                           "GoFiles": ["main.go"], "EmbedFiles": ["dist/index.html"]}))
         env_file = root / "go-env.json"
         env_file.write_text("{}")
         return module.freeze(root, package_file, env_file, "same-config", False)
@@ -52,7 +52,7 @@ class Workload(unittest.TestCase):
             a, _ = self.freeze_fixture(root / "1-golangci-main/repo", b"same asset")
             b, _ = self.freeze_fixture(root / "tree", b"same asset")
             self.assertEqual(a, b)
-            self.assertIn("<REPO>/dist/index.html", json.dumps(a))
+            self.assertEqual(a["packages"][0]["files"]["EmbedFiles"], ["dist/index.html"])
             self.assertNotIn(str(root), json.dumps(a))
 
     def test_only_known_root_is_relocated(self):

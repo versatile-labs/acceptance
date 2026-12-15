@@ -110,7 +110,7 @@ These ranges describe observed variation. They give no statistical guarantee or 
 VXC_SRC=~/Projects/versatile-sh/vxc scripts/vxaccept/rc.sh <vxc commit> v0.5.0
 ```
 
-The script builds or reuses the `vxaccept-<shortsha>` release and waits for `vxaccept.yml` to finish. It dispatches `vxaccept-bench.yml` against that parity run. Set `PRESETS="staticcheck govet revive"` to add the preset benches. After all benches finish, `rc.sh` calls `data-land.sh` for the parity and bench run IDs and prints the promotion command. Set `RC_LAND=0` to skip landing. Update the vxc docs and release notes, tag the release, then promote the result from an up-to-date checkout of `main`.
+The script builds or reuses the `vxaccept-<shortsha>` release and waits for `vxaccept.yml` to finish. It dispatches `vxaccept-bench.yml` against that parity run. Set `PRESETS="staticcheck govet revive"` to add the preset benches. After all benches finish, `rc.sh` calls `data-land.sh` for the parity and bench run IDs and prints the promotion command. With automatic landing enabled, each run must match the dispatched workflow on `main` and have a creation timestamp later than dispatch. A concurrent dispatch of the same workflow can still match. Set `RC_LAND=0` to skip landing. Update the vxc docs and release notes, tag the release, then promote the result from an up-to-date checkout of `main`.
 
 ## From a measured commit to a release
 
@@ -133,11 +133,13 @@ scripts/vxaccept/data-land.sh --dry-run
 scripts/vxaccept/data-land.sh <parity run id> <bench run id>
 ```
 
-Omit the IDs to process all remote data branches. Each ID includes every attempt. The script skips branches whose head or changed file contents are already on `main`. It requires one bot commit based on an ancestor of `origin/main` and limits changes to `baselines/`, `results/` and `repo-sets/`.
+The fetch and push URLs for `origin` must point to `versatile-labs/acceptance` on GitHub. Omit the IDs to consider all remote data branches. A requested ID with no branch fails. For each kind and run ID, only the highest attempt with a branch is eligible. The script reports older attempts as superseded and keeps their branches even if it refuses the latest attempt. A merged landing pull request for a newer attempt keeps older attempts superseded after the newer branch is deleted.
 
-For each branch, the script fetches `origin/main` and works in a temporary worktree. First it imports the run again from its Actions artifacts, using the current `baseline_import.py`. This means a branch made before a schema change, for example the `producer` field of provenance, still lands with the current format and without conflicts. When the artifacts are gone (Actions keeps them 30 days), it merges the branch instead. If only `results/HISTORY.md` conflicts, `baseline_import.py --history-only` rebuilds it from the merged results, and any other conflict stops that branch. `DATA_LAND_REIMPORT=0` skips the import. Dry runs preview the result and checks without committing or publishing.
+The script checks the completed workflow, the attempt’s head commit, both bot email addresses, the run URL and the changed paths and modes. It skips a branch if its head is already on `origin/main` or its landing pull request has merged.
 
-After the import, lookup and parity reuse tests pass, the script pushes `data-land/<run id>`, opens a pull request and merges it at the tested commit. It deletes the source branch only after confirming the merge on `origin/main`. The next job that checks out the updated `main` can use the new baselines. Your local checkout stays unchanged.
+Each eligible attempt starts from a fresh `origin/main` in a temporary worktree. The importer, its dependencies and the checks run from that worktree. The script merges the source branch and regenerates `results/HISTORY.md` if that is the only conflict. For other conflicts it can re-import artifacts only for a single-attempt run. Missing artifacts, a refused import or a mismatch in the original measurements or provenance stops publication and keeps the source branch. A dry run previews the result without committing or publishing.
+
+After the import, lookup and parity reuse tests pass, the script publishes `data-land/<kind>-<run id>-<attempt>` and merges its pull request at the tested commit. A retry reuses an existing target and any open pull request only if the tree matches. The script deletes a source branch only after confirming its head is on `origin/main`. It keeps re-imported branches. Your local checkout stays unchanged.
 
 The run outputs are written to `run-out/` (the artifacts `vxaccept-results` and `vxbench-results` keep their content), so they never mix with the committed `results/`.
 

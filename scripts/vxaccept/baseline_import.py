@@ -13,11 +13,16 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
 GH_REPO = "versatile-labs/acceptance"
+MISSING_ARTIFACTS = 3
 METHODS = ("vxaccept-bench/record/3",)
 PROBLEMS = ("findingsProblems", "workloadProblem", "releaseProblem", "peerTraceProblems")
 
 
 class ImportError_(Exception):
+    pass
+
+
+class MissingArtifacts(ImportError_):
     pass
 
 
@@ -168,7 +173,10 @@ def lfs_objects(root):
 
 def read_findings(root, path):
     """Read either checked-out gzip data or the object named by a Git LFS pointer, without fetching."""
-    data = path.read_bytes()
+    return decode_findings(root, path, path.read_bytes())
+
+
+def decode_findings(root, path, data):
     if data.startswith(b"version https://git-lfs.github.com/spec/v1"):
         match = re.search(rb"^oid sha256:([0-9a-f]{64})$", data, re.MULTILINE)
         if not match:
@@ -316,7 +324,16 @@ def download(run_id, cache, pattern):
     dest = cache / str(run_id)
     if not dest.exists() or not any(dest.iterdir()):
         dest.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["gh", "run", "download", str(run_id), "-R", GH_REPO, "-p", pattern, "-D", str(dest)], check=True)
+        result = subprocess.run(["gh", "run", "download", str(run_id), "-R", GH_REPO, "-p", pattern, "-D", str(dest)],
+                                stderr=subprocess.PIPE, text=True)
+        if result.returncode:
+            error = result.stderr.strip()
+            if re.search(r"no (?:valid )?artifacts|artifact.*expired|HTTP 410", error, re.I):
+                raise MissingArtifacts(f"run {run_id}: {error}")
+            raise ImportError_(f"run {run_id}: download failed: {error}")
+    required = "**/all-records.json" if pattern == "vxbench-results" else "vxaccept-*/*/status.json"
+    if not any(dest.glob(required)):
+        raise MissingArtifacts(f"run {run_id}: missing {required}")
     return dest
 
 
@@ -518,6 +535,9 @@ def main(argv=None):
             written += sum(import_parity_dir(args.root, args.parity_dir, report,
                                              args.run_id, tags, sets).values())
         history(args.root)
+    except MissingArtifacts as e:
+        print(f"baseline_import: {e}", file=sys.stderr)
+        return MISSING_ARTIFACTS
     except ImportError_ as e:
         print(f"baseline_import: {e}", file=sys.stderr)
         return 2

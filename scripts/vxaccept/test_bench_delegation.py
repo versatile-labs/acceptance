@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -114,6 +115,25 @@ esac
             self.assertEqual(rec["peerSha256"], hashlib.sha256((selected / "vet").read_bytes()).hexdigest())
             self.assertEqual((root / "hits").read_text().splitlines(), ["hit"] * 3)
 
+    def track_pre_cache(self, tools):
+        self.executable(tools / "python3", f"""
+if [ "${{2:-}}" = check ]; then touch "$XDG_CACHE_HOME/lookup"; fi
+exec "{sys.executable}" "$@"
+""")
+        self.executable(tools / "cache-state", """
+if [ -d "$WORK_ROOT/../pre-cache" ]; then echo present; else echo absent; fi >> "$LOG.cache"
+""")
+        self.executable(tools / "sync", 'cache-state\necho sync >> "$LOG.order"')
+        (tools / "fixture-time").rename(tools / "real-time")
+        self.executable(tools / "fixture-time", 'cache-state\nexec real-time "$@"')
+
+    def store_timings(self, root, live):
+        timings = root / "baselines/golangci-lint-test/go/test/timings"
+        timings.mkdir(parents=True)
+        line = json.loads(live.read_text())
+        lines = [dict(line, run=i, jobId=f"job-{i}", runUrl="https://example/runs/1") for i in (1, 2, 3)]
+        (timings / "1.jsonl").write_text("".join(json.dumps(r) + "\n" for r in lines))
+
     def test_pair_shares_only_the_untimed_cache_and_recreates_the_tree(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -121,19 +141,21 @@ esac
             (accept / "repos.jsonl").write_text(json.dumps({"repo": "fixture/test", "commit": pin}))
             tools = Path(env["TOOLS"])
             work = root / "work"
-            env.update(WORK_ROOT=str(work), BENCH_PRESET="staticcheck", LOG=str(root / "log"))
+            env.update(WORK_ROOT=str(work), BENCH_PRESET="staticcheck", BENCH_BASELINES=tmp)
             (tools / "go").rename(tools / "fixture-go")
             self.executable(tools / "go", """
 if [ "$1" = list ]; then
   grep -q vxbench main.go && exit 1
   echo "$PWD $GOCACHE $(ls -A "$GOCACHE" | wc -l)" >> "$LOG.pre"
   touch "$GOCACHE/$VXBENCH_JOB_POSITION"
+  echo preflight >> "$LOG.order"
 fi
 exec fixture-go "$@"
 """)
             self.executable(tools / "fixture-time", """
 if env | grep -q /pre-cache; then exit 1; fi
 if [ "${3##*/}" = cold.time ]; then
+  echo timed >> "$LOG.order"
   for d in "$GOCACHE" "$GOLANGCI_LINT_CACHE" "$XDG_CACHE_HOME" "$TMPDIR"; do
     test -d "$d" && test -z "$(ls -A "$d")" || exit 1
     echo "$d" >> "$LOG.cold"
@@ -151,15 +173,22 @@ done
 """)
             self.executable(tools / "vxlint", "echo '[]'")
             self.executable(tools / "staticcheck", "exit 0")
-            for kind, count in (("tools", 3), ("aa-staticcheck", 2)):
-                with self.subTest(kind=kind):
-                    out = root / kind
-                    result = subprocess.run([BENCH.with_name("bench-pair.sh"), "fixture/test", "1", kind],
-                                            env=dict(env, OUT=str(out)), capture_output=True, text=True, timeout=30)
+            self.track_pre_cache(tools)
+            for kind, wave, count in (("tools", 1, 3), ("aa-staticcheck", 1, 2), ("tools", 2, 2)):
+                with self.subTest(kind=kind, wave=wave):
+                    out = root / f"{kind}-{wave}"
+                    log = out / "log"
+                    if wave == 2:
+                        self.store_timings(root, root / "tools-1/golangci-main/record.json")
+                    result = subprocess.run([BENCH.with_name("bench-pair.sh"), "fixture/test", str(wave), kind],
+                                            env=dict(env, OUT=str(out), LOG=str(log), BENCH_REUSE="1" if wave == 2 else "0"),
+                                            capture_output=True, text=True, timeout=30)
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                    self.assertEqual((root / "log.pre").read_text().splitlines(),
+                    self.assertEqual((out / "golangci-stored/stored.json").exists(), wave == 2)
+                    self.assertEqual(log.with_suffix(".pre").read_text().splitlines(),
                                      [f"{work}/tree {work}/pre-cache/gocache {i}" for i in range(count)])
-                    cold = (root / "log.cold").read_text().splitlines()
+                    self.assertEqual(log.with_suffix(".order").read_text().splitlines(), ["preflight", "sync", "timed"] * count)
+                    cold = log.with_suffix(".cold").read_text().splitlines()
                     self.assertEqual(len(set(cold)), 4 * count)
                     records = [json.loads(p.read_text()) for p in out.glob("*/record.json")]
                     self.assertEqual(len(records), count)
@@ -167,8 +196,25 @@ done
                     self.assertEqual(len({r["prep"]["workloadSha256"] for r in records}), 1)
                     self.assertFalse((work / "pre-cache").exists())
                     self.assertFalse((work / "tree").exists())
-                    (root / "log.pre").unlink()
-                    (root / "log.cold").unlink()
+                    self.assertEqual(log.with_suffix(".cache").read_text().splitlines(),
+                                     ["present"] * (4 * (count - 1)) + ["absent"] * 4)
+
+    def test_read_only_files_from_previous_side_are_removed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env, pin, accept = self.fixture(root)
+            (accept / "repos.jsonl").write_text(json.dumps({"repo": "fixture/test", "commit": pin}))
+            tree = root / "tree"
+            stale = tree / "cache" / "stale"
+            stale.parent.mkdir(parents=True)
+            stale.touch(mode=0o444)
+            stale.parent.chmod(0o555)
+            env.update(OUT=str(root / "out"), WORK_ROOT=str(root / "work"), VXBENCH_TREE=str(tree),
+                       FIXTURE_MODE="native", FIXTURE_HITS=str(root / "hits"))
+            result = subprocess.run([BENCH, "fixture/test", "vxc", "1", "main"], env=env,
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse(stale.exists())
 
     def test_pair_checks_the_prepared_workload_before_either_order(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -184,12 +230,12 @@ fi
 """)
             env.update(BENCH_BASELINES=tmp, BENCH_REUSE="1", FIXTURE_MODE="native", FIXTURE_HITS=str(root / "hits"),
                        WORK_ROOT=str(root / "work"))
+            self.track_pre_cache(tools)
             repo = {"repo": "fixture/test", "commit": pin, "env": {"GOMAXPROCS": "2"}}
             (accept / "repos.jsonl").write_text(json.dumps(repo))
-            timings = root / "baselines/golangci-lint-test/go/test/timings"
-            timings.mkdir(parents=True)
             for wave in range(1, 5):
                 out = root / f"out-{wave}"
+                env["LOG"] = str(out / "log")
                 if wave == 4:
                     env["FIXTURE_MODE"] = "configured"
                     configured = dict(repo, config=".golangci.yaml", configVersion="2")
@@ -201,10 +247,11 @@ fi
                 stored = out / "golangci-stored/stored.json"
                 self.assertEqual(live.exists(), wave in (1, 4), result.stdout + result.stderr)
                 self.assertEqual(stored.exists(), wave in (2, 3))
+                with self.subTest(wave=wave):
+                    earlier = ["present"] * 4 if live.exists() else []
+                    self.assertEqual((out / "log.cache").read_text().splitlines(), earlier + ["absent"] * 4)
                 if wave == 1:
-                    line = json.loads(live.read_text())
-                    lines = [dict(line, run=i, jobId=f"job-{i}", runUrl="https://example/runs/1") for i in (1, 2, 3)]
-                    (timings / "1.jsonl").write_text("".join(json.dumps(r) + "\n" for r in lines))
+                    self.store_timings(root, live)
                 if stored.exists():
                     self.assertEqual(json.loads(stored.read_text())["status"], "ok")
                     vx = json.loads((out / "vxc-main/record.json").read_text())
@@ -212,7 +259,7 @@ fi
 
             out = root / "out-5"
             (accept / "repos.jsonl").write_text(json.dumps(repo))
-            env.update(OUT=str(out), FIXTURE_MODE="preflight", GITHUB_RUN_ID="77", GITHUB_RUN_ATTEMPT="2")
+            env.update(OUT=str(out), LOG=str(out / "log"), FIXTURE_MODE="preflight", GITHUB_RUN_ID="77", GITHUB_RUN_ATTEMPT="2")
             result = subprocess.run(["bash", BENCH.with_name("bench-pair.sh"), "fixture/test", "5", "tools"],
                                     env=env, capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)

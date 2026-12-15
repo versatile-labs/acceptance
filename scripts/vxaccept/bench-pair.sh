@@ -72,10 +72,16 @@ for side in "${sides[@]}"; do
   read -r tool slot <<<"$side"
   order=$((order + 1))
   [ -s "$ref" ] && [ "$tool" = golangci ] && continue
+  last_preflight=0
+  if (( order == ${#sides[@]} )); then
+    last_preflight=1
+  elif (( order + 1 == ${#sides[@]} )) && [[ ${sides[order]} == "golangci main" ]]; then
+    if [ -s "$ref" ]; then last_preflight=1; else last_preflight=if-stored; fi
+  fi
   side_work="$work/$order-$tool-$slot"
   echo "== bench-pair $repo run=$run_num job=$job_id position=$order order=${rel[$((order - 1))]}: $tool ($slot)"
   OUT="$out/$tool-$slot" WORK_ROOT="$side_work" VXBENCH_SEED="$seed" VXBENCH_REFERENCE="$check_ref" \
-    VXBENCH_TREE="$tree" VXBENCH_PRE_CACHE="$pre_cache" \
+    VXBENCH_TREE="$tree" VXBENCH_PRE_CACHE="$pre_cache" VXBENCH_LAST_PREFLIGHT="$last_preflight" \
     VXBENCH_JOB_ID="$job_id" VXBENCH_JOB_KIND="$job_kind" VXBENCH_JOB_ORDER="${rel[$((order - 1))]}" VXBENCH_JOB_POSITION="$order" \
     "$bench" "$repo" "$tool" "$run_num" "$slot" || status=1
   check_ref=""

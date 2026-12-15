@@ -7,10 +7,9 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 base=${1:?usage: $0 <baseline folder> <owner/name> [preset] [vxc_tag]}
 repo=${2:?usage: $0 <baseline folder> <owner/name> [preset] [vxc_tag]}
 preset=${3:-}
-lines="$base/timings/${repo//\//__}.jsonl"
-[ -f "$lines" ] || { echo "rerun: no stored lines at $lines" >&2; exit 2; }
-tag=${4:-$(jq -r --arg p "$preset" 'select((.preset // "") == $p) | .tag' "$lines" | tail -1)}
-[ -n "$tag" ] && [ "$tag" != null ] || { echo "rerun: no vxc tag in $lines; pass one" >&2; exit 2; }
+ls "$base"/timings/*.jsonl >/dev/null 2>&1 || { echo "rerun: no stored lines under $base/timings" >&2; exit 2; }
+tag=${4:-$(cat "$base"/timings/*.jsonl | jq -r --arg r "$repo" --arg p "$preset" 'select(.repo == $r and (.preset // "") == $p) | .tag' | tail -1)}
+[ -n "$tag" ] && [ "$tag" != null ] || { echo "rerun: no stored line of $repo; pass a vxc tag" >&2; exit 2; }
 work=${WORK:-$(mktemp -d -p "${XDG_CACHE_HOME:-$HOME/.cache}" rerun.XXXXXX)}
 max=${MAX_DEVIATION:-0.13}
 repo_re="^${repo//./\\.}\$"
@@ -30,11 +29,10 @@ gh run download "$run" -R versatile-labs/acceptance -n vxbench-results -D "$work
 
 jq -c --arg p "$preset" '.[] | select(.tool == "golangci" and .slot == "main" and (.preset // "") == $p)' "$work/$run/all-records.json" |
   while read -r rec; do
-    printf '%s' "$rec" | jq '.machine' >"$work/machine.json"
-    printf '%s' "$rec" | jq '{commit, config, configSha256: .prep.configSha256, workloadSha256: .prep.workloadSha256, editSha256: .prep.editSha256}' >"$work/workload.json"
-    cpu=$(jq -r '.cpuModel' "$work/machine.json")
-    if ! python3 "$here/baseline_lookup.py" "$base" "$repo" --preset "$preset" --machine "$work/machine.json" --workload "$work/workload.json" --min 1 >"$work/stored.json"; then
-      echo "new machine: $cpu has no stored line for this workload; add this run with baseline_import.py --bench-run $run"
+    printf '%s' "$rec" >"$work/record.json"
+    cpu=$(jq -r '.machine.cpuModel' "$work/record.json")
+    if ! python3 "$here/baseline_lookup.py" "$base" "$repo" --preset "$preset" --record "$work/record.json" --min 1 >"$work/stored.json"; then
+      echo "new machine: $cpu has no stored line for this workload and toolchain; add this run with baseline_import.py --bench-run $run"
       continue
     fi
     printf '%s' "$rec" | jq -r --slurpfile s "$work/stored.json" --argjson max "$max" --arg cpu "$cpu" '

@@ -9,13 +9,16 @@
 # golangci-lint first and even waves vxc first. The A/A controls gohugoio/hugo (big) and
 # spf13/cobra (small), whenever selected, add one job per tool that runs the tool twice
 # (kinds "aa-golangci" and "aa-vxc"), main first on odd waves and aa first on even waves.
+# With reuse=1 every other repository's tools job may take golangci-lint from stored lines (matrix key u,
+# scripts/vxaccept/bench_stored.py); the A/A repositories are the sentinels and always measure both tools.
 set -euo pipefail
 
-root=${1:?usage: $0 <dir holding accept/> [regex] [exclude regex] [runs]}
+root=${1:?usage: $0 <dir holding accept/> [regex] [exclude regex] [runs] [preset] [reuse 0|1]}
 re=${2:-}
 ex=${3:-}
 runs=${4:-3}
 preset=${5:-}
+reuse=${6:-0}
 
 case "$preset" in
   ""|staticcheck|govet|revive) ;;
@@ -27,7 +30,7 @@ if ! [[ "$runs" =~ ^[0-9]+$ ]] || [ "$runs" -lt 2 ] || [ "$runs" -gt 5 ]; then
   exit 1
 fi
 
-jq -sc --argjson aa '["gohugoio/hugo", "spf13/cobra"]' --arg re "${re:-.}" --arg ex "$ex" --argjson runs "$runs" --arg preset "$preset" '
+jq -sc --argjson aa '["gohugoio/hugo", "spf13/cobra"]' --arg re "${re:-.}" --arg ex "$ex" --argjson runs "$runs" --arg preset "$preset" --argjson reuse "$([ "$reuse" = 1 ] && echo true || echo false)" '
   def chunk3($arr; $n):
     {
       c1: {include: ($arr[0:$n])},
@@ -37,7 +40,7 @@ jq -sc --argjson aa '["gohugoio/hugo", "spf13/cobra"]' --arg re "${re:-.}" --arg
   def wave_items($repos):
     [
       $repos[] as $r
-      | {r: $r.repo, s: $r.slug, k: "tools", b: $r.big},
+      | {r: $r.repo, s: $r.slug, k: "tools", b: $r.big, u: ($reuse and ($aa | index($r.repo)) == null)},
         (if ($aa | index($r.repo)) != null then
           ((["aa-golangci", "aa-vxc"] + (if $preset != "" then ["aa-" + $preset] else [] end))[] | {r: $r.repo, s: $r.slug, k: ., b: $r.big})
          else empty end)
@@ -85,6 +88,8 @@ jq -sc --argjson aa '["gohugoio/hugo", "spf13/cobra"]' --arg re "${re:-.}" --arg
       {
         runs: $runs,
         preset: $preset,
+        reuseGolangci: $reuse,
+        sentinels: (if $reuse then [$repos[] | select(.repo as $n | $aa | index($n) != null) | .repo] else null end),
         count: ($repos | length),
         waveSize: ($wave | length),
         aaIncluded: [$repos[] | select(.repo as $n | $aa | index($n) != null) | .repo],

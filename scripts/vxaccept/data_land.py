@@ -50,6 +50,10 @@ def output(*args):
     return subprocess.check_output(args, text=True).rstrip("\n")
 
 
+LFS_FILTER = ("-c", "filter.lfs.clean=git-lfs clean -- %f", "-c", "filter.lfs.smudge=git-lfs smudge -- %f",
+              "-c", "filter.lfs.process=git-lfs filter-process", "-c", "filter.lfs.required=true")
+
+
 def git(*args):
     return output("git", *args)
 
@@ -223,7 +227,7 @@ def prepare(unit, base, attempts, cache):
         raise ValueError(f"import refused or failed (exit {result.returncode})")
     if run_attempts(unit) != 1:
         raise ValueError("multiple attempts detected during re-import")
-    git("add", "-A", "baselines", "results", "repo-sets")
+    git(*LFS_FILTER, "add", "-A", "baselines", "results", "repo-sets")
     return True
 
 

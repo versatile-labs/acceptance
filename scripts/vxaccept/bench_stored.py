@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Reuse stored golangci-lint lines in a bench job instead of measuring golangci-lint again.
+
+check: before any side runs, find at least --min usable golangci lines of the repository measured on this machine
+       with this golangci-lint binary and this Go; prints the reference and exits 0, or exits 3.
+confirm: after the vxc side ran, check that vxc linted the same workload with the same Go and memory accounting as
+       the stored lines, and write <out>/golangci-stored/stored.json (status ok or mismatch).
+report: from a folder of job artifacts, compare the live vxc records with their stored references; writes JSON and
+       a Markdown section. These are never same-job pairs: the report keeps them apart and states the margin.
+"""
+import argparse
+import glob
+import json
+import os
+import statistics
+import sys
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import baseline_lookup as look  # noqa: E402
+
+PHASES = look.PHASES
+MARGIN = 0.19
+
+
+def stored_lines(root, repo):
+    rows = []
+    for base in sorted(glob.glob(os.path.join(root, "baselines", "golangci-*", "*", "*"))):
+        rows.extend(look.read_lines(base, repo))
+    return rows
+
+
+def check(args):
+    tools = {"golangciSha256": args.golangci_sha, "runnerGoVersion": args.go}
+    rows = [r for r in stored_lines(args.root, args.repo) if all(r.get(k) == v for k, v in tools.items())]
+    machine = json.loads(Path(args.machine).read_text()) if args.machine else look.this_machine()
+    res = look.lookup(rows, "golangci", args.preset, machine, None, args.min)
+    res["repo"] = args.repo
+    res["toolchain"] = tools
+    print(json.dumps(res, sort_keys=True))
+    return 0 if res["enough"] and "problem" not in res else 3
+
+
+def confirm(args):
+    ref = json.loads(Path(args.reference).read_text())
+    vx = json.loads(Path(args.vxc_record).read_text())
+    problems = []
+    if look.workload(vx) != ref.get("workload"):
+        problems.append("vxc linted another workload than the stored lines")
+    if look.machine_key(vx.get("machine") or {}) != ref.get("machine"):
+        problems.append("vxc ran on another machine than the stored lines")
+    rows = [r for r in stored_lines(args.root, ref["repo"]) if r.get("runUrl") in set(ref.get("runs") or [])]
+    want = {k: vx.get(k) for k in ("goVersion", "runnerGoVersion", "memSource")}
+    if any({k: r.get(k) for k in want} != want for r in rows):
+        problems.append("Go or memory accounting differs between vxc and the stored lines")
+    out = dict(ref, status="mismatch" if problems else "ok", problems=problems, jobId=vx.get("jobId"),
+               run=vx.get("run"), vxcRecord=os.path.relpath(args.vxc_record, args.out))
+    d = Path(args.out, "golangci-stored")
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "stored.json").write_text(json.dumps(out, indent=2, sort_keys=True) + "\n")
+    print(f"bench-stored: {ref['repo']} {out['status']}" + (": " + "; ".join(problems) if problems else ""))
+    return 0 if not problems else 3
+
+
+def report(args):
+    refs = {}
+    for f in sorted(glob.glob(os.path.join(args.records, "**", "golangci-stored", "stored.json"), recursive=True)):
+        s = json.loads(Path(f).read_text())
+        rec = Path(f).parent.parent / s["vxcRecord"]
+        refs.setdefault(s["repo"], []).append((s, json.loads(rec.read_text()) if rec.is_file() else None))
+    rows = []
+    for repo, items in sorted(refs.items()):
+        bad = [s["problems"] or ["missing vxc record"] for s, v in items if s["status"] != "ok" or v is None]
+        ok = [(s, v) for s, v in items if s["status"] == "ok" and v is not None
+              and all((v.get(p) or {}).get("status") == "ok" for p in PHASES)]
+        row = {"repo": repo, "waves": len(ok), "storedN": items[0][0]["n"], "machine": items[0][0]["machine"]["cpuModel"],
+               "storedRuns": items[0][0]["runs"], "problems": sorted({p for b in bad for p in b})}
+        if ok and not bad:
+            for p in PHASES:
+                vx = statistics.median(v[p]["wallS"] for _, v in ok)
+                gl = ok[0][0]["phases"][p]["wallS"]["median"]
+                speed = round(gl / vx, 2) if vx else None
+                row[p] = {"vxcWallS": vx, "storedGolangciWallS": gl, "speedup": speed,
+                          "storedSpreadPct": ok[0][0]["phases"][p]["wallS"]["spreadPct"],
+                          "withinMargin": speed is not None and 1 / (1 + MARGIN) <= speed <= 1 + MARGIN}
+        rows.append(row)
+    out = {"schema": "vxaccept-bench/stored/1", "marginPct": MARGIN * 100, "repos": rows}
+    Path(args.out, "bench-stored.json").write_text(json.dumps(out, indent=2, sort_keys=True) + "\n")
+    lines = ["", "## vxc against stored golangci-lint lines (not same-job pairs)", "",
+             f"golangci-lint was not run again for {len(rows)} repositories: their reference is the median of at least 3 "
+             "golangci-lint lines measured earlier on the same machine (CPU model, vCPUs, RAM, cloud, GOMAXPROCS) with "
+             "the same golangci-lint binary, Go and workload. Checked against golangci-lint measured live in the same "
+             "jobs (run 48100731112, its own lines left out), the stored median was 2.1% off at the median and within "
+             f"{MARGIN * 100:.0f}% for 90% of 53 jobs, so a speedup within that margin is marked a tie; the headline "
+             "above counts only same-job pairs.", "",
+             "| Repository | Waves | Stored lines | Machine | cold vxc / stored golangci | Speedup | Problem |",
+             "|---|---|---|---|---|---|---|"]
+    for r in rows:
+        c = r.get("cold") or {}
+        cell = f"{c['vxcWallS']:.2f}s / {c['storedGolangciWallS']:.2f}s" if c else "-"
+        lines.append(f"| {r['repo']} | {r['waves']} | {r['storedN']} | {r['machine']} | {cell} | "
+                     f"{(str(c['speedup']) + 'x' + (' (tie, within margin)' if c['withinMargin'] else '')) if c.get('speedup') else '-'} | {'; '.join(r['problems']) or '-'} |")
+    md = "\n".join(lines) + "\n"
+    if rows:
+        for target in filter(None, (Path(args.out, "bench-report.md"), os.environ.get("GITHUB_STEP_SUMMARY"))):
+            with open(target, "a", encoding="utf-8") as f:
+                f.write(md)
+    print(f"bench-stored: {len(rows)} repositories against stored references, "
+          f"{sum(1 for r in rows if r['problems'])} with a problem")
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("check")
+    c.add_argument("root", help="the acceptance checkout holding baselines/")
+    c.add_argument("repo")
+    c.add_argument("--preset", default="")
+    c.add_argument("--golangci-sha", required=True)
+    c.add_argument("--go", required=True, help="go version output of the runner, as bench.sh records runnerGoVersion")
+    c.add_argument("--min", type=int, default=3)
+    c.add_argument("--machine", help="a JSON file with a record's machine object; default: this machine")
+    f = sub.add_parser("confirm")
+    f.add_argument("root")
+    f.add_argument("reference", help="the output of check")
+    f.add_argument("vxc_record")
+    f.add_argument("out", help="the job's output folder")
+    r = sub.add_parser("report")
+    r.add_argument("records", help="the folder of downloaded job artifacts")
+    r.add_argument("out", help="where bench-report.md is and bench-stored.json goes")
+    args = ap.parse_args(argv)
+    return {"check": check, "confirm": confirm, "report": report}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

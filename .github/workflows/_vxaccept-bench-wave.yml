@@ -85,6 +85,7 @@ jobs:
           BENCH_RUN: ${{ inputs.run_num }}
           BENCH_KIND: ${{ matrix.k }}
           BENCH_PRESET: ${{ inputs.config_preset }}
+          BENCH_REUSE: ${{ matrix.u && '1' || '' }}
         run: scripts/vxaccept/bench-pair.sh "$BENCH_REPO" "$BENCH_RUN" "$BENCH_KIND"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -146,6 +147,7 @@ jobs:
           BENCH_RUN: ${{ inputs.run_num }}
           BENCH_KIND: ${{ matrix.k }}
           BENCH_PRESET: ${{ inputs.config_preset }}
+          BENCH_REUSE: ${{ matrix.u && '1' || '' }}
         run: scripts/vxaccept/bench-pair.sh "$BENCH_REPO" "$BENCH_RUN" "$BENCH_KIND"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -207,6 +209,7 @@ jobs:
           BENCH_RUN: ${{ inputs.run_num }}
           BENCH_KIND: ${{ matrix.k }}
           BENCH_PRESET: ${{ inputs.config_preset }}
+          BENCH_REUSE: ${{ matrix.u && '1' || '' }}
         run: scripts/vxaccept/bench-pair.sh "$BENCH_REPO" "$BENCH_RUN" "$BENCH_KIND"
       - uses: actions/upload-artifact@v4
         if: always()

@@ -20,6 +20,10 @@ on:
       config_preset:
         description: 'Empty, staticcheck, govet or revive. A preset ignores every repository config and runs golangci-lint, vxc and the standalone tool (staticcheck, go vet, revive) on the fixed single-linter preset (scripts/vxaccept/presets). Empty = each repository own config'
         default: ''
+      reuse_golangci:
+        description: 'Take golangci-lint from at least 3 stored lines of the same machine, binary, Go and workload (baselines/) instead of measuring it; gohugoio/hugo and spf13/cobra always measure both tools'
+        type: boolean
+        default: true
       debug:
         description: 'Trace scripts in job logs'
         type: boolean
@@ -77,9 +81,10 @@ jobs:
           EXCLUDE: ${{ inputs.exclude }}
           RUNS: ${{ inputs.runs }}
           PRESET: ${{ inputs.config_preset }}
+          REUSE: ${{ inputs.reuse_golangci && '1' || '0' }}
         run: |
           scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/tools" accept
-          scripts/vxaccept/bench-plan.sh "$RUNNER_TEMP/tools/root/vxc" "$FILTER" "$EXCLUDE" "$RUNS" "$PRESET" >plan.json
+          scripts/vxaccept/bench-plan.sh "$RUNNER_TEMP/tools/root/vxc" "$FILTER" "$EXCLUDE" "$RUNS" "$PRESET" "$REUSE" >plan.json
           echo "count=$(jq -r '.count' plan.json)" >>"$GITHUB_OUTPUT"
           echo "runs=$(jq -r '.runs' plan.json)" >>"$GITHUB_OUTPUT"
           for c in c1 c2 c3; do
@@ -203,6 +208,7 @@ jobs:
             --meta "$RUNNER_TEMP/tools/META.json" \
             --out run-out \
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          python3 scripts/vxaccept/bench_stored.py report records run-out
       - name: standalone tool summary
         if: inputs.config_preset != ''
         env:

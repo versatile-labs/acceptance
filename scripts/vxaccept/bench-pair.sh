@@ -10,9 +10,9 @@
 # Usage: scripts/vxaccept/bench-pair.sh <owner/name> <run_num> <tools|aa-golangci|aa-vxc|aa-staticcheck|aa-govet|aa-revive>
 # Env: as bench.sh, with OUT and WORK_ROOT holding one subdirectory per side.
 #   BENCH_SH  bench script to call (default: bench.sh next to this file)
-#   BENCH_REUSE=1  (kind tools) skip golangci-lint when bench_stored.py check finds at least 3 stored lines of this
-#             machine, binary and Go under BENCH_BASELINES (default: the checkout); the vxc side keeps its planned order
-#             and bench_stored.py confirm writes golangci-stored/stored.json after it
+#   BENCH_REUSE=1  (kind tools) skip golangci-lint when the first preflight finds 3 distinct jobs matching this
+#             workload, machine, binary and Go under BENCH_BASELINES (default: the checkout); the vxc side keeps its planned order
+#             and bench_stored.py confirm writes golangci-stored/stored.json even if vxc fails in preflight
 set -uo pipefail
 [ -n "${DEBUG:-}" ] && set -x
 
@@ -56,18 +56,10 @@ seed="$work/seed"
 rm -rf "$work"
 mkdir -p "$out" "$seed" || exit 1
 
-reuse=""
+ref="$seed/golangci-reference.json"
+check_ref=""
 if [ "$kind" = tools ] && [ "${BENCH_REUSE:-}" = 1 ]; then
-  ref="$out/golangci-stored.reference.json"
-  if python3 "$here/bench_stored.py" check "${BENCH_BASELINES:-$here/../..}" "$repo" --preset "${BENCH_PRESET:-}" \
-      --golangci-sha "$(sha256sum "${TOOLS:?set TOOLS}/golangci-lint" | cut -d' ' -f1)" \
-      --go "$(GOTOOLCHAIN=local go version)" >"$ref"; then
-    reuse=1
-    echo "== bench-pair $repo: golangci-lint from $(jq -r '.n' "$ref") stored lines of $(jq -r '.machine.cpuModel' "$ref")"
-  else
-    echo "== bench-pair $repo: no stored golangci-lint reference for this machine; measuring it"
-    rm -f "$ref"
-  fi
+  check_ref=$ref
 fi
 
 status=0
@@ -75,19 +67,21 @@ order=0
 for side in "${sides[@]}"; do
   read -r tool slot <<<"$side"
   order=$((order + 1))
-  [ -n "$reuse" ] && [ "$tool" = golangci ] && continue
+  [ -s "$ref" ] && [ "$tool" = golangci ] && continue
   side_work="$work/$order-$tool-$slot"
   echo "== bench-pair $repo run=$run_num job=$job_id position=$order order=${rel[$((order - 1))]}: $tool ($slot)"
-  OUT="$out/$tool-$slot" WORK_ROOT="$side_work" VXBENCH_SEED="$seed" \
+  OUT="$out/$tool-$slot" WORK_ROOT="$side_work" VXBENCH_SEED="$seed" VXBENCH_REFERENCE="$check_ref" \
     VXBENCH_JOB_ID="$job_id" VXBENCH_JOB_KIND="$job_kind" VXBENCH_JOB_ORDER="${rel[$((order - 1))]}" VXBENCH_JOB_POSITION="$order" \
     "$bench" "$repo" "$tool" "$run_num" "$slot" || status=1
+  check_ref=""
   chmod -R u+w "$side_work" 2>/dev/null || true
   rm -rf "$side_work"
 done
 
-if [ -n "$reuse" ]; then
-  python3 "$here/bench_stored.py" confirm "${BENCH_BASELINES:-$here/../..}" "$ref" "$out/vxc-main/record.json" "$out" ||
-    echo "::warning::bench-pair: could not confirm the stored golangci-lint reference; the report leaves $repo out"
+if [ -s "$ref" ]; then
+  python3 "$here/bench_stored.py" confirm "${BENCH_BASELINES:-$here/../..}" "$ref" "$out/vxc-main/record.json" "$out" \
+    --run "$run_num" --job-id "$job_id" ||
+    echo "::warning::bench-pair: could not write the stored golangci-lint confirmation for $repo wave $run_num"
   rm -f "$ref"
 fi
 

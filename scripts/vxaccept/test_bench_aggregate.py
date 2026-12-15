@@ -65,7 +65,7 @@ def parity_entry(repo):
     return {"repo": repo, "path": "vxc-readthrough", "verdict": "identical", "failed": [], "golangci": side, "vxc": side}
 
 
-def run_agg(records, repos, parity=None, *, runs=3, damage_trace=False, damage_findings=False):
+def run_agg(records, repos, parity=None, *, runs=3, damage_trace=False, damage_findings=False, preset=""):
     tmp = tempfile.mkdtemp()
     rec_dir = os.path.join(tmp, "records")
     for i, r in enumerate(records):
@@ -99,14 +99,14 @@ def run_agg(records, repos, parity=None, *, runs=3, damage_trace=False, damage_f
                         if damage_trace and r["run"] == 2:
                             trace.write("other\n")
         dump(r, os.path.join(d, "record.json"))
-    plan = {"runs": runs, "repos": [{"repo": r, "slug": r.replace("/", "__"), "commit": "c"} for r in repos]}
+    plan = {"runs": runs, "preset": preset, "repos": [{"repo": r, "slug": r.replace("/", "__"), "commit": "c"} for r in repos]}
     dump(plan, os.path.join(tmp, "plan.json"))
     dump({"repos": parity if parity is not None else [parity_entry(r) for r in repos]}, os.path.join(tmp, "parity.json"))
     dump({"tag": "vxaccept-test", "commit": "0" * 40}, os.path.join(tmp, "meta.json"))
     out = os.path.join(tmp, "out")
     subprocess.run(
         [sys.executable, "-I", AGG, "--records", rec_dir, "--plan", os.path.join(tmp, "plan.json"),
-         "--parity", os.path.join(tmp, "parity.json"), "--meta", os.path.join(tmp, "meta.json"), "--out", out],
+         "--preset", preset, "--parity", os.path.join(tmp, "parity.json"), "--meta", os.path.join(tmp, "meta.json"), "--out", out],
         check=True, capture_output=True, env={"PATH": os.environ.get("PATH", "")},
     )
     summary = load(os.path.join(out, "bench-summary.json"))
@@ -133,6 +133,33 @@ def by_repo(summary):
 
 
 class BenchAggregate(unittest.TestCase):
+    def test_hardware_includes_standalone_preset_controls(self):
+        for preset in ("staticcheck", "govet", "revive"):
+            with self.subTest(preset=preset):
+                repo = "spf13/cobra"
+                records = pair(repo, 12, 10, aa=True)
+                for wave in range(1, 4):
+                    records.append(record(repo, preset, wave))
+                    for slot in ("main", "aa"):
+                        control = record(repo, preset, wave, slot, kind="aa")
+                        control["machine"]["cpuModel"] = "Standalone CPU"
+                        records.append(control)
+                summary, report = run_agg(records, [repo], preset=preset)
+                hw = summary["hardware"]
+                self.assertEqual(hw["totalJobs"], 12)
+                self.assertEqual({c["cpuModel"]: c["jobs"] for c in hw["cpuBreakdown"]}, {CPU: 9, "Standalone CPU": 3})
+                self.assertIn("**Total jobs collected:** 12", report)
+                self.assertEqual(summary["overall"]["comparableRepos"], 1)
+
+    def test_hardware_counts_each_job_once(self):
+        records = pair("x/y", 12, 10, aa=True)
+        records += [record("x/y", tool, 4, vcpus=2) for tool in ("golangci", "vxc")]
+        records.append(record("x/y", "vxc", 5))
+        summary, report = run_agg(records, ["x/y"])
+        hw = summary["hardware"]
+        self.assertEqual((hw["totalJobs"], hw["cpuBreakdown"][0]["jobs"], hw["vcpuExcludedJobs"]), (10, 10, 1))
+        self.assertIn("**Total jobs collected:** 10", report)
+
     def test_same_count_at_different_locations_has_no_ratio(self):
         records = pair("x/shifted", 20.0, 10.0)
         for r in records:

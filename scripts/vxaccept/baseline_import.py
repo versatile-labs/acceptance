@@ -72,7 +72,7 @@ def tool_dir(record):
             raise ImportError_("revive record without a version")
         return f"revive-v{m.group(1)}", record.get("peerSha256")
     if tool == "govet":
-        return f"govet-{go_dir(record.get('peerVersion') or record.get('runnerGoVersion'))}", record.get("peerSha256")
+        return f"govet-{go_dir(record['goVersion'])}", record.get("peerSha256")
     raise ImportError_(f"unknown reference tool {tool!r}")
 
 
@@ -86,6 +86,11 @@ def rejection(r):
         return f"method {r.get('schema')!r} is not one of {', '.join(METHODS)}"
     if r.get("stored"):
         return "a stored reference reused by the run, not a measurement"
+    if r.get("tool") == "govet":
+        go = r.get("goVersion")
+        if (not re.search(r"go\d+\.\d+", go or "") or r.get("peerVersion") != f"go vet of {go}"
+                or not re.fullmatch(r"[0-9a-f]{64}", r.get("peerSha256") or "")):
+            return "cannot verify the vet binary against the effective Go toolchain"
     for k in PROBLEMS:
         if r.get(k):
             return f"{k}: {str(r[k])[:120]}"

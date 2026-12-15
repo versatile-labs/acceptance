@@ -21,6 +21,7 @@ Fairness rules enforced:
 - Tool failures: a timeout, OOM or crash of one tool is a result, counted per tool and phase in
   the headline, never dropped. Repositories where vxlint delegated to golangci-lint are marked.
 - Runs: at least MIN_RUNS valid runs per side, on a runner with EXPECTED_VCPUS vCPUs.
+  The hardware inventory counts each eligible job once, including standalone preset controls.
 """
 
 import argparse
@@ -986,23 +987,22 @@ def main():
         json.dump(records, f, indent=2)
         f.write("\n")
 
-    if args.preset:
-        records = [r for r in records if r.get("tool") in ("golangci", "vxc")]
-
     vcpu_excluded = []
+    excluded_jobs = set()
     kept = []
     for r in records:
         m = r.get("machine") or {}
         if int(m.get("vcpus") or 0) == EXPECTED_VCPUS:
             kept.append(r)
         else:
+            if r.get("jobId"):
+                excluded_jobs.add(r["jobId"])
             vcpu_excluded.append({
                 "repo": r["repo"], "run": r["run"], "tool": r["tool"], "slot": r.get("slot", "main"),
                 "cpuModel": f"{m.get('cpuModel')} (vcpus={m.get('vcpus')}, expected {EXPECTED_VCPUS})",
                 "selectedCpuModel": None, "vcpus": m.get("vcpus"), "ramMiB": m.get("ramMiB"),
             })
     records = kept
-    all_failures = collect_failures(records)
 
     # Hardware inventory
     cpu_counter = Counter()
@@ -1010,7 +1010,11 @@ def main():
     runner_label = "ubuntu-latest"
     go_versions = Counter()
     gl_versions = Counter()
+    jobs = {}
     for r in records:
+        if r.get("jobId"):
+            jobs.setdefault(r["jobId"], r)
+    for r in jobs.values():
         k = cpu_key(r)
         cpu_counter[k] += 1
         ram = (r.get("machine") or {}).get("ramMiB")
@@ -1034,6 +1038,10 @@ def main():
         }
         for k, cnt in cpu_counter.most_common()
     ]
+
+    if args.preset:
+        records = [r for r in records if r.get("tool") in ("golangci", "vxc")]
+    all_failures = collect_failures(records)
 
     # A/A check on gohugoio/hugo
     frozen_pins = {r["repo"]: r["commit"] for r in plan["repos"]}
@@ -1325,8 +1333,8 @@ def main():
             "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         },
         "hardware": {
-            "totalJobs": len(records),
-            "vcpuExcludedJobs": len(vcpu_excluded),
+            "totalJobs": len(jobs),
+            "vcpuExcludedJobs": len(excluded_jobs),
             "globalModalCpuModel": global_modal_key[0],
             "globalModalVcpus": global_modal_key[1],
             "cpuBreakdown": cpu_breakdown,

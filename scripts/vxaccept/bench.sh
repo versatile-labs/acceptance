@@ -11,6 +11,7 @@
 #   TOOL_BUDGET_MIN   optional cap in minutes on the sum of this tool's timed phases
 #   VXBENCH_SEED      optional directory shared by the runs of one job: the pinned clone and module cache are
 #                     prepared there once and copied or reused read-only (scripts/vxaccept/bench-pair.sh)
+#   VXBENCH_REFERENCE  first side only, write a matching stored reference here before timing and skip a golangci side
 #   VXBENCH_JOB_ID    job identity recorded so the aggregate pairs only records measured on one runner
 #   VXBENCH_JOB_KIND  tools (golangci-lint against vxc) or aa (one tool against itself)
 #   VXBENCH_JOB_ORDER position of this run inside its job (1 or 2; 3 for the standalone peer, which is not part of the pair)
@@ -25,7 +26,7 @@
 #                     empty GOCACHE and XDG_CACHE_HOME, edit = same caches after the one-file edit (only the edited
 #                     package and its importers are re-analysed), noop = unchanged tree (everything served from cache).
 #                     govet: golangci-lint with only govet (default analyzers); the standalone peer (tool "govet") is
-#                     `go vet -json ./...` of the run's go1.27.3, which keeps its results in the Go build cache (GOCACHE).
+#                     `go vet -json ./...` of the selected Go toolchain, which keeps its results in the Go build cache (GOCACHE).
 #                     revive: golangci-lint with only revive (default rules); the standalone peer (tool "revive") is
 #                     `revive -formatter json -set_exit_status ./...` of the version golangci-lint embeds, with no result
 #                     cache of its own (every phase analyses everything).
@@ -131,12 +132,6 @@ case "$tool" in
   staticcheck|revive)
     peer_ver=$("$tools/$tool" -version 2>&1 | head -1)
     peer_sha=$(sha256sum "$tools/$tool" | cut -d' ' -f1)
-    ;;
-  govet)
-    vet_bin="$(GOTOOLCHAIN=local go env GOROOT)/pkg/tool/$(GOTOOLCHAIN=local go env GOOS)_$(GOTOOLCHAIN=local go env GOARCH)/vet"
-    [ -x "$vet_bin" ] || { echo "bench: missing the vet tool of the run's Go: $vet_bin" >&2; exit 1; }
-    peer_ver="go vet of $runner_go"
-    peer_sha=$(sha256sum "$vet_bin" | cut -d' ' -f1)
     ;;
 esac
 
@@ -284,6 +279,15 @@ case "$offline_compiler" in
   "compile version $offline_gover"|"compile version $offline_gover "*) ;;
   *) prep_fail "offline compiler differs from Go driver $offline_gover: $offline_compiler" ;;
 esac
+if [ "$tool" = govet ]; then
+  vet_dir=$(cd "$workdir" && go env GOTOOLDIR) || prep_fail "could not locate the offline Go tools"
+  vet_bin="$vet_dir/vet"
+  [ -x "$vet_bin" ] || prep_fail "missing the vet tool of the selected Go: $vet_bin"
+  effective_go=$(cd "$workdir" && go version) || prep_fail "could not identify the offline Go driver"
+  peer_ver="go vet of $effective_go"
+  peer_sha=$(sha256sum "$vet_bin" | cut -d' ' -f1) || prep_fail "could not hash the selected vet binary"
+  echo "standalone peer: $tool: $peer_ver (sha256 $peer_sha)" | tee -a "$out/header.txt"
+fi
 # An empty GOCACHE directory is not a cold build if Go can read an external cache.
 cache_program=$(cd "$workdir" && go env GOCACHEPROG) || prep_fail "could not verify Go build cache isolation"
 [ -z "$cache_program" ] || prep_fail "external Go build cache (GOCACHEPROG) is incompatible with isolated benchmark caches"
@@ -362,6 +366,28 @@ if [ "$(stat -fc %T /sys/fs/cgroup 2>/dev/null)" = cgroup2fs ] && command -v sys
 fi
 echo "bench: memory accounting: $mem_source" | tee -a "$out/header.txt"
 [ "$mem_source" != none ] || echo "::warning::bench: no cgroup v2 scope available, tree peak memory and OOM are not measured"
+
+edit=$'\nconst _ = 0 // vxbench: one-file edit.\n'
+if [ -n "${VXBENCH_REFERENCE:-}" ]; then
+  planned_edit=$( { cat "$workdir/$edit_file" && printf '%s' "$edit"; } | sha256sum | cut -d' ' -f1) \
+    || prep_fail "could not fingerprint the planned edit"
+  jq -n --arg repo "$repo" --arg preset "$preset" --arg commit "$commit" --arg dir "$subdir" \
+    --arg config "$config" --arg configVersion "$config_ver" --argjson env "$env_json" \
+    --arg configSha256 "$config_sha" --arg workloadSha256 "$workload_sha" --arg editFile "$edit_file" --arg editSha256 "$planned_edit" \
+    --arg goVersion "$effective_go" --arg runnerGoVersion "$runner_go" --arg golangciSha256 "$golangci_sha" --arg memSource "$mem_source" \
+    --arg cpuModel "$cpu_model" --argjson vcpus "$vcpus" --argjson ramMiB "$ram_mib" --arg kernel "$kernel" --argjson goMaxProcsEnv "$gomaxprocs" \
+    '{$repo, $preset, $commit, $dir, $config, $configVersion, $env, $goVersion, $runnerGoVersion, $golangciSha256, $memSource,
+      prep: {$configSha256, $workloadSha256, $editFile, $editSha256},
+      machine: {$cpuModel, $vcpus, $ramMiB, $kernel, $goMaxProcsEnv}}' >"$work_root/prepared.json" \
+    || prep_fail "could not write the prepared workload"
+  if python3 "$here/bench_stored.py" check "${BENCH_BASELINES:-$here/../..}" --record "$work_root/prepared.json" >"$work_root/reference.json"; then
+    mv "$work_root/reference.json" "$VXBENCH_REFERENCE" || prep_fail "could not save the stored reference"
+    echo "bench: $repo using $(jq -r '.n' "$VXBENCH_REFERENCE") stored golangci-lint jobs on $cpu_model"
+    if [ "$tool" = golangci ]; then exit 0; fi
+  else
+    echo "bench: $repo has no matching stored reference, measuring golangci-lint"
+  fi
+fi
 
 tree_state() {
   (
@@ -600,7 +626,7 @@ edit_sha=""
 timed_s=0
 run_phase cold || exit 1
 if [ "$(jq -r .status "$out/cold.metrics.json")" = ok ]; then
-  printf '\nconst _ = 0 // vxbench: one-file edit.\n' >>"$workdir/$edit_file" || prep_fail "could not apply controlled edit"
+  printf '%s' "$edit" >>"$workdir/$edit_file" || prep_fail "could not apply controlled edit"
   edit_sha=$(sha256sum "$workdir/$edit_file" | cut -d' ' -f1)
   run_phase edit || exit 1
   if [ "$(jq -r .status "$out/edit.metrics.json")" = ok ]; then

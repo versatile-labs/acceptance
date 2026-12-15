@@ -102,16 +102,38 @@ def read_lines(baseline, repo):
     return rows
 
 
-def lookup(rows, tool, preset, machine, want=None, minimum=3, tools=None):
+def line_id(r):
+    source = r.get("source") or {}
+    return {"run": source.get("run") or r.get("runUrl"), "attempt": source.get("attempt", r.get("runAttempt", r.get("attempt"))),
+            "job": r.get("jobId"), "wave": r.get("run"), "tool": r.get("tool"), "repo": r.get("repo")}
+
+
+def lookup(rows, tool, preset, machine, want=None, minimum=3, tools=None, *, distinct_jobs=False):
     key = machine_key(machine)
     rows = [r for r in rows if usable(r, tool, preset) and machine_key(r.get("machine") or {}) == key]
     if want is not None:
         rows = [r for r in rows if workload(r) == want]
     if tools is not None:
         rows = [r for r in rows if toolchain(r) == tools]
+    if distinct_jobs:
+        jobs = {}
+        for r in rows:
+            line = line_id(r)
+            if not line["run"] or not line["job"] or not line["wave"]:
+                continue
+            job = (line["run"], line["attempt"], line["job"])
+            if job in jobs and jobs[job] != r:
+                jobs[job] = None
+            else:
+                jobs[job] = r
+        rows = [r for r in jobs.values() if r is not None]
     works = {json.dumps(workload(r), sort_keys=True) for r in rows}
     out = {"machine": key, "tool": tool, "preset": preset or "", "n": len(rows), "enough": False,
            "runs": sorted({r.get("runUrl") for r in rows if r.get("runUrl")})}
+    if distinct_jobs:
+        out["lines"] = [line_id(r) for r in rows]
+        out["editNoopFindingsMatch"] = all(r.get("editNoopFindingsMatch") and identity(r["edit"]) == identity(r["noop"])
+                                           for r in rows)
     if len(works) > 1:
         out["problem"] = "the same-machine lines measured different workloads; pass --workload to pick one"
         return out

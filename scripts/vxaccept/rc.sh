@@ -29,13 +29,24 @@ else
 fi
 
 dispatch() {
-  local wf=$1 before run
+  local wf=$1 before run dispatched
   shift
   before=$(gh run list -R "$repo" -w "$wf" -L 1 --json databaseId -q '.[0].databaseId // 0')
-  gh workflow run "$wf" -R "$repo" --ref "$ref" "$@" >/dev/null
+  dispatched=$(date +%s) || return 1
+  gh workflow run "$wf" -R "$repo" --ref "$ref" "$@" >/dev/null || return 1
   for _ in $(seq 1 60); do
     run=$(gh run list -R "$repo" -w "$wf" -L 1 --json databaseId -q '.[0].databaseId // 0')
-    [ "$run" != "$before" ] && { echo "$run"; return 0; }
+    if [ "$run" != "$before" ] && [[ "$run" =~ ^[1-9][0-9]*$ ]]; then
+      if [ "${RC_LAND:-1}" != 0 ] && ! gh api "repos/$repo/actions/runs/$run" |
+        jq -e --arg path ".github/workflows/$wf" --argjson dispatched "$dispatched" '
+          .path == $path and .head_branch == "main" and (.created_at | fromdateiso8601) > $dispatched
+        ' >/dev/null; then
+        echo "rc: refusing run $run: expected $wf on main created after dispatch" >&2
+        return 1
+      fi
+      echo "$run"
+      return 0
+    fi
     sleep 5
   done
   echo "rc: the dispatched $wf run did not appear" >&2
@@ -60,16 +71,14 @@ for b in "${benches[@]}"; do
   gh run watch "$b" -R "$repo" --exit-status >/dev/null || echo "rc: bench run $b did not succeed" >&2
 done
 
-echo "rc: data branches to merge (each run pushed its own):"
-for r in "$parity" "${benches[@]}"; do
-  for kind in parity bench; do
-    git ls-remote --exit-code "https://github.com/$repo" "refs/heads/data/$kind-$r" >/dev/null 2>&1 &&
-      echo "  https://github.com/$repo/compare/main...data/$kind-$r"
-  done
-done
+if [ "${RC_LAND:-1}" != 0 ]; then
+  (cd "$here/../.." && "$here/data-land.sh" "$parity" "${benches[@]}")
+else
+  echo "rc: to land the measurements: scripts/vxaccept/data-land.sh $parity ${benches[*]}"
+fi
 short=${commit:0:8}
 if [ -n "$release_tag" ]; then
-  echo "rc: after merging them and tagging $release_tag in vxc:"
+  echo "rc: after landing the measurements and tagging $release_tag in vxc:"
   echo "  python3 scripts/vxaccept/result_promote.py results/vxc-$short/<go>/<repo set> $release_tag"
 else
   echo "rc: once the release is tagged: python3 scripts/vxaccept/result_promote.py results/vxc-$short/<go>/<repo set> <tag>"

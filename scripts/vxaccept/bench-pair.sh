@@ -52,8 +52,12 @@ if [ "$kind" = tools ] && [ -n "${BENCH_PRESET:-}" ]; then
 fi
 
 job_id="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-r$run_num-${repo//\//__}-$kind"
+rm -rf "$work" || exit 1
+mkdir -p "$work" || exit 1
+work=$(cd "$work" && pwd) || exit 1
 seed="$work/seed"
-rm -rf "$work"
+tree="$work/tree"
+pre_cache="$work/pre-cache"
 mkdir -p "$out" "$seed" || exit 1
 
 ref="$seed/golangci-reference.json"
@@ -68,9 +72,16 @@ for side in "${sides[@]}"; do
   read -r tool slot <<<"$side"
   order=$((order + 1))
   [ -s "$ref" ] && [ "$tool" = golangci ] && continue
+  last_preflight=0
+  if (( order == ${#sides[@]} )); then
+    last_preflight=1
+  elif (( order + 1 == ${#sides[@]} )) && [[ ${sides[order]} == "golangci main" ]]; then
+    if [ -s "$ref" ]; then last_preflight=1; else last_preflight=if-stored; fi
+  fi
   side_work="$work/$order-$tool-$slot"
   echo "== bench-pair $repo run=$run_num job=$job_id position=$order order=${rel[$((order - 1))]}: $tool ($slot)"
   OUT="$out/$tool-$slot" WORK_ROOT="$side_work" VXBENCH_SEED="$seed" VXBENCH_REFERENCE="$check_ref" \
+    VXBENCH_TREE="$tree" VXBENCH_PRE_CACHE="$pre_cache" VXBENCH_LAST_PREFLIGHT="$last_preflight" \
     VXBENCH_JOB_ID="$job_id" VXBENCH_JOB_KIND="$job_kind" VXBENCH_JOB_ORDER="${rel[$((order - 1))]}" VXBENCH_JOB_POSITION="$order" \
     "$bench" "$repo" "$tool" "$run_num" "$slot" || status=1
   check_ref=""
@@ -85,6 +96,6 @@ if [ -s "$ref" ]; then
   rm -f "$ref"
 fi
 
-chmod -R u+w "$seed" 2>/dev/null || true
-rm -rf "$seed"
+chmod -R u+w "$seed" "$tree" "$pre_cache" 2>/dev/null || true
+rm -rf "$seed" "$tree" "$pre_cache" || status=1
 exit "$status"

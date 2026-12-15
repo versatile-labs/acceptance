@@ -13,11 +13,16 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
 GH_REPO = "versatile-labs/acceptance"
+MISSING_ARTIFACTS = 3
 METHODS = ("vxaccept-bench/record/3",)
 PROBLEMS = ("findingsProblems", "workloadProblem", "releaseProblem", "peerTraceProblems")
 
 
 class ImportError_(Exception):
+    pass
+
+
+class MissingArtifacts(ImportError_):
     pass
 
 
@@ -168,7 +173,10 @@ def lfs_objects(root):
 
 def read_findings(root, path):
     """Read either checked-out gzip data or the object named by a Git LFS pointer, without fetching."""
-    data = path.read_bytes()
+    return decode_findings(root, path, path.read_bytes())
+
+
+def decode_findings(root, path, data):
     if data.startswith(b"version https://git-lfs.github.com/spec/v1"):
         match = re.search(rb"^oid sha256:([0-9a-f]{64})$", data, re.MULTILINE)
         if not match:
@@ -316,7 +324,16 @@ def download(run_id, cache, pattern):
     dest = cache / str(run_id)
     if not dest.exists() or not any(dest.iterdir()):
         dest.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["gh", "run", "download", str(run_id), "-R", GH_REPO, "-p", pattern, "-D", str(dest)], check=True)
+        result = subprocess.run(["gh", "run", "download", str(run_id), "-R", GH_REPO, "-p", pattern, "-D", str(dest)],
+                                stderr=subprocess.PIPE, text=True)
+        if result.returncode:
+            error = result.stderr.strip()
+            if re.search(r"no (?:valid )?artifacts|artifact.*expired|HTTP 410", error, re.I):
+                raise MissingArtifacts(f"run {run_id}: {error}")
+            raise ImportError_(f"run {run_id}: download failed: {error}")
+    required = "**/all-records.json" if pattern == "vxbench-results" else "vxaccept-*/*/status.json"
+    if not any(dest.glob(required)):
+        raise MissingArtifacts(f"run {run_id}: missing {required}")
     return dest
 
 
@@ -474,6 +491,7 @@ def copy_report(src, dest):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--root", type=Path, default=ROOT)
+    ap.add_argument("--history-only", action="store_true", help="regenerate results/HISTORY.md from local results")
     ap.add_argument("--cache", type=Path, help="where run artifacts are downloaded (needed with --bench-run, --parity-run, --repo-set)")
     ap.add_argument("--bench-run", action="append", default=[], help="vxaccept-bench run id to download and import (repeatable)")
     ap.add_argument("--parity-run", action="append", default=[], help="vxaccept run id to download and import (repeatable)")
@@ -483,6 +501,11 @@ def main(argv=None):
     ap.add_argument("--run-id", help="the run id of --bench-dir or --parity-dir")
     ap.add_argument("--repo-set", nargs=2, metavar=("NAME", "TAG"), help="register repo-sets/NAME.jsonl from the accept/repos.jsonl of release TAG")
     args = ap.parse_args(argv)
+    if args.history_only:
+        if args.bench_run or args.parity_run or args.repo_set or args.bench_dir or args.parity_dir:
+            ap.error("--history-only cannot be combined with imports")
+        history(args.root)
+        return 0
     if (args.bench_run or args.parity_run or args.repo_set) and not args.cache:
         ap.error("--cache is needed to download runs or a release")
     if (args.bench_dir or args.parity_dir) and not args.run_id:
@@ -512,6 +535,9 @@ def main(argv=None):
             written += sum(import_parity_dir(args.root, args.parity_dir, report,
                                              args.run_id, tags, sets).values())
         history(args.root)
+    except MissingArtifacts as e:
+        print(f"baseline_import: {e}", file=sys.stderr)
+        return MISSING_ARTIFACTS
     except ImportError_ as e:
         print(f"baseline_import: {e}", file=sys.stderr)
         return 2

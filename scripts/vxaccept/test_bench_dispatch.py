@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
@@ -35,6 +36,18 @@ esac
 set -eu
 case "$1 $2" in
   "release view"|"run watch") exit 0 ;;
+  "api repos/versatile-labs/acceptance/actions/runs/"*)
+    id=${2##*/}
+    wf=vxaccept-bench.yml
+    [ "$id" != 1 ] || wf=vxaccept.yml
+    branch=main
+    created=2099-01-01T00:00:00Z
+    case "$id-${BAD_RUN:-}" in
+      1-workflow) wf=vxaccept-bench.yml ;;
+      2-branch) branch=other ;;
+      3-time) created=2000-01-01T00:00:00Z ;;
+    esac
+    echo '{"path":".github/workflows/'"$wf"'","head_branch":"'"$branch"'","created_at":"'"$created"'"}' ;;
   "run list") wc -l < "$WORK/dispatches" ;;
   "workflow run") printf '%s\\n' "$*" >> "$WORK/dispatches" ;;
   "run download") mkdir -p "${!#}"; cp "$WORK/"*.json "${!#}/" ;;
@@ -50,8 +63,31 @@ esac
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 
+    def rc_fixture(self):
+        scripts = self.root / "scripts/vxaccept"
+        scripts.mkdir(parents=True)
+        shutil.copy(HERE / "rc.sh", scripts)
+        land = scripts / "data-land.sh"
+        land.write_text('#!/bin/sh\necho "$*" >> "$WORK/land"\n')
+        land.chmod(0o755)
+        return scripts / "rc.sh"
+
+    def test_rc_refuses_unrelated_dispatches_before_landing(self):
+        script = self.rc_fixture()
+        for bad in ("workflow", "branch", "time"):
+            with self.subTest(bad=bad):
+                self.log.write_text("")
+                result = subprocess.run([script, "HEAD"], env=dict(self.env, BAD_RUN=bad, PRESETS="govet"),
+                                        capture_output=True, text=True, timeout=10)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("refusing", result.stderr)
+                self.assertFalse((self.root / "land").exists())
+                if bad == "workflow":
+                    self.assertEqual(len(self.log.read_text().splitlines()), 1)
+
     def test_rc_passes_controls_and_filter_only_to_benches(self):
-        self.invoke("rc.sh", "HEAD", PRESETS="govet", PREFILTER_PARITY="false")
+        self.invoke(self.rc_fixture(), "HEAD", PRESETS="govet", PREFILTER_PARITY="false")
+        self.assertEqual((self.root / "land").read_text(), "1 2 3\n")
         parity, own, preset = self.log.read_text().splitlines()
         self.assertNotIn("sentinels=", parity)
         self.assertNotIn("prefilter_parity=", parity)
@@ -59,6 +95,10 @@ esac
             self.assertIn("-f sentinels=x/one,x/two.go", run)
             self.assertIn("-f prefilter_parity=false", run)
             self.assertIn("-f parity_run_id=1", run)
+
+    def test_rc_can_skip_landing(self):
+        output = self.invoke("rc.sh", "HEAD", RC_LAND="0")
+        self.assertIn("scripts/vxaccept/data-land.sh 1 2", output)
 
     def test_rerun_selects_target_and_controls_but_compares_only_target_tools_jobs(self):
         base = self.root / "base"

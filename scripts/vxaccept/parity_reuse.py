@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Report which live golangci-lint sides could have reused stored findings and whether parity would have changed."""
+"""Compare each planned vxaccept repository with its matching golangci-lint baseline in shadow mode."""
 import argparse
 import hashlib
 import json
@@ -24,9 +24,18 @@ def portable_inputs(side):
 
 def key(side, producer):
     inputs = side.get("inputs") or {}
-    if not producer or not inputs.get("digest") or not inputs.get("policy"):
+    if not producer or not inputs.get("digest") or not inputs.get("policy") or inputs.get("unidentified"):
         return None
     return fingerprint({"domain": "vxaccept/golangci-reuse/1", "producer": producer, "inputs": portable_inputs(side)})
+
+
+def failed_step(step):
+    name, code = step.get("name"), step.get("exit", 0)
+    if code < 0 or step.get("error"):
+        return True
+    if name in ("lint", "vxlint migrate", "vxfmt migrate"):
+        return code > 1
+    return name in ("fmt", "migrate") and code != 0
 
 
 def eligible(side):
@@ -35,14 +44,25 @@ def eligible(side):
     if side.get("side") != "golangci":
         return False, "wrong side"
     ci_class = (side.get("ci") or {}).get("class")
-    if "ci" in side and ci_class != "ok":
+    if ci_class != "ok":
         return False, f"ci.class is {ci_class}"
+    for step in side.get("steps") or []:
+        if failed_step(step):
+            return False, f"failed step: {step.get('name')}"
     lint = side.get("lint") or {}
     if lint.get("errors"):
         return False, "lint errors"
     if any(f.get("linter") == "typecheck" for field in ("findings", "formatterFindings") for f in lint.get(field) or []):
         return False, "typecheck finding"
-    if not (side.get("inputs") or {}).get("digest"):
+    if type(lint.get("exit")) is not int or lint["exit"] not in (0, 1):
+        return False, f"lint.exit is {lint.get('exit')}"
+    fmt = side.get("fmt") or {}
+    if fmt.get("ran") and (type(fmt.get("exit")) is not int or fmt["exit"] != 0):
+        return False, f"fmt.exit is {fmt.get('exit')}"
+    inputs = side.get("inputs") or {}
+    if inputs.get("unidentified"):
+        return False, "inputs.unidentified is non-empty"
+    if not inputs.get("digest"):
         return False, "empty inputs.digest"
     return True, ""
 
@@ -88,20 +108,23 @@ def compare(live, stored, live_producer, stored_producer):
     return {"status": "would-reuse", "semanticEqual": semantic(live) == semantic(stored)}
 
 
-def check_cell(root, cell, producers, run_producer, run_harness):
+def check_cell(root, cell, repo, producers, run_producer, run_harness, sets=None):
     try:
         live = json.loads((cell / "out/golangci.json").read_text())
     except (OSError, ValueError):
         return miss("live not eligible: missing or invalid golangci.json")
-    if not isinstance(live, dict) or baseline.slug(live.get("repo", "")) != cell.name:
+    if not isinstance(live, dict) or live.get("repo") != repo:
         return miss("live not eligible: wrong repository")
     try:
-        candidates = (root / "baselines").glob(f"golangci-lint-*/*/*/findings/{cell.name}.json.gz")
-        paths = [(path, baseline.read_optional(path.with_name(f"{cell.name}.provenance.json"))) for path in candidates]
-        if not paths:
-            return miss("no stored side")
-        path, prov = max(paths, key=lambda item: (item[1].get("run", 0), item[0]))
+        if sets is None:
+            sets = baseline.load_repo_sets(root)
+        location = baseline.parity_location(cell, live, sets)
+    except (baseline.ImportError_, KeyError) as exc:
+        return miss(f"live not eligible: {exc}")
+    path, prov_path = baseline.findings_paths(root.joinpath("baselines", *location), repo)
+    try:
         stored = baseline.read_findings(root, path)
+        prov = baseline.read_optional(prov_path)
     except FileNotFoundError:
         return miss("no stored side")
     except (OSError, ValueError, EOFError):
@@ -110,7 +133,7 @@ def check_cell(root, cell, producers, run_producer, run_harness):
         return miss("stored not eligible: wrong repository")
     live_hash = (live.get("inputs") or {}).get("harness")
     stored_hash = (stored.get("inputs") or {}).get("harness")
-    if run_harness and live_hash != run_harness:
+    if not run_harness or live_hash != run_harness:
         run_producer = None
     live_producer = run_producer or producers.get(live_hash, {}).get("producer")
     stored_producer = prov.get("producer") if prov.get("harness", stored_hash) == stored_hash else None
@@ -119,17 +142,25 @@ def check_cell(root, cell, producers, run_producer, run_harness):
 
 
 def shadow(records, out, root, tools):
+    plan = json.loads((records / "vxaccept-plan/matrix.json").read_text())
+    planned = {entry["repo"]: entry["slug"] for entry in plan["include"]}
+    sets = baseline.load_repo_sets(root)
     producers = baseline.read_optional(root / "baselines/producers.json")
     run_producer = baseline.read_optional(tools / "META.json").get("vxacceptProducerSha256")
     run_harness = baseline.release_harness(tools)
     excluded = quarantine(root / "results")
     rows = []
-    for cell in sorted(records.glob("vxaccept-*/*")):
-        if not cell.is_dir() or cell.parent.name != f"vxaccept-{cell.name}":
-            continue
-        repo = cell.name.replace("__", "/", 1)
+    for repo, slug in planned.items():
+        cell = records / f"vxaccept-{slug}" / slug
         try:
-            result = miss("quarantined") if repo in excluded else check_cell(root, cell, producers, run_producer, run_harness)
+            if not cell.is_dir():
+                result = miss("missing artifact")
+            elif not (cell / "out/golangci.json").is_file():
+                result = miss("missing golangci side")
+            elif repo in excluded:
+                result = miss("quarantined")
+            else:
+                result = check_cell(root, cell, repo, producers, run_producer, run_harness, sets)
         except Exception as exc:
             print(f"::warning::parity reuse: {repo}: {exc}", file=sys.stderr)
             result = miss("live not eligible: could not compare sides")
@@ -137,9 +168,11 @@ def shadow(records, out, root, tools):
 
     reused = sum(r["status"] == "would-reuse" for r in rows)
     different = sum(r.get("semanticEqual") is False for r in rows)
-    totals = {"repositories": len(rows), "wouldReuse": reused, "miss": len(rows) - reused, "different": different}
+    totals = {"repositories": len(rows), "accounted": len(rows), "planned": len(planned),
+              "wouldReuse": reused, "miss": len(rows) - reused, "different": different}
     baseline.write_json(out / "reuse-shadow.json", {"repos": rows, "totals": totals})
-    headline = f"Would reuse {reused} of {len(rows)} golangci-lint sides. {different} would give a different result."
+    headline = (f"Accounted for {len(rows)} of {len(planned)} planned repositories. "
+                f"Would reuse {reused} of {len(planned)} golangci-lint sides. {different} would give a different result.")
     print(headline)
     section = f"\n## golangci-lint reuse (shadow mode)\n\n{headline}\n"
     if different:
@@ -155,7 +188,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(required=True)
     report = sub.add_parser("shadow")
-    report.add_argument("records", type=Path, help="downloaded vxaccept-<slug> artifacts")
+    report.add_argument("records", type=Path, help="downloaded vxaccept-plan and vxaccept-<slug> artifacts")
     report.add_argument("out", type=Path, help="aggregate directory containing report.md")
     report.add_argument("--root", type=Path, default=baseline.ROOT, help="checkout holding baselines/ and results/")
     report.add_argument("--tools", type=Path, help="release metadata directory (default: aggregate directory)")

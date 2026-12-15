@@ -19,7 +19,7 @@ results/vxc-<version or short commit>/<go>/<repo set>/
   runs/<run id>/bench-records.jsonl                   the vxc bench lines of one run
   runs/<run id>/parity.jsonl                          one line per repository: class, verdicts, machine
   runs/<run id>/parity-comparisons.jsonl              every vxaccept comparison (counts, exits, time, memory, differences)
-  runs/<run id>/findings-conflicts.jsonl              repositories whose findings disagreed, when any
+  runs/<run id>/findings-conflicts.jsonl              repositories whose golangci-lint results disagreed, when any
   runs/<run id>/parity-report.md                      the parity report, including the shadow summary
   runs/<run id>/reuse-shadow.json                     proposed reuse and comparison with each live side
 results/HISTORY.md                                    generated: every result, its parity classes and its runs
@@ -56,17 +56,25 @@ Eight repositories have produced different golangci-lint findings across runs. S
 
 ## Parity reuse in shadow mode
 
-The parity workflow still runs golangci-lint and both vxc sides on every selected repository. After aggregation, `parity_reuse.py shadow records run-out` compares each live golangci-lint side with its stored side before import replaces any findings. The report and Actions summary count possible reuses and warn about any that would have changed the result. `reuse-shadow.json` records each decision, the reason for a miss or `semanticEqual` for a match. Actual reuse will be enabled in a later change after a shadow run shows zero different results.
+The parity workflow still runs golangci-lint and both vxc sides on every selected repository. After aggregation, `parity_reuse.py shadow records run-out` compares each live golangci-lint side with its stored side before import replaces any findings. The report and Actions summary show coverage and possible reuses, and warn about any that would have changed the result.
+
+Shadow lookup and import use the same baseline folder. They read the golangci-lint version from the live side and the runner Go version from `header.txt`, falling back to `inputs.go`. If several registered sets pin the repository to that commit, the last set in alphabetical order wins. Shadow lookup ignores runs and provenance in all other folders.
+
+`reuse-shadow.json` records one decision per repository in `records/vxaccept-plan/matrix.json`. Each match includes `semanticEqual`. Each miss includes a reason, such as `missing artifact` or `missing golangci side`. Both matches and misses count toward `accounted`.
+
+Enable reuse in a later change only after a complete shadow run accounts for every planned repository (`accounted == planned`), reports at least 50 would-reuse repositories (`wouldReuse >= 50`) and shows zero different results (`different == 0`).
 
 Measured before this change: parity run `49431022517` (vxc `f8b51309`) against the stored sides of run `48100708524` (vxc `9ccb1ec9`, another producer). Comparing them as if the producers matched, the 71 eligible repositories outside quarantine had identical inputs and identical results; the one repository whose result differed, Tencent/WeKnora, is quarantined; the other 28 were not eligible or quarantined.
 
-The released vxaccept binary carries the vxc commit, so its SHA256 (`inputs.harness`) changes even when the harness code stays the same. The **producer** is the SHA256 of the same build with `-buildvcs=false`. The release records it in `META.json` as `vxacceptProducerSha256`. The importer pairs it with the stamped vxaccept hash in `SHA256SUMS` and saves that mapping in `baselines/producers.json`. Shadow checks use the release metadata for live sides and provenance for stored sides, falling back to the mapping for either.
+The released vxaccept binary carries the vxc commit, so its SHA256 (`inputs.harness`) changes even when the harness code stays the same. The **producer** is the SHA256 of the same build with `-buildvcs=false`. The release records it in `META.json` as `vxacceptProducerSha256`. The importer pairs it with the stamped vxaccept hash in `SHA256SUMS` and saves that mapping in `baselines/producers.json`. Shadow checks use the release producer only when the live side's `inputs.harness` matches the `vxaccept` entry in `SHA256SUMS`. They use provenance for stored sides. Both sides fall back to the mapping by harness.
 
-The reuse key is the SHA256 of canonical JSON with sorted keys and compact separators. It contains the domain `vxaccept/golangci-reuse/1`, the producer and every field of `inputs` except `harness` and `digest`. The digest uses a random salt per cache. An empty digest means the inputs could not be identified. Missing policy, empty digest or unknown producer prevents a match.
+The importer validates and stages producer updates before replacing any of those files. It replaces `producers.json` first, so an interrupted backfill can resume using the saved mapping.
 
-Both sides must use schema `vxc-accept/side/1`, name the `golangci` side, have class `ok` if `ci` is present and contain no lint errors or typecheck findings. Every repository in any `results/**/findings-conflicts.jsonl` is quarantined, regardless of the harness. A missing LFS object counts as a miss.
+The reuse key is the SHA256 of canonical JSON with sorted keys and compact separators. It contains the domain `vxaccept/golangci-reuse/1`, the producer and every field of `inputs` except `harness` and `digest`. The digest uses a random salt per cache. A missing policy, empty digest, nonempty `inputs.unidentified` or unknown producer prevents a match.
 
-For matching keys, the check compares the lint exit, findings, formatter findings, presets, formatter execution, exit, changed files, diff hash and overrides. Finding order and changed-file order do not matter. Duplicate findings count. Timing, memory and step details are ignored.
+Both sides must use schema `vxc-accept/side/1`, name the `golangci` side and report `ci.class` as `ok`. A failed step under vxaccept's `Failures` rules, a lint error or a typecheck finding disqualifies the side. Even without step records, `lint.exit` must be 0 or 1 and `fmt.exit` must be 0 when `fmt.ran` is true. Every repository in any `results/**/findings-conflicts.jsonl` is quarantined, regardless of the harness. A missing LFS object counts as a shadow miss and stops an import that needs those findings.
+
+Shadow checks for matching keys and import conflict detection use the same semantic fingerprint. It covers the lint exit, findings, formatter findings, presets, formatter execution, exit, changed files, diff hash and overrides. Finding order and changed-file order do not matter. Duplicate findings count. The fingerprint ignores timing, memory and step details.
 
 ## How a bench job decides
 

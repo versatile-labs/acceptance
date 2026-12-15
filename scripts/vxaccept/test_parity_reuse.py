@@ -1,4 +1,4 @@
-"""Portable golangci-lint reuse keys, shadow reports and release provenance."""
+"""Portable golangci-lint reuse keys, baseline selection, shadow reports and producer imports."""
 import gzip
 import hashlib
 import json
@@ -60,11 +60,38 @@ class Identity(unittest.TestCase):
         missing = side()
         del missing["inputs"]
         self.assertIsNone(reuse.key(missing, PRODUCER))
+        unknown = side()
+        unknown["inputs"]["unidentified"] = ["missing config"]
+        self.assertIsNone(reuse.key(unknown, PRODUCER))
+
+    def test_both_sides_require_identified_inputs_and_valid_result_exits(self):
+        for section, field, value in (("inputs", "unidentified", ["unknown tool"]),
+                                      ("lint", "exit", -1), ("lint", "exit", 2),
+                                      ("fmt", "exit", -1), ("fmt", "exit", 1),
+                                      ("lint", "exit", None), ("fmt", "exit", None),
+                                      ("lint", "exit", True), ("fmt", "exit", False)):
+            bad = side()
+            if value is None:
+                del bad[section][field]
+            else:
+                bad[section][field] = value
+            for name, live, stored in (("live", bad, side()), ("stored", side(), bad)):
+                with self.subTest(name=name, section=section, value=value):
+                    result = reuse.compare(live, stored, PRODUCER, PRODUCER)
+                    self.assertEqual(result["status"], "miss")
+                    self.assertIn(f"{name} not eligible: {section}.{field}", result["reason"])
+
+    def test_empty_unidentified_and_skipped_formatter_are_allowed(self):
+        clean = side()
+        clean["inputs"]["unidentified"] = []
+        clean["fmt"].update(ran=False, exit=1)
+        for code in (0, 1):
+            clean["lint"]["exit"] = code
+            self.assertIsNotNone(reuse.key(clean, PRODUCER))
+            self.assertEqual(reuse.compare(clean, clean, PRODUCER, PRODUCER)["status"], "would-reuse")
 
     def test_eligibility(self):
         clean = side()
-        self.assertTrue(reuse.eligible(clean)[0])
-        del clean["ci"]
         self.assertTrue(reuse.eligible(clean)[0])
         for change, why in [({"schema": "old"}, "schema"), ({"side": "vxc"}, "side"),
                             ({"ci": {"class": "timeout"}}, "timeout"), ({"ci": {}}, "ci.class"),
@@ -75,6 +102,26 @@ class Identity(unittest.TestCase):
                 ok, reason = reuse.eligible(dict(clean, **change))
                 self.assertFalse(ok)
                 self.assertIn(why, reason)
+
+    def test_both_sides_require_ci_and_successful_steps(self):
+        missing_ci = side()
+        del missing_ci["ci"]
+        failed = dict(side(), steps=[{"name": "lint", "exit": 1}, {"name": "fmt", "exit": 1}])
+        for bad, reason in ((missing_ci, "ci.class"), (failed, "fmt")):
+            for name, live, stored in (("live", bad, side()), ("stored", side(), bad)):
+                with self.subTest(name=name, reason=reason):
+                    result = reuse.compare(live, stored, PRODUCER, PRODUCER)
+                    self.assertEqual(result["status"], "miss")
+                    self.assertIn(f"{name} not eligible", result["reason"])
+                    self.assertIn(reason, result["reason"])
+
+    def test_step_failures_follow_harness_exit_rules(self):
+        for name, allowed, refused in (("lint", 1, 2), ("vxlint migrate", 1, 2), ("vxfmt migrate", 1, 2),
+                                       ("fmt", 0, 1), ("migrate", 0, 1), ("setup", 2, -1)):
+            with self.subTest(name=name):
+                self.assertTrue(reuse.eligible(dict(side(), steps=[{"name": name, "exit": allowed}]))[0])
+                self.assertFalse(reuse.eligible(dict(side(), steps=[{"name": name, "exit": refused}]))[0])
+        self.assertFalse(reuse.eligible(dict(side(), steps=[{"name": "setup", "exit": 0, "error": "killed"}]))[0])
 
     def test_semantic_ignores_order_and_measurements(self):
         changed = side()
@@ -106,6 +153,8 @@ class Artifacts(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.records = self.root / "records"
+        self.plan = self.records / "vxaccept-plan/matrix.json"
+        self.include = []
         self.out = self.root / "run-out"
         self.out.mkdir()
         self.summary = self.root / "summary.md"
@@ -113,8 +162,15 @@ class Artifacts(unittest.TestCase):
         self.findings.mkdir(parents=True)
         self.producers = self.root / "baselines/producers.json"
 
-    def cell(self, live):
+    def cell(self, live, planned=True):
         slug = baseline.slug(live["repo"])
+        if planned:
+            self.include.append({"repo": live["repo"], "slug": slug})
+            baseline.write_json(self.plan, {"include": self.include})
+            pins = self.root / "repo-sets/top-test.jsonl"
+            pins.parent.mkdir(exist_ok=True)
+            with pins.open("a") as f:
+                f.write(json.dumps({"repo": live["repo"], "commit": live["commit"]}) + "\n")
         cell = self.records / f"vxaccept-{slug}" / slug
         baseline.write_json(cell / "out/golangci.json", live)
         baseline.write_json(cell / "status.json", {"repo": live["repo"], "vxcCommit": COMMIT})
@@ -144,6 +200,7 @@ class Artifacts(unittest.TestCase):
         self.summary.write_text("Previous summary\n")
         (self.out / "report.md").write_text("Previous report\n")
         baseline.write_json(self.out / "META.json", META)
+        (self.out / "SHA256SUMS").write_text(f"{HARNESS}  vxaccept\n")
         baseline.write_json(self.producers, {"old": {"producer": PRODUCER}})
         for repo in ("o/equal", "o/different", "o/absent", "o/quarantined"):
             self.cell(side(repo))
@@ -160,7 +217,8 @@ class Artifacts(unittest.TestCase):
         self.assertEqual(reuse.quarantine(self.root / "results"), {"o/quarantined", "o/earlier"})
         proc = self.shadow()
         report = json.loads((self.out / "reuse-shadow.json").read_text())
-        self.assertEqual(report["totals"], {"repositories": 4, "wouldReuse": 2, "different": 1, "miss": 2})
+        self.assertEqual(report["totals"], {"repositories": 4, "accounted": 4, "planned": 4,
+                                            "wouldReuse": 2, "different": 1, "miss": 2})
         rows = {r["repo"]: r for r in report["repos"]}
         self.assertEqual(rows["o/equal"]["status"], "would-reuse")
         self.assertTrue(rows["o/equal"]["semanticEqual"])
@@ -175,6 +233,67 @@ class Artifacts(unittest.TestCase):
             self.assertIn("1 would give a different result", md)
             self.assertIn("**Warning**", md)
             self.assertIn("o/different", md)
+
+    def test_shadow_and_import_keep_missing_planned_repositories(self):
+        self.cell(side())
+        lost = self.cell(side("o/lost"))
+        lost.rename(self.root / "removed")
+        (self.cell(side("o/partial")) / "out/golangci.json").unlink()
+        proc = self.shadow()
+        report = json.loads((self.out / "reuse-shadow.json").read_text())
+        self.assertCountEqual(report["repos"], [
+            {"repo": "owner/repo", "status": "miss", "reason": "no stored side"},
+            {"repo": "o/lost", "status": "miss", "reason": "missing artifact"},
+            {"repo": "o/partial", "status": "miss", "reason": "missing golangci side"}])
+        self.assertEqual(report["totals"]["miss"], 3)
+        for text in (proc.stdout, (self.out / "report.md").read_text(), self.summary.read_text()):
+            self.assertIn("Accounted for 3 of 3 planned repositories", text)
+            self.assertIn("Would reuse 0 of 3", text)
+        self.import_run(8)
+        imported = self.root / "results/vxc-cccccccc/go1.27.3/top-test/runs/8/reuse-shadow.json"
+        self.assertEqual(json.loads(imported.read_text()), report)
+
+    def test_shadow_counts_each_planned_repository_once_and_ignores_extra_artifacts(self):
+        self.cell(side())
+        self.cell(side())
+        self.cell(side("o/extra"), planned=False)
+        self.shadow()
+        report = json.loads((self.out / "reuse-shadow.json").read_text())
+        self.assertEqual([r["repo"] for r in report["repos"]], ["owner/repo"])
+        self.assertEqual(report["totals"]["planned"], 1)
+
+    def test_shadow_warns_without_a_plan_instead_of_guessing_coverage(self):
+        self.cell(side(), planned=False)
+        proc = self.shadow()
+        self.assertIn("::warning::", proc.stderr)
+        self.assertIn("matrix.json", proc.stderr)
+        self.assertFalse((self.out / "reuse-shadow.json").exists())
+
+    def test_live_producer_requires_a_matching_release_hash_or_mapping(self):
+        live = side()
+        self.cell(live)
+        self.store(side())
+        baseline.write_json(self.findings / "owner__repo.provenance.json", {"producer": PRODUCER})
+        baseline.write_json(self.out / "META.json", META)
+        sums = self.out / "SHA256SUMS"
+        report = self.out / "reuse-shadow.json"
+        for binary in ("vxc", "vxaccept"):
+            with self.subTest(binary=binary):
+                sums.write_text(f"{'f' * 64}  {binary}\n")
+                baseline.write_json(self.producers, {})
+                self.shadow()
+                self.assertEqual(json.loads(report.read_text())["repos"][0].get("reason"), "producer unknown")
+                baseline.write_json(self.producers, {HARNESS: {"producer": "different"}})
+                self.shadow()
+                self.assertEqual(json.loads(report.read_text())["repos"][0]["reason"], "producer differs")
+        sums.write_text(f"{HARNESS}  vxaccept\n")
+        self.shadow()
+        self.assertEqual(json.loads(report.read_text())["totals"]["wouldReuse"], 1)
+        sums.unlink()
+        del live["inputs"]["harness"]
+        self.cell(live, planned=False)
+        self.shadow()
+        self.assertEqual(json.loads(report.read_text())["repos"][0].get("reason"), "producer unknown")
 
     def test_map_fallback_miss_reasons_and_missing_live_artifacts(self):
         baseline.write_json(self.producers, {HARNESS: {"producer": PRODUCER}, "other": {"producer": "different"}})
@@ -206,19 +325,59 @@ class Artifacts(unittest.TestCase):
             "o/unknown": "producer unknown", "o/producer": "producer differs",
             "o/inputs": "inputs differ: configSha256, env, extra", "o/stored": "stored not eligible: lint errors",
             "o/live": "live not eligible: ci.class is crash", "o/policy": "live not eligible: missing inputs.policy",
-            "o/missing": "live not eligible: missing or invalid golangci.json",
+            "o/missing": "missing golangci side",
             "o/invalid": "live not eligible: missing or invalid golangci.json"})
 
     def test_reporting_failure_is_a_warning_but_bad_arguments_fail(self):
+        self.cell(side())
         self.producers.write_text("{")
         self.assertIn("::warning::", self.shadow().stderr)
         with self.assertRaises(subprocess.CalledProcessError) as error:
             self.shadow("--unknown")
         self.assertEqual(error.exception.returncode, 2)
 
-    def test_newest_stored_side_and_matching_provenance(self):
+    def test_shadow_ignores_newer_runs_and_corrupt_provenance_outside_import_folder(self):
+        baseline.write_json(self.producers, {HARNESS: {"producer": PRODUCER}})
+        for name, folder in (("tool", "golangci-lint-v2.16.0/go1.27.3/top-test"),
+                             ("go", "golangci-lint-v2.15.0/go1.28.0/top-test"),
+                             ("set", "golangci-lint-v2.15.0/go1.27.3/other"),
+                             ("corrupt", "golangci-lint-v2.15.0/go1.27.3/other")):
+            live = side(f"o/{name}")
+            if name == "go":
+                live["inputs"]["go"] = "go1.28.0"
+            cell = self.cell(live)
+            if name == "go":
+                (cell / "header.txt").write_text("go version go1.27.3 linux/amd64\n")
+            self.store(live)
+            other = self.root / "baselines" / folder / "findings"
+            prov = other / f"o__{name}.provenance.json"
+            baseline.write_json(prov, {"run": 99, "producer": "wrong"})
+            if name == "corrupt":
+                prov.write_text("{")
+            (other / f"o__{name}.json.gz").write_bytes((self.findings / f"o__{name}.json.gz").read_bytes())
+        baseline.write_lines(self.root / "repo-sets/other.jsonl", [{"repo": "o/set", "commit": "abc"}])
+        self.shadow()
+        report = json.loads((self.out / "reuse-shadow.json").read_text())
+        self.assertEqual(report["totals"]["wouldReuse"], 4, report["repos"])
+
+    def test_shadow_never_falls_back_to_another_folder(self):
+        baseline.write_json(self.producers, {HARNESS: {"producer": PRODUCER}})
+        self.store(side())
+        live = side()
+        live["tools"][0]["version"] = "golangci-lint has version 2.16.0"
+        self.cell(live)
+        self.store(side("o/unregistered"))
+        self.cell(side("o/unregistered"))
+        (self.root / "repo-sets/top-test.jsonl").write_text('{"repo":"owner/repo","commit":"abc"}\n')
+        self.shadow()
+        rows = json.loads((self.out / "reuse-shadow.json").read_text())["repos"]
+        self.assertEqual(rows[0].get("reason"), "no stored side")
+        self.assertIn("no registered repo set", rows[1]["reason"])
+
+    def test_matching_provenance(self):
         tools = self.root / "tools"
         baseline.write_json(tools / "META.json", META)
+        (tools / "SHA256SUMS").write_text(f"{HARNESS}  vxaccept\n")
         self.cell(side())
         self.store(side())
         prov = self.findings / "owner__repo.provenance.json"
@@ -237,16 +396,129 @@ class Artifacts(unittest.TestCase):
         return baseline.import_parity_dir(self.root, self.records, self.out / "report.md", run, {},
                                           {"top-test": {"owner/repo": "abc"}})
 
+    def test_import_names_unfetched_lfs_file_and_preserves_pointer(self):
+        self.cell(side())
+        self.store(side(), pointer=True, missing=True)
+        dest = self.findings / "owner__repo.json.gz"
+        pointer = dest.read_bytes()
+        prov = self.findings / "owner__repo.provenance.json"
+        for run in (1, 2, None):
+            with self.subTest(run=run):
+                if run:
+                    baseline.write_json(prov, {"run": run, "harness": HARNESS})
+                else:
+                    prov.unlink()
+                with self.assertRaisesRegex(baseline.ImportError_, r"owner__repo\.json\.gz.*fetch.*LFS"):
+                    self.import_run(2)
+                self.assertEqual(dest.read_bytes(), pointer)
+                self.assertEqual(prov.exists(), run is not None)
+
+    def test_import_rejects_missing_provenance_run(self):
+        self.cell(side())
+        self.store(side())
+        baseline.write_json(self.findings / "owner__repo.provenance.json", {"harness": HARNESS})
+        with self.assertRaisesRegex(baseline.ImportError_, r"owner__repo\.provenance\.json.*run"):
+            self.import_run(2)
+
+    def test_producer_import_requires_release_fields_before_writing(self):
+        (self.out / "SHA256SUMS").write_text(f"{HARNESS}  vxaccept\n")
+        for field in ("commit", "tag", "go"):
+            with self.subTest(field=field):
+                baseline.write_json(self.out / "META.json", {k: v for k, v in META.items() if k != field})
+                with self.assertRaisesRegex(baseline.ImportError_, f"META.json.*{field}"):
+                    baseline.import_producers(self.root, self.out)
+                self.assertFalse(self.producers.exists())
+
+    def test_producer_import_checks_existing_entries_before_backfill(self):
+        baseline.write_json(self.out / "META.json", META)
+        (self.out / "SHA256SUMS").write_text(f"{HARNESS}  vxaccept\n")
+        prov = self.findings / "owner__repo.provenance.json"
+        baseline.write_json(prov, {"harness": HARNESS})
+        for harness in (HARNESS, "old"):
+            with self.subTest(harness=harness):
+                baseline.write_json(self.producers, {harness: {"tag": "old"}})
+                baseline.write_json(self.findings / "other.provenance.json", {"harness": harness})
+                before = self.producers.read_bytes(), prov.read_bytes()
+                with self.assertRaisesRegex(baseline.ImportError_, f"producers.json.*{harness}.*producer"):
+                    baseline.import_producers(self.root, self.out)
+                self.assertEqual((self.producers.read_bytes(), prov.read_bytes()), before)
+
+    def test_producer_import_validates_provenance_before_writing(self):
+        baseline.write_json(self.out / "META.json", META)
+        (self.out / "SHA256SUMS").write_text(f"{HARNESS}  vxaccept\n")
+        prov = self.findings / "owner__repo.provenance.json"
+        baseline.write_json(prov, {"harness": HARNESS})
+        damaged = self.findings / "other.provenance.json"
+        for data in ("{", "[]"):
+            with self.subTest(data=data):
+                damaged.write_text(data)
+                with self.assertRaisesRegex(baseline.ImportError_, "other.provenance.json"):
+                    baseline.import_producers(self.root, self.out)
+                self.assertFalse(self.producers.exists())
+                self.assertNotIn("producer", json.loads(prov.read_text()))
+
+    def test_producer_import_stages_all_writes_before_replacing_files(self):
+        baseline.write_json(self.out / "META.json", META)
+        (self.out / "SHA256SUMS").write_text(f"{HARNESS}  vxaccept\n")
+        prov = self.findings / "owner__repo.provenance.json"
+        baseline.write_json(prov, {"harness": HARNESS, "extra": "x" * 2048})
+        before = prov.read_bytes()
+        script = """
+import errno, resource, sys
+from pathlib import Path
+import baseline_import
+
+resource.setrlimit(resource.RLIMIT_FSIZE, (1024, 1024))
+try:
+    baseline_import.import_producers(Path(sys.argv[1]), Path(sys.argv[2]))
+except OSError as exc:
+    if exc.errno != errno.EFBIG:
+        raise
+else:
+    sys.exit("expected a file size limit error")
+"""
+        subprocess.run([sys.executable, "-c", script, self.root, self.out], cwd=HERE, check=True)
+        self.assertFalse(self.producers.exists())
+        self.assertEqual(prov.read_bytes(), before)
+
+    def test_import_ignores_finding_and_changed_file_order(self):
+        live = side()
+        self.cell(live)
+        self.import_run(1)
+        live["lint"]["findings"].append(live["lint"]["findings"].pop(0))
+        live["lint"]["formatterFindings"].reverse()
+        live["fmt"]["changed"].reverse()
+        self.cell(live)
+        self.import_run(2)
+        self.assertEqual(reuse.quarantine(self.root / "results"), set())
+
+    def test_import_quarantines_semantic_changes_with_unchanged_lint_findings(self):
+        live = side()
+        self.cell(live)
+        self.import_run(1)
+        for run, (section, field, value) in enumerate((
+                ("lint", "exit", 0), ("lint", "formatterFindings", []), ("lint", "presets", []),
+                ("fmt", "diffSha256", "new"), ("fmt", "changed", []), ("fmt", "exit", 1),
+                ("fmt", "ran", False), (None, "overrides", [])), start=2):
+            with self.subTest(field=field, section=section):
+                (live[section] if section else live)[field] = value
+                self.cell(live)
+                self.import_run(run)
+                path = self.root / f"results/vxc-cccccccc/go1.27.3/top-test/runs/{run}/findings-conflicts.jsonl"
+                self.assertTrue(path.exists())
+                self.assertEqual(json.loads(path.read_text()), {"repo": "owner/repo", "kept": run,
+                                                               "dropped": run - 1, "sameHarness": True})
+        self.assertEqual(reuse.quarantine(self.root / "results"), {"owner/repo"})
+
     def test_aggregate_preserves_release_metadata_for_shadow_and_import(self):
         tools = self.root / "tools"
         baseline.write_json(tools / "META.json", META)
         (tools / "SHA256SUMS").write_text(f"{'f' * 64}  vxc\n{HARNESS}  vxaccept\n")
         baseline.write_lines(tools / "root/vxc/accept/repos.jsonl", [{"repo": "owner/repo"}])
-        plan = self.records / "vxaccept-plan/matrix.json"
-        baseline.write_json(plan, {"include": []})
+        baseline.write_json(self.plan, {"include": []})
         env = dict(os.environ, TOOLS=str(tools), ACCEPT_CACHE=str(self.root / "cache"), GITHUB_RUN_ID="",
                    GITHUB_STEP_SUMMARY="", DEBUG="")
-        subprocess.run([HERE / "aggregate.sh", self.records, plan, self.out], check=True, env=env, capture_output=True)
+        subprocess.run([HERE / "aggregate.sh", self.records, self.plan, self.out], check=True, env=env, capture_output=True)
         for name in ("META.json", "SHA256SUMS"):
             self.assertEqual((self.out / name).read_bytes(), (tools / name).read_bytes())
         self.cell(side())
@@ -299,14 +571,50 @@ class Integration(unittest.TestCase):
                 self.assertEqual(prov["producer"], producers[prov["harness"]]["producer"], path)
 
     def test_release_builds_both_variants_and_keeps_unstamped_binary_out_of_dist(self):
-        script = (HERE / "release.sh").read_text()
-        self.assertEqual(script.count("./bench/cmd/vxaccept"), 1)
-        self.assertIn('go build -trimpath -buildvcs="$1" -o "$2" ./bench/cmd/vxaccept', script)
-        self.assertIn('build_vxaccept true "$work/dist/vxaccept"', script)
-        self.assertIn('build_vxaccept false "$work/vxaccept"', script)
-        self.assertIn('producer=$(sha256sum "$work/vxaccept"', script)
-        self.assertIn('--arg producer "$producer"', script)
-        self.assertIn("vxacceptProducerSha256: $producer", script)
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src, dist = root / "src", root / "dist"
+            (src / "accept").mkdir(parents=True)
+            (src / "accept/repos.jsonl").touch()
+            git = ["git", "-C", src]
+            subprocess.run([*git, "init", "-q"], check=True)
+            subprocess.run([*git, "add", "accept"], check=True)
+            subprocess.run([*git, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
+                            "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"], check=True)
+            revision = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+            go = root / "go"
+            go.write_text("""#!/bin/sh
+set -eu
+case "$1 $2" in
+  "env GOVERSION") echo go1.27.3 ;;
+  "version -m") echo "vcs.revision=$REVISION vcs.modified=false" ;;
+  "build "*)
+    shift
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        -buildvcs=true) data=stamped ;;
+        -buildvcs=false) data=unstamped ;;
+        -o) shift; out=$1 ;;
+        ./bench/cmd/vxaccept) printf %s "$data" >"$out" ;;
+        ./*) touch "$out/${1##*/}" ;;
+      esac
+      shift
+    done ;;
+  *) exit 1 ;;
+esac
+""")
+            go.chmod(0o755)
+            env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", TMPDIR=tmp, VXC_SRC=str(src),
+                       DIST=str(dist), REVISION=revision)
+            subprocess.run([HERE / "release.sh", revision], env=env, check=True, capture_output=True)
+            meta = json.loads((dist / "META.json").read_text())
+            self.assertEqual(meta["vxacceptProducerSha256"], hashlib.sha256(b"unstamped").hexdigest())
+            self.assertEqual((dist / "vxaccept").read_bytes(), b"stamped")
+            assets = {"vxc", "vxc-typed", "vxlint", "vxfmt", "vxaccept", "META.json", "accept.tar.gz"}
+            self.assertEqual({p.name for p in dist.iterdir()}, assets | {"SHA256SUMS"})
+            sums = (dist / "SHA256SUMS").read_text().splitlines()
+            self.assertCountEqual(sums, [f"{hashlib.sha256((dist / name).read_bytes()).hexdigest()}  {name}"
+                                         for name in assets])
 
     def test_shadow_runs_after_aggregation_before_upload_and_import(self):
         workflow = (baseline.ROOT / ".github/workflows/vxaccept.yml").read_text()

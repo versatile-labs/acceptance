@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Builds the vxaccept tools from one vxc commit and publishes them as the pre-release vxaccept-<shortsha>.
+# META.json records the hash of a second, unstamped vxaccept build kept only in scratch space.
 # Usage: VXC_SRC=<vxc git checkout> scripts/vxaccept/release.sh <vxc commit>
 # Needs Go 1.27.3, git, jq, sha256sum and gh (logged in with write access to the release repository).
 # With DIST=<dir>, the assets are written there and nothing is published.
@@ -41,7 +42,7 @@ check_bin() {
   if grep -q "vcs.modified=false" <<<"$info"; then
     return 0
   fi
-  if [ "$allow_go_work_sum" = 1 ]; then
+  if [ "$allow_go_work_sum" = 1 ] && [ -f "$work/src/bench/go.work" ]; then
     check_clean_tree
     sums=$(git -C "$work/src" status --porcelain --untracked-files=all | grep -E '^\?\? (.*/)?go\.work\.sum$' || true)
     [ -n "$sums" ] && return 0
@@ -49,39 +50,32 @@ check_bin() {
   die "$b was built from a modified tree"
 }
 
-if [ -f "$work/src/bench/go.work" ]; then
-  (
-    cd "$work/src"
-    env "${build_env[@]}" \
-      go build -trimpath -buildvcs=true -o "$work/dist/" \
-      ./cmd/vxc ./cmd/vxc/vxc-typed ./lint/cmd/vxlint ./fmt/cmd/vxfmt
-  )
-  for b in "${root_bins[@]}"; do check_bin "$b"; done
-  (
-    cd "$work/src"
-    env "${build_env[@]}" GOWORK="$work/src/bench/go.work" \
-      go build -trimpath -buildvcs=true -o "$work/dist/" \
-      ./bench/cmd/vxaccept
-  )
-  check_bin vxaccept 1
-else
-  (
-    cd "$work/src"
-    env "${build_env[@]}" \
-      go build -trimpath -buildvcs=true -o "$work/dist/" \
-      ./cmd/vxc ./cmd/vxc/vxc-typed ./lint/cmd/vxlint ./fmt/cmd/vxfmt ./bench/cmd/vxaccept
-  )
-  for b in "${bins[@]}"; do check_bin "$b"; done
-fi
+build_vxaccept() (
+  cd "$work/src"
+  if [ -f bench/go.work ]; then export GOWORK="$work/src/bench/go.work"; fi
+  env "${build_env[@]}" go build -trimpath -buildvcs="$1" -o "$2" ./bench/cmd/vxaccept
+)
+
+(
+  cd "$work/src"
+  env "${build_env[@]}" \
+    go build -trimpath -buildvcs=true -o "$work/dist/" \
+    ./cmd/vxc ./cmd/vxc/vxc-typed ./lint/cmd/vxlint ./fmt/cmd/vxfmt
+)
+for b in "${root_bins[@]}"; do check_bin "$b"; done
+build_vxaccept true "$work/dist/vxaccept"
+check_bin vxaccept 1
+build_vxaccept false "$work/vxaccept"
+producer=$(sha256sum "$work/vxaccept" | cut -d' ' -f1)
 check_clean_tree
 
 git -C "$work/src" archive --format=tar.gz --prefix=vxc/ -o "$work/dist/accept.tar.gz" "$commit" accept
 
 jq -n --arg commit "$commit" --arg short "$short" --arg tag "$tag" --arg go "$want_go" \
-  --arg built "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg golangci "2.15.0" \
+  --arg producer "$producer" --arg built "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg golangci "2.15.0" \
   --argjson binaries "$(printf '%s\n' "${bins[@]}" | jq -R . | jq -sc .)" \
   '{commit: $commit, short: $short, tag: $tag, go: $go, cgo: false, platform: "linux/amd64", built: $built,
-    binaries: $binaries, accept: "accept.tar.gz (vxc/accept/ of the commit)", golangciLint: $golangci}' >"$work/dist/META.json"
+    vxacceptProducerSha256: $producer, binaries: $binaries, accept: "accept.tar.gz (vxc/accept/ of the commit)", golangciLint: $golangci}' >"$work/dist/META.json"
 
 (cd "$work/dist" && sha256sum -- * >SHA256SUMS && cat SHA256SUMS)
 

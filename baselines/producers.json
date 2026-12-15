@@ -1,0 +1,9 @@
+{
+  "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e": {
+    "go": "go1.27.3",
+    "producer": "e22d2289bd995149a5228b03c47b735a57f1164dc48f2f605906addd6fd71351",
+    "source": "Local reproducible rebuild verified against the released binary's build info",
+    "tag": "vxaccept-9ccb1ec9",
+    "vxcCommit": "9ccb1ec9131f90345e34758da9918834b5f75885"
+  }
+}

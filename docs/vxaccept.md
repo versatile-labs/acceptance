@@ -6,6 +6,8 @@ A separate workflow, `vxaccept.yml`, runs vxc's own acceptance harness (`vxaccep
 
 `VXC_SRC=<vxc checkout> TMPDIR=<dir> scripts/vxaccept/release.sh <vxc commit>` (Go 1.27.3) builds `vxc`, `vxc-typed`, `vxlint`, `vxfmt` and `vxaccept` with `CGO_ENABLED=0 -trimpath -buildvcs=true` (so `go version -m` shows the commit; when the commit has `bench/go.work`, `vxaccept` is built separately with `GOWORK=<src>/bench/go.work` and untracked `go.work.sum` files created by `go` are ignored by the clean-tree check), packs the commit's `accept/` folder as `accept.tar.gz`, writes `META.json` and `SHA256SUMS`, and publishes the pre-release `vxaccept-<shortsha>`.
 
+The release also builds vxaccept with `-buildvcs=false` in scratch space. Only its SHA256 goes into `META.json` as `vxacceptProducerSha256` for [parity reuse checks](baselines.md#parity-reuse-in-shadow-mode).
+
 golangci-lint is not in the release: the `plan` job builds 2.15.0 from source with go1.27.3 (`scripts/vxaccept/golangci.sh`, `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0`, checked by the Go checksum database) and hands the same binary to every job as the artifact `golangci-lint-go1.27.3`. The upstream release binary is built with go1.27.0, which cannot read go1.27.3 export data (go.dev/issue/81188), so its type-aware revive rules report nothing. The job header records the Go version it was built with.
 
 ## Run
@@ -23,11 +25,13 @@ golangci-lint is not in the release: the `plan` job builds 2.15.0 from source wi
 2. One step per side with `vxaccept side` (`golangci`, `vxc-readthrough`, `vxc-migrate`), each `continue-on-error`, so a failing side never stops the others.
 3. `compare`, the only step that decides the verdict.
 
-`aggregate` runs `vxaccept all -reuse -reuse-failed` over the downloaded side outputs (`scripts/vxaccept/aggregate.sh`), so `summary.json` and `report.md` are the harness's own, with that commit's `known-differences.jsonl` and `causes.jsonl`.
+`aggregate` runs `vxaccept all -replay` over the downloaded side outputs (`scripts/vxaccept/aggregate.sh`), so `summary.json` and `report.md` are the harness's own, with that commit's `known-differences.jsonl` and `causes.jsonl`.
+
+The aggregate saves the release's `META.json` and `SHA256SUMS` beside the report. Before uploading results and importing the run into the data branch, it checks possible golangci-lint reuse in shadow mode. Every side still runs. The check appends counts and any warnings to `report.md` and the Actions summary without changing the verdict.
 
 ## Results
 
-The artifact `vxaccept-results` holds `summary.json`, `report.md`, `runs.json` (one entry per job: class, reason, wall time, artifact link), `infra-failed.json` and `vs-baseline.md` (verdicts against the local run); `vs-baseline.md` is also the run's summary page.
+The artifact `vxaccept-results` holds `META.json`, `SHA256SUMS`, `summary.json`, `report.md`, `reuse-shadow.json` (per-repository decisions and totals), `runs.json` (one entry per job: class, reason, wall time, artifact link), `infra-failed.json` and `vs-baseline.md` (verdicts against the local run). The summary page includes `vs-baseline.md` and the shadow check.
 
 ## Classes
 

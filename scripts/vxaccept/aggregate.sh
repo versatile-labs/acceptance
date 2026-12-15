@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Assembles one vxaccept run from the per-repository artifacts: the harness's own summary.json and report.md (with the
 # vxc commit's known-differences.jsonl and causes.jsonl), runs.json with the class of every job, and vs-baseline.md,
-# the verdicts against a committed local run.
+# the verdicts against a committed local run. Keeps the release metadata for shadow checks and imports.
 # Usage: TOOLS=<tools dir> scripts/vxaccept/aggregate.sh <records dir> <plan.json> <out dir> [baseline results folder]
 set -euo pipefail
 [ -n "${DEBUG:-}" ] && set -x
@@ -15,6 +15,7 @@ ACCEPT_VXC_COMMIT=$(jq -r .commit "$tools/META.json")
 export ACCEPT_VXC_BIN=$tools ACCEPT_VXC_COMMIT ACCEPT_GOLANGCI=$tools/golangci-lint
 export PATH=$tools:$PATH
 mkdir -p "$out" "$ACCEPT_CACHE/out"
+cp "$tools/META.json" "$tools/SHA256SUMS" "$out/"
 
 links='{}'
 if [ -n "${GITHUB_RUN_ID:-}" ] && [ -n "${GH_TOKEN:-}" ]; then

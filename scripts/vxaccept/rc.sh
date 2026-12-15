@@ -60,16 +60,14 @@ for b in "${benches[@]}"; do
   gh run watch "$b" -R "$repo" --exit-status >/dev/null || echo "rc: bench run $b did not succeed" >&2
 done
 
-echo "rc: data branches to merge (each run pushed its own):"
-for r in "$parity" "${benches[@]}"; do
-  for kind in parity bench; do
-    git ls-remote --exit-code "https://github.com/$repo" "refs/heads/data/$kind-$r" >/dev/null 2>&1 &&
-      echo "  https://github.com/$repo/compare/main...data/$kind-$r"
-  done
-done
+if [ "${RC_LAND:-1}" != 0 ]; then
+  (cd "$here/../.." && "$here/data-land.sh" "$parity" "${benches[@]}")
+else
+  echo "rc: to land the measurements: scripts/vxaccept/data-land.sh $parity ${benches[*]}"
+fi
 short=${commit:0:8}
 if [ -n "$release_tag" ]; then
-  echo "rc: after merging them and tagging $release_tag in vxc:"
+  echo "rc: after landing the measurements and tagging $release_tag in vxc:"
   echo "  python3 scripts/vxaccept/result_promote.py results/vxc-$short/<go>/<repo set> $release_tag"
 else
   echo "rc: once the release is tagged: python3 scripts/vxaccept/result_promote.py results/vxc-$short/<go>/<repo set> <tag>"

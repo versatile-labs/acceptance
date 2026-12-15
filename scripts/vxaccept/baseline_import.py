@@ -474,6 +474,7 @@ def copy_report(src, dest):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--root", type=Path, default=ROOT)
+    ap.add_argument("--history-only", action="store_true", help="regenerate results/HISTORY.md from local results")
     ap.add_argument("--cache", type=Path, help="where run artifacts are downloaded (needed with --bench-run, --parity-run, --repo-set)")
     ap.add_argument("--bench-run", action="append", default=[], help="vxaccept-bench run id to download and import (repeatable)")
     ap.add_argument("--parity-run", action="append", default=[], help="vxaccept run id to download and import (repeatable)")
@@ -483,6 +484,11 @@ def main(argv=None):
     ap.add_argument("--run-id", help="the run id of --bench-dir or --parity-dir")
     ap.add_argument("--repo-set", nargs=2, metavar=("NAME", "TAG"), help="register repo-sets/NAME.jsonl from the accept/repos.jsonl of release TAG")
     args = ap.parse_args(argv)
+    if args.history_only:
+        if args.bench_run or args.parity_run or args.repo_set or args.bench_dir or args.parity_dir:
+            ap.error("--history-only cannot be combined with imports")
+        history(args.root)
+        return 0
     if (args.bench_run or args.parity_run or args.repo_set) and not args.cache:
         ap.error("--cache is needed to download runs or a release")
     if (args.bench_dir or args.parity_dir) and not args.run_id:

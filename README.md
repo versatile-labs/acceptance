@@ -54,7 +54,7 @@ Inputs: a vxc release `vxaccept-<shortsha>` with the tools, and `accept/repos.js
   <img src="docs/assets/diagram-decision-light.svg" alt="How a bench job decides. It looks up stored golangci-lint lines from the same machine. With three or more it measures only vxc and compares against their median. With fewer it measures both tools and adds new lines to the baseline. Both paths end in a result." width="100%">
 </picture>
 
-5. Each run pushes its measurements to a `data/<kind>-<run id>` branch to open as a pull request; results land in `results/` per vxc version, a result measured at a commit is promoted to its release when only docs changed after it, and `results/HISTORY.md` compares versions against the same baseline ([baselines](docs/baselines.md)).
+5. Each run pushes measurements to `data/<kind>-<run id>`. [`data-land.sh`](docs/baselines.md#how-the-runs-record-themselves) tests and merges them into `main` through pull requests. `rc.sh` calls it automatically. Results live in `results/` per vxc version. A result measured at a commit can be promoted to its release after docs-only changes. `results/HISTORY.md` compares versions against the same baseline.
 
 <a id="quick-start"></a>
 
@@ -67,6 +67,7 @@ Inputs: a vxc release `vxaccept-<shortsha>` with the tools, and `accept/repos.js
 gh workflow run acceptance.yml -R versatile-labs/acceptance -f vxc_tag=vxc-72848924 -f repos='^(spf13|ollama)/'
 gh workflow run vxaccept.yml -R versatile-labs/acceptance -f vxc_tag=vxaccept-<shortsha> -f repos='^(junegunn/fzf|gohugoio/hugo|spf13/cobra)$'
 gh workflow run vxaccept-bench.yml -R versatile-labs/acceptance -f vxc_tag=vxaccept-<shortsha> -f repos='^(junegunn/fzf|gohugoio/hugo|spf13/cobra)$'
+scripts/vxaccept/data-land.sh --dry-run
 VXC_SRC=../vxc scripts/vxaccept/rc.sh <vxc commit> v0.5.0   # before a release: release, parity, bench
 gh workflow run platform-smoke.yml -R versatile-labs/acceptance -f vxc_ref=<sha>
 ```

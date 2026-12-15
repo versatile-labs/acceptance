@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
@@ -51,7 +52,14 @@ esac
         return result.stdout
 
     def test_rc_passes_controls_and_filter_only_to_benches(self):
-        self.invoke("rc.sh", "HEAD", PRESETS="govet", PREFILTER_PARITY="false")
+        scripts = self.root / "scripts/vxaccept"
+        scripts.mkdir(parents=True)
+        shutil.copy(HERE / "rc.sh", scripts)
+        land = scripts / "data-land.sh"
+        land.write_text('#!/bin/sh\necho "$*" >> "$WORK/land"\n')
+        land.chmod(0o755)
+        self.invoke(scripts / "rc.sh", "HEAD", PRESETS="govet", PREFILTER_PARITY="false")
+        self.assertEqual((self.root / "land").read_text(), "1 2 3\n")
         parity, own, preset = self.log.read_text().splitlines()
         self.assertNotIn("sentinels=", parity)
         self.assertNotIn("prefilter_parity=", parity)
@@ -59,6 +67,10 @@ esac
             self.assertIn("-f sentinels=x/one,x/two.go", run)
             self.assertIn("-f prefilter_parity=false", run)
             self.assertIn("-f parity_run_id=1", run)
+
+    def test_rc_can_skip_landing(self):
+        output = self.invoke("rc.sh", "HEAD", RC_LAND="0")
+        self.assertIn("scripts/vxaccept/data-land.sh 1 2", output)
 
     def test_rerun_selects_target_and_controls_but_compares_only_target_tools_jobs(self):
         base = self.root / "base"

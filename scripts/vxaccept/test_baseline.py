@@ -227,6 +227,19 @@ class Lookup(unittest.TestCase):
 
 
 class History(unittest.TestCase):
+    def test_history_only_rebuilds_from_local_results(self):
+        with TemporaryDirectory() as d:
+            base = Path(d, "results/vxc-12345678/go1.27.3/top100")
+            run = base / "runs/42"
+            run.mkdir(parents=True)
+            (run / "bench-records.jsonl").touch()
+            (base / "RESULT.json").write_text(json.dumps({"vxcCommit": "12345678", "go": "go1.27.3", "repoSet": "top100"}))
+            path = Path(d, "results/HISTORY.md")
+            path.write_text("<<<<<<< stale")
+            self.assertEqual(imp.main(["--root", d, "--history-only"]), 0)
+            self.assertIn("[42](https://github.com/versatile-labs/acceptance/actions/runs/42)", path.read_text())
+            self.assertNotIn("<<<<<<<", path.read_text())
+
     def test_a_partial_rerun_keeps_the_other_repositories_classes(self):
         with TemporaryDirectory() as d:
             base = Path(d, "results", "vxc-12345678", "go1.27.3", "top100")

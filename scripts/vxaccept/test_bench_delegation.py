@@ -114,6 +114,62 @@ esac
             self.assertEqual(rec["peerSha256"], hashlib.sha256((selected / "vet").read_bytes()).hexdigest())
             self.assertEqual((root / "hits").read_text().splitlines(), ["hit"] * 3)
 
+    def test_pair_shares_only_the_untimed_cache_and_recreates_the_tree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env, pin, accept = self.fixture(root)
+            (accept / "repos.jsonl").write_text(json.dumps({"repo": "fixture/test", "commit": pin}))
+            tools = Path(env["TOOLS"])
+            work = root / "work"
+            env.update(WORK_ROOT=str(work), BENCH_PRESET="staticcheck", LOG=str(root / "log"))
+            (tools / "go").rename(tools / "fixture-go")
+            self.executable(tools / "go", """
+if [ "$1" = list ]; then
+  grep -q vxbench main.go && exit 1
+  echo "$PWD $GOCACHE $(ls -A "$GOCACHE" | wc -l)" >> "$LOG.pre"
+  touch "$GOCACHE/$VXBENCH_JOB_POSITION"
+fi
+exec fixture-go "$@"
+""")
+            self.executable(tools / "fixture-time", """
+if env | grep -q /pre-cache; then exit 1; fi
+if [ "${3##*/}" = cold.time ]; then
+  for d in "$GOCACHE" "$GOLANGCI_LINT_CACHE" "$XDG_CACHE_HOME" "$TMPDIR"; do
+    test -d "$d" && test -z "$(ls -A "$d")" || exit 1
+    echo "$d" >> "$LOG.cold"
+    touch "$d/used"
+  done
+fi
+echo "Elapsed (wall clock) time (h:mm:ss or m:ss): 0:01" >"$3"
+shift 3
+exec "$@"
+""")
+            self.executable(tools / "golangci-lint", """
+for arg in "$@"; do
+  case "$arg" in --output.json.path=*) echo '{"Issues":[]}' >"${arg#*=}";; esac
+done
+""")
+            self.executable(tools / "vxlint", "echo '[]'")
+            self.executable(tools / "staticcheck", "exit 0")
+            for kind, count in (("tools", 3), ("aa-staticcheck", 2)):
+                with self.subTest(kind=kind):
+                    out = root / kind
+                    result = subprocess.run([BENCH.with_name("bench-pair.sh"), "fixture/test", "1", kind],
+                                            env=dict(env, OUT=str(out)), capture_output=True, text=True, timeout=30)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertEqual((root / "log.pre").read_text().splitlines(),
+                                     [f"{work}/tree {work}/pre-cache/gocache {i}" for i in range(count)])
+                    cold = (root / "log.cold").read_text().splitlines()
+                    self.assertEqual(len(set(cold)), 4 * count)
+                    records = [json.loads(p.read_text()) for p in out.glob("*/record.json")]
+                    self.assertEqual(len(records), count)
+                    self.assertTrue(all(r["noop"]["status"] == "ok" for r in records))
+                    self.assertEqual(len({r["prep"]["workloadSha256"] for r in records}), 1)
+                    self.assertFalse((work / "pre-cache").exists())
+                    self.assertFalse((work / "tree").exists())
+                    (root / "log.pre").unlink()
+                    (root / "log.cold").unlink()
+
     def test_pair_checks_the_prepared_workload_before_either_order(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

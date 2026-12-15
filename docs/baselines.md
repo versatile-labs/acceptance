@@ -110,7 +110,7 @@ These ranges describe observed variation. They give no statistical guarantee or 
 VXC_SRC=~/Projects/versatile-sh/vxc scripts/vxaccept/rc.sh <vxc commit> v0.5.0
 ```
 
-It builds the release `vxaccept-<shortsha>` of the commit (or reuses it), runs `vxaccept.yml`, waits, runs `vxaccept-bench.yml` against that parity run (`PRESETS="staticcheck govet revive"` adds the preset benches), waits, and prints the data branches to merge and the promotion command. Merge the last vxc pull request, run it on that commit, update the docs and release notes in vxc, tag, then promote.
+The script builds or reuses the `vxaccept-<shortsha>` release and waits for `vxaccept.yml` to finish. It dispatches `vxaccept-bench.yml` against that parity run. Set `PRESETS="staticcheck govet revive"` to add the preset benches. After all benches finish, `rc.sh` calls `data-land.sh` for the parity and bench run IDs and prints the promotion command. Set `RC_LAND=0` to skip landing. Update the vxc docs and release notes, tag the release, then promote the result from an up-to-date checkout of `main`.
 
 ## From a measured commit to a release
 
@@ -124,7 +124,20 @@ It asks GitHub to compare the measured commit with the tag and refuses unless th
 
 ## How the runs record themselves
 
-The aggregate job of `vxaccept.yml` (checked out with LFS, so stored findings can be compared) and of `vxaccept-bench.yml` runs `scripts/vxaccept/data-branch.sh`: it imports the run, commits the change as `github-actions[bot]` to `data/parity-<run id>` or `data/bench-<run id>`, pushes it and writes the link to open the pull request in the run summary. The repository does not let Actions open pull requests ("Allow GitHub Actions to create and approve pull requests" is off), so a person opens it; turning that setting on would let the script open it too. An import the script refuses (a repository outside every registered repo set, a second binary for one tool version) leaves a warning and the run green. A line the import refuses (see [What may become reference data](#what-may-become-reference-data)) is listed in the job log.
+The aggregate jobs of `vxaccept.yml` and `vxaccept-bench.yml` run `scripts/vxaccept/data-branch.sh`. It imports the run and pushes one commit by `github-actions[bot]` to `data/parity-<run id>` or `data/bench-<run id>`. Reruns append `-<attempt>`. A refused import leaves a warning and the run stays green. The job log lists [refused lines](#what-may-become-reference-data).
+
+Actions cannot open pull requests in this repository. From a local acceptance checkout with Git LFS installed and `gh` authenticated, preview pending branches or land selected runs with the same script that `rc.sh` uses.
+
+```sh
+scripts/vxaccept/data-land.sh --dry-run
+scripts/vxaccept/data-land.sh <parity run id> <bench run id>
+```
+
+Omit the IDs to process all remote data branches. Each ID includes every attempt. The script skips branches whose head or changed file contents are already on `main`. It requires one bot commit based on an ancestor of `origin/main` and limits changes to `baselines/`, `results/` and `repo-sets/`.
+
+For each branch, the script fetches `origin/main` and works in a temporary worktree. First it imports the run again from its Actions artifacts, using the current `baseline_import.py`. This means a branch made before a schema change, for example the `producer` field of provenance, still lands with the current format and without conflicts. When the artifacts are gone (Actions keeps them 30 days), it merges the branch instead. If only `results/HISTORY.md` conflicts, `baseline_import.py --history-only` rebuilds it from the merged results, and any other conflict stops that branch. `DATA_LAND_REIMPORT=0` skips the import. Dry runs preview the result and checks without committing or publishing.
+
+After the import, lookup and parity reuse tests pass, the script pushes `data-land/<run id>`, opens a pull request and merges it at the tested commit. It deletes the source branch only after confirming the merge on `origin/main`. The next job that checks out the updated `main` can use the new baselines. Your local checkout stays unchanged.
 
 The run outputs are written to `run-out/` (the artifacts `vxaccept-results` and `vxbench-results` keep their content), so they never mix with the committed `results/`.
 
@@ -144,9 +157,10 @@ The Actions cache evicts entries unused for seven days, cannot be reviewed in a 
 | `scripts/vxaccept/baseline_lookup.py <baseline folder> <owner/name> [--preset P] [--machine m.json] [--record r.json]` | Median and spread per phase of the same-machine lines (default machine: this one; `--record` also matches the workload and toolchain of a measured record); exit 3 when fewer than `--min` (3) |
 | `scripts/vxaccept/bench_stored.py check`, `confirm`, `report` | The bench job's reuse of stored golangci-lint lines, and the report section that keeps them apart from same-job pairs |
 | `scripts/vxaccept/reaggregate.sh <run id> <artifacts> <out> [parity run id]` | Runs the bench aggregate locally over a run's job artifacts, for a run cancelled before its aggregate |
-| `scripts/vxaccept/rc.sh <vxc commit> [tag]` | Measures a vxc commit before its release (release, parity, bench) and prints what to merge and promote |
+| `scripts/vxaccept/rc.sh <vxc commit> [tag]` | Runs parity and benchmarks, lands their data unless `RC_LAND=0`, and prints the promotion command |
 | `scripts/vxaccept/result_promote.py <result folder> <tag> [--allow <glob>]` | Renames a result measured at a commit after its release, when only docs, release notes or vxc module versions changed in between |
 | `scripts/vxaccept/data-branch.sh bench <dir>` or `parity <dir> <report>` | Used by the workflows: imports the run and pushes it to a data branch |
+| `scripts/vxaccept/data-land.sh [--dry-run] [run-id ...]` | Checks and merges pending data branches, optionally limited to selected runs |
 | `scripts/vxaccept/rerun.sh <baseline folder> <owner/name> [preset] [vxc tag]` | Dispatches `vxaccept-bench.yml` for the target and the A/A sentinels with reuse off, then compares the target's golangci-lint measurements with stored lines from the same machine (`MAX_DEVIATION`, default 0.13) |
 
 The data comes from every run whose artifacts were still kept on 2026-12-14:

@@ -32,7 +32,7 @@ class Workload(unittest.TestCase):
         (root / "dist" / "index.html").write_bytes(content)
         package_file = root / "package-graph.json"
         package_file.write_text(json.dumps({"Dir": str(root), "ImportPath": "example.test/module",
-                                           "GoFiles": ["main.go"], "EmbedFiles": ["dist/index.html"]}))
+                                           "GoFiles": ["main.go"], "EmbedFiles": [str(root / "dist/index.html")]}))
         env_file = root / "go-env.json"
         env_file.write_text("{}")
         return module.freeze(root, package_file, env_file, "same-config", False)
@@ -48,9 +48,12 @@ class Workload(unittest.TestCase):
     def test_content_fingerprint_does_not_include_absolute_workspace_path(self):
         with TemporaryDirectory() as td:
             root = Path(td)
-            a, _ = self.freeze_fixture(root / "a", b"same asset")
-            b, _ = self.freeze_fixture(root / "b", b"same asset")
+            (root / "1-golangci-main").mkdir()
+            a, _ = self.freeze_fixture(root / "1-golangci-main/repo", b"same asset")
+            b, _ = self.freeze_fixture(root / "tree", b"same asset")
             self.assertEqual(a, b)
+            self.assertIn("<REPO>/dist/index.html", json.dumps(a))
+            self.assertNotIn(str(root), json.dumps(a))
 
     def test_only_known_root_is_relocated(self):
         path = "/wave/a/cache-elsewhere/generated.go"

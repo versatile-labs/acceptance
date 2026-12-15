@@ -178,8 +178,8 @@ clone_pinned() {
   done
   return 1
 }
-tree="$work_root/repo"
-rm -rf "$tree"
+tree=${VXBENCH_TREE:-$work_root/repo}
+rm -rf "$tree" || exit 1
 t_clone0=$(date +%s)
 if [ -n "$seed" ]; then
   seed_tree="$seed/repo"
@@ -226,9 +226,9 @@ echo "bench: GOMAXPROCS=$GOMAXPROCS"
 # Isolate GOPATH / GOMODCACHE and pre-download modules & any GOTOOLCHAIN outside timing.
 export GOPATH="$work_root/gopath"
 export GOMODCACHE="${seed:-$work_root}/gomodcache"
-pre_cache="$work_root/pre-cache"
-rm -rf "$pre_cache"
-mkdir -p "$GOPATH" "$GOMODCACHE" "$pre_cache/gocache" "$pre_cache/golangci" "$pre_cache/xdg" "$pre_cache/tmp"
+pre_cache=${VXBENCH_PRE_CACHE:-$work_root/pre-cache}
+[ -n "${VXBENCH_PRE_CACHE:-}" ] || rm -rf "$pre_cache"
+mkdir -p "$GOPATH" "$GOMODCACHE" "$pre_cache/gocache" "$pre_cache/golangci" "$pre_cache/xdg" "$pre_cache/tmp" || exit 1
 export GOCACHE="$pre_cache/gocache"
 export GOLANGCI_LINT_CACHE="$pre_cache/golangci"
 export XDG_CACHE_HOME="$pre_cache/xdg"
@@ -327,11 +327,12 @@ edit_file=$(cat "$work_root/edit-file")
 [ -z "$(git -C "$tree" status --porcelain)" ] || prep_fail "package preflight modified the pinned source tree"
 
 # Wipe pre-download caches and create completely empty caches for the cold run.
-rm -rf "$pre_cache"
+[ -n "${VXBENCH_PRE_CACHE:-}" ] || rm -rf "$pre_cache"
+unset VXBENCH_PRE_CACHE pre_cache
 bench_cache="$work_root/bench-cache"
 bench_tmp="$work_root/bench-tmp"
-rm -rf "$bench_cache" "$bench_tmp"
-mkdir -p "$bench_cache/gocache" "$bench_cache/golangci" "$bench_cache/xdg" "$bench_tmp"
+rm -rf "$bench_cache" "$bench_tmp" || exit 1
+mkdir -p "$bench_cache/gocache" "$bench_cache/golangci" "$bench_cache/xdg" "$bench_tmp" || exit 1
 
 export GOCACHE="$bench_cache/gocache"
 export GOLANGCI_LINT_CACHE="$bench_cache/golangci"
@@ -339,7 +340,7 @@ export XDG_CACHE_HOME="$bench_cache/xdg"
 export TMPDIR="$bench_tmp"
 
 # Assert all measured caches start empty.
-for d in "$GOCACHE" "$GOLANGCI_LINT_CACHE" "$XDG_CACHE_HOME"; do
+for d in "$GOCACHE" "$GOLANGCI_LINT_CACHE" "$XDG_CACHE_HOME" "$TMPDIR"; do
   if [ -n "$(ls -A "$d")" ]; then
     echo "bench: cache dir $d is not empty before cold run" >&2
     exit 1

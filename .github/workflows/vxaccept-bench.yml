@@ -20,6 +20,10 @@ on:
       config_preset:
         description: 'Empty, staticcheck, govet or revive. A preset ignores every repository config and runs golangci-lint, vxc and the standalone tool (staticcheck, go vet, revive) on the fixed single-linter preset (scripts/vxaccept/presets). Empty = each repository own config'
         default: ''
+      reuse_golangci:
+        description: 'Take golangci-lint from at least 3 stored lines of the same machine, binary, Go and workload (baselines/) instead of measuring it; gohugoio/hugo and spf13/cobra always measure both tools'
+        type: boolean
+        default: true
       debug:
         description: 'Trace scripts in job logs'
         type: boolean
@@ -32,7 +36,7 @@ env:
   DEBUG: ${{ inputs.debug && '1' || '' }}
 jobs:
   plan:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     outputs:
       count: ${{ steps.m.outputs.count }}
@@ -77,9 +81,10 @@ jobs:
           EXCLUDE: ${{ inputs.exclude }}
           RUNS: ${{ inputs.runs }}
           PRESET: ${{ inputs.config_preset }}
+          REUSE: ${{ inputs.reuse_golangci && '1' || '0' }}
         run: |
           scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/tools" accept
-          scripts/vxaccept/bench-plan.sh "$RUNNER_TEMP/tools/root/vxc" "$FILTER" "$EXCLUDE" "$RUNS" "$PRESET" >plan.json
+          scripts/vxaccept/bench-plan.sh "$RUNNER_TEMP/tools/root/vxc" "$FILTER" "$EXCLUDE" "$RUNS" "$PRESET" "$REUSE" >plan.json
           echo "count=$(jq -r '.count' plan.json)" >>"$GITHUB_OUTPUT"
           echo "runs=$(jq -r '.runs' plan.json)" >>"$GITHUB_OUTPUT"
           for c in c1 c2 c3; do
@@ -160,10 +165,10 @@ jobs:
   aggregate:
     needs: [plan, run_1, run_2, run_3, run_4, run_5]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.count != '0' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
-      contents: read
+      contents: write
       actions: read
     steps:
       - uses: actions/checkout@v4
@@ -187,6 +192,7 @@ jobs:
             "$RUNNER_TEMP/parity" \
             "$PARITY_RUN_ID"
       - name: aggregate
+        id: aggregate
         env:
           PRESET: ${{ inputs.config_preset }}
         run: |
@@ -200,8 +206,9 @@ jobs:
             --plan records/vxbench-plan/plan.json \
             "${parity[@]}" \
             --meta "$RUNNER_TEMP/tools/META.json" \
-            --out results \
+            --out run-out \
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          python3 scripts/vxaccept/bench_stored.py report records run-out --plan records/vxbench-plan/plan.json "${parity[@]}"
       - name: standalone tool summary
         if: inputs.config_preset != ''
         env:
@@ -209,14 +216,17 @@ jobs:
         run: |
           python3 scripts/vxaccept/bench-staticcheck.py \
             --records records \
-            --aggregate results/bench-summary.json \
-            --out results \
+            --aggregate run-out/bench-summary.json \
+            --out run-out \
             --preset "$PRESET" \
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          cat "results/$PRESET-report.md" >>"$GITHUB_STEP_SUMMARY"
+          cat "run-out/$PRESET-report.md" >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: vxbench-results
-          path: results
+          path: run-out
           retention-days: 30
+      - name: commit the measurements to a data branch
+        if: ${{ !cancelled() && steps.aggregate.outcome == 'success' }}
+        run: scripts/vxaccept/data-branch.sh bench run-out

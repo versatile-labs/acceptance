@@ -1,0 +1,420 @@
+#!/usr/bin/env python3
+"""Import finished vxaccept-bench and vxaccept runs into the committed baselines/ and results/ trees, one file per run."""
+import argparse
+import gzip
+import json
+import re
+import subprocess
+import sys
+import tarfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+GH_REPO = "versatile-labs/acceptance"
+METHODS = ("vxaccept-bench/record/3",)
+PROBLEMS = ("findingsProblems", "workloadProblem", "releaseProblem", "peerTraceProblems")
+
+
+class ImportError_(Exception):
+    pass
+
+
+def go_dir(version):
+    m = re.search(r"go(\d+\.\d+(?:\.\d+)?)", version or "")
+    if not m:
+        raise ImportError_(f"no Go version in {version!r}")
+    return "go" + m.group(1)
+
+
+def slug(repo):
+    return repo.replace("/", "__")
+
+
+def cloud(kernel):
+    for name in ("azure", "aws", "gcp"):
+        if (kernel or "").endswith("-" + name):
+            return name
+    return "unknown"
+
+
+def load_repo_sets(root):
+    sets = {}
+    for f in sorted((root / "repo-sets").glob("*.jsonl")):
+        rows = [json.loads(line) for line in f.read_text().splitlines() if line.strip()]
+        sets[f.stem] = {r["repo"]: r["commit"] for r in rows}
+    return sets
+
+
+def find_repo_set(sets, repo, commit):
+    names = [n for n, pins in sets.items() if pins.get(repo) == commit]
+    if not names:
+        raise ImportError_(f"{repo}@{commit[:12]} is in no registered repo set under repo-sets/")
+    return sorted(names)[-1]
+
+
+def tool_dir(record):
+    tool = record["tool"]
+    if tool == "golangci":
+        m = re.search(r"version (\d+\.\d+\.\d+)", record.get("golangciVersion") or "")
+        if not m:
+            raise ImportError_("golangci record without a golangci-lint version")
+        return f"golangci-lint-v{m.group(1)}", record.get("golangciSha256")
+    if tool == "staticcheck":
+        m = re.search(r"staticcheck (\S+)", record.get("staticcheckVersion") or "")
+        if not m:
+            raise ImportError_("staticcheck record without a version")
+        return f"staticcheck-{m.group(1)}", record.get("staticcheckSha256")
+    if tool == "revive":
+        m = re.search(r"(\d+\.\d+\.\d+)", record.get("peerVersion") or "")
+        if not m:
+            raise ImportError_("revive record without a version")
+        return f"revive-v{m.group(1)}", record.get("peerSha256")
+    if tool == "govet":
+        return f"govet-{go_dir(record.get('peerVersion') or record.get('runnerGoVersion'))}", record.get("peerSha256")
+    raise ImportError_(f"unknown reference tool {tool!r}")
+
+
+def result_label(vxc_commit, tags):
+    return f"vxc-{tags.get(vxc_commit) or vxc_commit[:8]}"
+
+
+def rejection(r):
+    """Why a measured line may not become reference data, or None."""
+    if r.get("schema") not in METHODS:
+        return f"method {r.get('schema')!r} is not one of {', '.join(METHODS)}"
+    if r.get("stored"):
+        return "a stored reference reused by the run, not a measurement"
+    for k in PROBLEMS:
+        if r.get(k):
+            return f"{k}: {str(r[k])[:120]}"
+    return None
+
+
+def write_lines(path, rows):
+    """Writes one run's lines; a run already imported is left as it is."""
+    if path.exists():
+        return 0
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = sorted(rows, key=lambda r: (r.get("repo") or "", str(r.get("run")), str(r.get("jobId")), r.get("tool") or "", str(r.get("slot"))))
+    path.write_text("".join(json.dumps(r, sort_keys=True, separators=(",", ":")) + "\n" for r in rows))
+    return len(rows)
+
+
+def write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+
+
+def ensure_meta(path, want):
+    """Creates a folder's identity file, or checks that the import matches it."""
+    if path.exists():
+        have = json.loads(path.read_text())
+        for k, v in want.items():
+            if k in have and have[k] != v:
+                raise ImportError_(f"{path}: {k} is {have[k]!r}, the import has {v!r}")
+        return
+    write_json(path, want)
+
+
+def gzip_bytes(data):
+    return gzip.compress(data, compresslevel=9, mtime=0)
+
+
+def import_bench_records(root, records, run_id, tags, sets):
+    """Puts each reference line under baselines/ and each vxc line under results/, one file per run; returns lines written and lines refused."""
+    groups, metas, refused = {}, {}, []
+    for r in records:
+        why = rejection(r)
+        if why:
+            refused.append({"repo": r.get("repo"), "tool": r.get("tool"), "run": r.get("run"), "reason": why})
+            continue
+        set_name = find_repo_set(sets, r["repo"], r["commit"])
+        go = go_dir(r.get("runnerGoVersion"))
+        m = r.setdefault("machine", {})
+        m.setdefault("cloud", cloud(m.get("kernel")))
+        r.setdefault("source", {"kind": "vxaccept-bench", "run": run_id})
+        if r["tool"] == "vxc":
+            base = root / "results" / result_label(r["vxcCommit"], tags) / go / set_name
+            path = base / "runs" / str(run_id) / "bench-records.jsonl"
+            metas[base / "RESULT.json"] = {"vxcCommit": r["vxcCommit"], "go": go, "repoSet": set_name}
+        else:
+            name, sha = tool_dir(r)
+            base = root / "baselines" / name / go / set_name
+            path = base / "timings" / f"{run_id}.jsonl"
+            metas[base / "BASELINE.json"] = {"tool": name, "sha256": sha, "go": go, "repoSet": set_name,
+                                             "methods": list(METHODS)}
+        groups.setdefault(path, []).append(r)
+    for path, meta in metas.items():
+        ensure_meta(path, meta)
+    counts = {str(p.relative_to(root)): write_lines(p, rows) for p, rows in groups.items()}
+    return counts, refused
+
+
+def import_parity_cell(root, cell_dir, run_id, tags, sets):
+    status = json.loads((cell_dir / "status.json").read_text())
+    out = cell_dir / "out"
+    side = out / "golangci.json"
+    if not side.exists():
+        return None
+    g = json.loads(side.read_text())
+    repo, commit = g["repo"], g["commit"]
+    set_name = find_repo_set(sets, repo, commit)
+    inputs = g.get("inputs") or {}
+    go = go_dir(_header_value(cell_dir, "go version") or inputs.get("go"))
+    tool = next((t for t in g.get("tools") or [] if t.get("name") == "golangci-lint"), {})
+    m = re.search(r"version (\d+\.\d+\.\d+)", tool.get("version") or "")
+    if not m:
+        raise ImportError_(f"{cell_dir}: golangci side without a golangci-lint version")
+    name = f"golangci-lint-v{m.group(1)}"
+    base = root / "baselines" / name / go / set_name
+    ensure_meta(base / "BASELINE.json", {"tool": name, "sha256": _header_sha(cell_dir), "go": go, "repoSet": set_name,
+                                         "methods": list(METHODS)})
+    stored_from = (json.loads((cell_dir / "sides" / "golangci.status.json").read_text()).get("stored")
+                   if (cell_dir / "sides" / "golangci.status.json").exists() else None)
+    conflict = None
+    if not stored_from:
+        conflict = _store_findings(base, repo, g, side.read_bytes(), run_id, inputs.get("harness"))
+    label = result_label(status["vxcCommit"], tags)
+    rbase = root / "results" / label / go / set_name
+    ensure_meta(rbase / "RESULT.json", {"vxcCommit": status["vxcCommit"], "go": go, "repoSet": set_name})
+    line = {"repo": repo, "commit": commit, "class": status.get("class"), "reason": status.get("reason"),
+            "verdicts": status.get("verdicts"), "ranOn": status.get("ranOn"), "tag": status.get("tag"),
+            "golangciSide": {"stored": stored_from} if stored_from else {"measured": True},
+            "runUrl": f"https://github.com/{GH_REPO}/actions/runs/{run_id}", "run": run_id,
+            "machine": _header_machine(cell_dir)}
+    comparisons = []
+    for p in ("vxc-readthrough", "vxc-migrate"):
+        f = out / f"comparison-{p}.json"
+        if f.exists():
+            comparisons.append({"repo": repo, "run": run_id, "path": p, "comparison": json.loads(f.read_text())})
+    return rbase, line, comparisons, conflict
+
+
+def _store_findings(base, repo, side, data, run_id, harness):
+    """Keeps the newest measured golangci-lint side output of a repository; returns a conflict when its findings differ from the one it replaces or keeps."""
+    dest = base / "findings" / f"{slug(repo)}.json.gz"
+    prov_path = base / "findings" / f"{slug(repo)}.provenance.json"
+    prov = json.loads(prov_path.read_text()) if prov_path.exists() else None
+    conflict = None
+    if dest.exists() and prov:
+        old = json.loads(gzip.decompress(dest.read_bytes()))
+        if prov["run"] == run_id:
+            return None
+        if _lint_identity(old) != _lint_identity(side):
+            newer, older = (run_id, prov["run"]) if run_id > prov["run"] else (prov["run"], run_id)
+            conflict = {"repo": repo, "kept": newer, "dropped": older,
+                        "sameHarness": (old.get("inputs") or {}).get("harness") == harness}
+        if prov["run"] > run_id:
+            return conflict
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(gzip_bytes(data))
+    write_json(prov_path, {"repo": repo, "run": run_id, "harness": harness,
+                           "runUrl": f"https://github.com/{GH_REPO}/actions/runs/{run_id}"})
+    return conflict
+
+
+def _lint_identity(side):
+    lint = side.get("lint") or {}
+    return json.dumps(lint.get("findings", lint), sort_keys=True)
+
+
+def _header(cell_dir):
+    f = cell_dir / "header.txt"
+    return f.read_text(errors="replace") if f.exists() else ""
+
+
+def _header_value(cell_dir, key):
+    for line in _header(cell_dir).splitlines():
+        if line.strip().startswith(key):
+            return line
+    return ""
+
+
+def _header_sha(cell_dir):
+    m = re.search(r"golangci-lint build: \S+ sha256 ([0-9a-f]{64})", _header(cell_dir))
+    return m.group(1) if m else None
+
+
+def _header_machine(cell_dir):
+    h = _header(cell_dir)
+    m = {}
+    c = re.search(r"cpus:\s+(\d+)\s+(.+)", h)
+    if c:
+        m["vcpus"], m["cpuModel"] = int(c.group(1)), c.group(2).strip()
+    i = re.search(r"image:\s+(\S+)\s+(\S+)\s+kernel:\s+(\S+)", h)
+    if i:
+        m["imageOS"], m["imageVersion"], m["kernel"] = i.group(1), i.group(2), i.group(3)
+        m["cloud"] = cloud(i.group(3))
+    return m
+
+
+def promoted(root):
+    """Maps each measured vxc commit whose result was promoted to a release (result_promote.py) to that tag."""
+    out = {}
+    for meta in (root / "results").glob("*/*/*/RESULT.json"):
+        rel = json.loads(meta.read_text()).get("release")
+        if rel:
+            out[rel["measuredCommit"]] = rel["tag"]
+    return out
+
+
+def vxc_tags():
+    try:
+        out = subprocess.run(["git", "ls-remote", "--tags", "https://github.com/versatile-sh/vxc.git"],
+                             capture_output=True, text=True, check=True, timeout=60).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    tags = {}
+    for line in out.splitlines():
+        sha, ref = line.split("\t")
+        name = ref.removeprefix("refs/tags/").removesuffix("^{}")
+        if re.fullmatch(r"v\d+\.\d+\.\d+(?:-rc\.\d+)?", name):
+            tags[sha] = name
+    return tags
+
+
+def download(run_id, cache, pattern):
+    dest = cache / str(run_id)
+    if not dest.exists() or not any(dest.iterdir()):
+        dest.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["gh", "run", "download", str(run_id), "-R", GH_REPO, "-p", pattern, "-D", str(dest)], check=True)
+    return dest
+
+
+def history(root):
+    rows = []
+    for meta in sorted((root / "results").glob("*/*/*/RESULT.json")):
+        m = json.loads(meta.read_text())
+        base = meta.parent
+        classes, bench, parity = {}, [], []
+        for run_dir in sorted((base / "runs").glob("*"), key=lambda p: int(p.name)):
+            if (run_dir / "bench-records.jsonl").exists():
+                bench.append(run_dir.name)
+            p = run_dir / "parity.jsonl"
+            if p.exists():
+                parity.append(run_dir.name)
+                classes.update({json.loads(l)["repo"]: json.loads(l)["class"] for l in p.read_text().splitlines() if l.strip()})
+        counts = {}
+        for c in classes.values():
+            counts[c] = counts.get(c, 0) + 1
+        rows.append((base.relative_to(root / "results"), m, counts, bench, parity))
+    lines = ["# Results history", "",
+             "Generated by `scripts/vxaccept/baseline_import.py` on every import; on a merge conflict keep either side, the next import rewrites it.", "",
+             "| Result | vxc commit measured | Go | Repository set | Parity classes (each repository's latest run) | Bench runs | Parity runs |",
+             "|---|---|---|---|---|---|---|"]
+    link = lambda ids: " ".join(f"[{i}](https://github.com/{GH_REPO}/actions/runs/{i})" for i in ids) or "-"
+    for path, m, counts, bench, parity in rows:
+        rel = m.get("release")
+        measured = f"`{m['vxcCommit'][:12]}`" + (f" ({rel['commitsAfter']} release-only commits before {rel['tag']})" if rel and rel["commitsAfter"] else "")
+        cls = ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "-"
+        lines.append(f"| [`{path}`]({path}) | {measured} | {m['go']} | {m['repoSet']} | {cls} | {link(bench)} | {link(parity)} |")
+    (root / "results" / "HISTORY.md").write_text("\n".join(lines) + "\n")
+
+
+def extract_repo_set(cache, tag, name, root):
+    dest = root / "repo-sets" / f"{name}.jsonl"
+    if dest.exists():
+        return
+    arch = cache / f"{tag}-accept.tar.gz"
+    if not arch.exists():
+        subprocess.run(["gh", "release", "download", tag, "-R", GH_REPO, "-p", "accept.tar.gz", "-O", str(arch)], check=True)
+    with tarfile.open(arch) as t:
+        member = next(m for m in t.getmembers() if m.name.endswith("repos.jsonl"))
+        rows = [json.loads(line) for line in t.extractfile(member).read().decode().splitlines() if line.strip()]
+    keep = ("repo", "commit", "dir", "config", "configVersion", "goVersion", "stars")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text("".join(json.dumps({k: r[k] for k in keep if k in r}, sort_keys=True) + "\n" for r in rows))
+
+
+def import_bench_dir(root, d, run, tags, sets):
+    f = next(Path(d).rglob("all-records.json"))
+    records = json.loads(f.read_text())
+    counts, refused = import_bench_records(root, records, int(run), tags, sets)
+    preset = next(((r.get("preset") or "own-config") for r in records), "own-config")
+    vx = [r for r in records if r["tool"] == "vxc" and not rejection(r)]
+    for label_dir in sorted({root / "results" / result_label(r["vxcCommit"], tags) / go_dir(r.get("runnerGoVersion"))
+                             / find_repo_set(sets, r["repo"], r["commit"]) for r in vx}):
+        run_dir = label_dir / "runs" / str(run)
+        copy_report(f.parent / "bench-report.md", run_dir / f"bench-{preset}.md")
+        if refused:
+            write_lines(run_dir / "bench-refused.jsonl", refused)
+    return counts, refused
+
+
+def import_parity_dir(root, d, report, run, tags, sets):
+    per_result, total = {}, {}
+    for cell in sorted(p.parent for p in Path(d).glob("vxaccept-*/*/status.json")):
+        got = import_parity_cell(root, cell, int(run), tags, sets)
+        if not got:
+            continue
+        rbase, line, comps, conflict = got
+        bucket = per_result.setdefault(rbase, {"lines": [], "comps": [], "conflicts": []})
+        bucket["lines"].append(line)
+        bucket["comps"].extend(comps)
+        if conflict:
+            bucket["conflicts"].append(conflict)
+    for rbase, b in per_result.items():
+        run_dir = rbase / "runs" / str(run)
+        total[str((run_dir / "parity.jsonl").relative_to(root))] = write_lines(run_dir / "parity.jsonl", b["lines"])
+        write_lines(run_dir / "parity-comparisons.jsonl", b["comps"])
+        if b["conflicts"]:
+            write_lines(run_dir / "findings-conflicts.jsonl", b["conflicts"])
+        copy_report(Path(report), run_dir / "parity-report.md")
+    return total
+
+
+def copy_report(src, dest):
+    if src.exists() and not dest.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(src.read_bytes())
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--root", type=Path, default=ROOT)
+    ap.add_argument("--cache", type=Path, help="where run artifacts are downloaded (needed with --bench-run, --parity-run, --repo-set)")
+    ap.add_argument("--bench-run", action="append", default=[], help="vxaccept-bench run id to download and import (repeatable)")
+    ap.add_argument("--parity-run", action="append", default=[], help="vxaccept run id to download and import (repeatable)")
+    ap.add_argument("--bench-dir", type=Path, help="a local folder holding all-records.json and bench-report.md (needs --run-id)")
+    ap.add_argument("--parity-dir", type=Path, help="a local folder holding vxaccept-<slug>/<slug>/ cells (needs --run-id)")
+    ap.add_argument("--parity-report", type=Path, help="report.md of the local parity run")
+    ap.add_argument("--run-id", help="the run id of --bench-dir or --parity-dir")
+    ap.add_argument("--repo-set", nargs=2, metavar=("NAME", "TAG"), help="register repo-sets/NAME.jsonl from the accept/repos.jsonl of release TAG")
+    args = ap.parse_args(argv)
+    if (args.bench_run or args.parity_run or args.repo_set) and not args.cache:
+        ap.error("--cache is needed to download runs or a release")
+    if (args.bench_dir or args.parity_dir) and not args.run_id:
+        ap.error("--run-id is needed with --bench-dir or --parity-dir")
+    try:
+        if args.repo_set:
+            args.cache.mkdir(parents=True, exist_ok=True)
+            extract_repo_set(args.cache, args.repo_set[1], args.repo_set[0], args.root)
+        sets = load_repo_sets(args.root)
+        tags = vxc_tags()
+        tags.update(promoted(args.root))
+        written, refused = 0, 0
+        bench = [(download(r, args.cache / "bench", "vxbench-results"), r) for r in args.bench_run]
+        if args.bench_dir:
+            bench.append((args.bench_dir, args.run_id))
+        for d, run in bench:
+            counts, ref = import_bench_dir(args.root, d, run, tags, sets)
+            written += sum(counts.values())
+            refused += len(ref)
+            for x in ref:
+                print(f"baseline_import: run {run}: refused {x['repo']} {x['tool']}: {x['reason']}", file=sys.stderr)
+        parity = [(download(r, args.cache / "parity", "vxaccept-*"), r) for r in args.parity_run]
+        for d, run in parity:
+            written += sum(import_parity_dir(args.root, d, d / "vxaccept-results" / "report.md", run, tags, sets).values())
+        if args.parity_dir:
+            written += sum(import_parity_dir(args.root, args.parity_dir, args.parity_report or Path("/nonexistent"),
+                                             args.run_id, tags, sets).values())
+        history(args.root)
+    except ImportError_ as e:
+        print(f"baseline_import: {e}", file=sys.stderr)
+        return 2
+    print(f"baseline_import: {written} new lines, {refused} refused")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

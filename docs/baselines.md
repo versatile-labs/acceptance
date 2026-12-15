@@ -1,0 +1,125 @@
+# Committed baselines and results
+
+Every golangci-lint measurement and every vxc result is committed here, with the run that produced it and the machine it ran on, so a stored measurement can be found, compared and rerun without depending on Actions artifacts (kept 30 days) or the Actions cache (evicted after 7 days unused).
+
+Every `vxaccept` and `vxaccept-bench` run pushes its measurements to a `data/<kind>-<run id>` branch, and the bench measures golangci-lint again only where the same machine has fewer than three stored lines ([How a bench job decides](#how-a-bench-job-decides)). `scripts/vxaccept/rc.sh` measures a vxc commit before its release ([Before a release](#before-a-release)).
+
+## Layout
+
+```text
+repo-sets/<name>.jsonl                                the repositories and their pinned commits
+baselines/<tool>-<version>/<go>/<repo set>/
+  BASELINE.json                                       tool, sha256, Go, repo set, findings provenance and conflicts
+  timings/<run id>.jsonl                              the lines of one run (bench records, unchanged, plus machine.cloud and source)
+  findings/<owner>__<name>.json.gz                    golangci-lint side output of vxaccept, newest run (Git LFS)
+  findings/<owner>__<name>.provenance.json            the run and harness of those findings
+results/vxc-<version or short commit>/<go>/<repo set>/
+  RESULT.json                                         vxc commit measured, release tag, Go, repo set, the promotion
+  runs/<run id>/bench-records.jsonl                   the vxc bench lines of one run
+  runs/<run id>/parity.jsonl                          one line per repository: class, verdicts, machine
+  runs/<run id>/parity-comparisons.jsonl              every vxaccept comparison (counts, exits, time, memory, differences)
+  runs/<run id>/report.md                             the run's report
+results/HISTORY.md                                    generated: every result, its parity classes and its runs
+```
+
+- `<go>` is the Go the runner installed (`go1.27.3`). A repository whose `go.mod` asks for a newer Go runs it through `GOTOOLCHAIN=auto`; each line records the Go it used.
+- `<repo set>` is a file under `repo-sets/`. `top100-2026-11-28` is the list surveyed on 2026-11-28 (vxc commit `9e1ed8f4`, `accept/repos.jsonl`, 105 repositories); a line is imported only when its repository and commit are in a registered set.
+- A vxc result is named by its version when the commit is tagged in `versatile-sh/vxc` (`vxc-v0.4.0`), otherwise by its short commit, until it is [promoted](#from-a-measured-commit-to-a-release).
+- One file per run: a run's data branch only adds files, so two data pull requests never conflict (only `HISTORY.md`, regenerated on every import; keep either side and import again). Nothing is ever overwritten; a run imported twice adds nothing.
+- Standalone tools have their own folders: `staticcheck-2026.2.2`, `revive-v1.17.1`, `govet-go1.27.3`.
+
+## The machine is inside every line
+
+Each timing line keeps the whole machine the bench recorded: CPU model, vCPUs, RAM, kernel, image, runner label, `GOMAXPROCS`, plus `cloud` (azure or aws, read from the kernel). A comparison uses only lines of the same machine: **CPU model, vCPUs, RAM in whole GiB, cloud and `GOMAXPROCS`**. A run that lands on a machine with no lines adds them, so each file grows one reference per machine.
+
+GitHub-hosted runners cannot be pinned to a CPU. The imported data has seven CPU models; every Intel Xeon 6975P-C runner was on AWS, the rest on Azure. For the same repository and workload, golangci-lint's cold time:
+
+| Compared | Median difference | 90% within |
+|---|---|---|
+| Different CPUs | 49% | 64% |
+| Same CPU, image and binary, one workflow run | 3.5% | 20% |
+| Same CPU, image and binary, days apart | 2.7% | 13% |
+| Paired in one job (vxc / golangci-lint ratio) | 3.1% | 12.5% |
+
+The image version and the exact kernel are recorded but are not part of the machine key: the image changes weekly, and the data does not yet show whether that moves timings (two comparable cases). The sentinels below answer it over time.
+
+## What may become reference data
+
+A line is imported only from a run whose aggregate checked it, and only when it passed: schema `vxaccept-bench/record/3`, no `findingsProblems`, `workloadProblem`, `releaseProblem` or `peerTraceProblems`, and not itself a stored reference. A run cancelled before its aggregate is checked by running the same aggregate locally over its job artifacts (`reaggregate.sh`); on run 47586773509, which has both, the local records are identical to the workflow's. A run whose vxaccept tag has no parity summary cannot be checked and is not imported. A parity run whose golangci-lint binary is not recorded is refused, because it cannot be shown to be the stored binary.
+
+## Findings
+
+golangci-lint's findings do not depend on the machine but do depend on the vxc acceptance harness that ran it: of eight repositories whose stored findings differ between runs, all eight differ in the harness hash (`inputs.harness`), none with the same harness. `BASELINE.json` keeps, per repository, the run and harness of the stored findings (`findings`) and every disagreeing run (`findingsConflicts`); the newest run wins. Reusing stored findings would have to match the harness hash, and that hash changes with every vxc commit, so the parity workflow still runs golangci-lint on every repository; a key that survives commits which do not touch the harness is the next step.
+
+## How a bench job decides
+
+`vxaccept-bench.yml` has the input `reuse_golangci` (default on). For every repository except the A/A ones (`gohugoio/hugo`, `spf13/cobra`), the job:
+
+1. Before measuring anything, looks for at least three usable golangci-lint lines of this repository and preset, on this machine (CPU model, vCPUs, RAM, cloud, `GOMAXPROCS`), with this golangci-lint binary (sha256) and this Go, measuring one workload (`bench_stored.py check`).
+2. Found: measures only vxc, in its planned position, then checks that vxc linted the same workload with the same Go and memory accounting as the stored lines and writes `golangci-stored/stored.json` (`bench_stored.py confirm`). A mismatch is reported and that repository gets no comparison.
+3. Not found (a new machine, binary, Go or workload): measures both tools in the job as before; the data branch adds the new lines, so the next run on that machine can reuse them.
+
+The report keeps the two kinds apart. The headline counts only same-job pairs, as before; the A/A repositories are sentinels that always measure both tools. A second section, "vxc against stored golangci-lint lines", lists the others with the stored median, the live vxc median and the margin they carry, and marks a speedup inside the margin as a tie. `bench-stored.json` holds the same table.
+
+The margin is measured, not assumed: for run 48100731112, with its own lines left out of the baselines, 53 of its 207 jobs would have reused stored lines; their stored golangci-lint cold median was 2.1% from the golangci-lint the same job measured at the median, within 18.8% for 90% and 29% at most. The report uses 19%. A stored reference is never imported as a measurement.
+
+The decision is made before any side runs because the aggregate checks that the two sides of a job ran in the planned order; deciding after vxc would break it on odd waves.
+
+## Before a release
+
+```sh
+VXC_SRC=~/Projects/versatile-sh/vxc scripts/vxaccept/rc.sh <vxc commit> v0.5.0
+```
+
+It builds the release `vxaccept-<shortsha>` of the commit (or reuses it), runs `vxaccept.yml`, waits, runs `vxaccept-bench.yml` against that parity run (`PRESETS="staticcheck govet revive"` adds the preset benches), waits, and prints the data branches to merge and the promotion command. Merge the last vxc pull request, run it on that commit, update the docs and release notes in vxc, tag, then promote.
+
+## From a measured commit to a release
+
+The data for a release is collected before the release (`rc.sh`), then promoted once the tag exists:
+
+```sh
+scripts/vxaccept/result_promote.py results/vxc-<short commit>/go1.27.3/top100-2026-11-28 v0.5.0
+```
+
+It asks GitHub to compare the measured commit with the tag and refuses unless the tag descends from it and every changed file is under `docs/` or `changes/`, a `*.md`, or a `go.mod`, `go.sum` or `go.work` change whose every line names one of vxc's own modules (the release bumps them; `go.work` builds them from the local folders, so the code is the same). Anything else, a third-party dependency included, is refused, because the numbers would no longer describe the tag. The folder becomes `results/vxc-v0.5.0/…`, `RESULT.json` gains `release` (tag, its commit, the measured commit, the commits and files in between), later imports of that commit go to the release folder, and `HISTORY.md` shows the measured commit. Checked against v0.4.0: from its parent, 2 commits and 24 files, accepted.
+
+## How the runs record themselves
+
+The aggregate job of `vxaccept.yml` (checked out with LFS, so stored findings can be compared) and of `vxaccept-bench.yml` runs `scripts/vxaccept/data-branch.sh`: it imports the run, commits the change as `github-actions[bot]` to `data/parity-<run id>` or `data/bench-<run id>`, pushes it and writes the link to open the pull request in the run summary. The repository does not let Actions open pull requests ("Allow GitHub Actions to create and approve pull requests" is off), so a person opens it; turning that setting on would let the script open it too. An import the script refuses (a repository outside every registered repo set, a second binary for one tool version) leaves a warning and the run green. A line the import refuses (see [What may become reference data](#what-may-become-reference-data)) is listed in the job log.
+
+The run outputs are written to `run-out/` (the artifacts `vxaccept-results` and `vxbench-results` keep their content), so they never mix with the committed `results/`.
+
+## golangci-lint binary
+
+`scripts/vxaccept/golangci.sh` downloads the release asset [`golangci-lint-v2.15.0-go1.27.3`](https://github.com/versatile-labs/acceptance/releases/tag/golangci-lint-v2.15.0-go1.27.3) and uses it when its sha256 is the pinned `4c3d7515…` (the binary every stored line was measured with); otherwise it builds from source as before and warns when the build has another sha256.
+
+## Why not the Actions cache
+
+The Actions cache evicts entries unused for seven days, cannot be reviewed in a pull request, and a person cannot rerun what it holds. It may speed up steps that are not measured (module downloads before the timed runs), never hold the reference.
+
+## Scripts
+
+| Command | Does |
+|---|---|
+| `scripts/vxaccept/baseline_import.py --cache <dir> --bench-run <id> --parity-run <id>` | Downloads the runs' artifacts and appends them; idempotent (a run imported twice adds nothing). `--bench-dir`, `--parity-dir` and `--run-id` import a run already on disk. `--repo-set <name> <vxaccept tag>` registers a repository list from a release |
+| `scripts/vxaccept/baseline_lookup.py <baseline folder> <owner/name> [--preset P] [--machine m.json] [--record r.json]` | Median and spread per phase of the same-machine lines (default machine: this one; `--record` also matches the workload and toolchain of a measured record); exit 3 when fewer than `--min` (3) |
+| `scripts/vxaccept/bench_stored.py check`, `confirm`, `report` | The bench job's reuse of stored golangci-lint lines, and the report section that keeps them apart from same-job pairs |
+| `scripts/vxaccept/reaggregate.sh <run id> <artifacts> <out> [parity run id]` | Runs the bench aggregate locally over a run's job artifacts, for a run cancelled before its aggregate |
+| `scripts/vxaccept/rc.sh <vxc commit> [tag]` | Measures a vxc commit before its release (release, parity, bench) and prints what to merge and promote |
+| `scripts/vxaccept/result_promote.py <result folder> <tag> [--allow <glob>]` | Renames a result measured at a commit after its release, when only docs, release notes or vxc module versions changed in between |
+| `scripts/vxaccept/data-branch.sh bench <dir>` or `parity <dir> <report>` | Used by the workflows: imports the run and pushes it to a data branch |
+| `scripts/vxaccept/rerun.sh <baseline folder> <owner/name> [preset] [vxc tag]` | Dispatches `vxaccept-bench.yml` for that repository, then compares each new golangci-lint line with the stored lines of the machine it landed on (`MAX_DEVIATION`, default 0.13) |
+
+The data comes from every run whose artifacts were still kept on 2026-12-14:
+
+| Source | Imported | Not imported, and why |
+|---|---|---|
+| `vxaccept-bench` runs with their workflow aggregate | 49393617525, 48573858593, 48573852560, 48572586290, 48100731112, 47983968215, 47916430849, 47907593179, 47851385722, 47586773509, 47452349223, 47448822264 | 46676957889, 46668133189: schema `record/1`, from before the findings fingerprint |
+| `vxaccept-bench` runs cancelled before their aggregate, aggregated again with `reaggregate.sh` | 47890490511, 47890417646, 47565342802 | 46715102766: schema `record/1`; 47876233703: its vxaccept tag has no parity summary to check findings against |
+| `vxaccept` parity runs | 31 runs from 46219735628 to 49411462957 | 46216656095, 46217184595, 46217500391: no golangci-lint sha256 recorded, so not shown to be the stored binary |
+
+2,328 bench lines and 3,450 parity comparisons; every line and comparison of the first layout is in it.
+
+## Git LFS
+
+`*.gz` under `baselines/` and `results/` is stored in Git LFS (`.gitattributes`); today that is the golangci-lint findings, one file per repository, so one repository can be fetched alone. Only the aggregate job of `vxaccept.yml` checks out with LFS (about 1 MB); locally, `git lfs install` once and `git lfs pull --include='baselines/**'` fetches the findings. The `.jsonl` lines stay in Git, so a pull request that adds measurements shows them as a diff.

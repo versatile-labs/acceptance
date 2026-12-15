@@ -20,15 +20,23 @@ COMMIT = "c" * 40
 META = {"tag": "vxaccept-cccccccc", "commit": COMMIT, "go": "go1.27.3", "vxacceptProducerSha256": PRODUCER}
 
 
+def step(name, code):
+    return {"name": name, "exit": code, "wallMs": 4300, "cpuMs": 2100, "maxRssKiB": 1200, "treeRssKiB": 1250}
+
+
 def side(repo="owner/repo"):
     tools = [{"name": "golangci-lint", "sha256": "d" * 64, "version": "golangci-lint has version 2.15.0"}]
-    return {"schema": "vxc-accept/side/1", "side": "golangci", "repo": repo, "commit": "abc",
+
+    def finding(message, file="a.go"):
+        return {"file": file, "line": 1, "col": 2, "linter": "govet", "message": message}
+
+    return {"goVersion": "go1.27.3", "steps": [], "schema": "vxc-accept/side/1", "side": "golangci", "repo": repo, "commit": "abc",
             "ci": {"class": "ok"}, "tools": tools,
             "inputs": {"harness": HARNESS, "digest": "salted", "policy": "vxc-accept/inputs/4", "repo": repo,
                        "configSha256": "config", "tools": tools, "env": {"lint": ["CC=gcc"]}, "go": "go1.27.3"},
-            "lint": {"exit": 1, "findings": [{"linter": "govet", "message": m} for m in ("a", "b", "a")],
-                     "formatterFindings": [{"file": "a.go"}, {"file": "b.go"}], "presets": ["one"]},
-            "fmt": {"ran": True, "exit": 0, "changed": [{"file": "a.go"}, {"file": "b.go"}], "diffSha256": "diff"},
+            "lint": {"exit": 1, "findings": [finding(m) for m in ("a", "b", "a")],
+                     "formatterFindings": [finding("fmt"), finding("fmt", "b.go")], "presets": ["one"]},
+            "fmt": {"ran": True, "exit": 0, "changed": [{"file": f, "sha256": "hash"} for f in ("a.go", "b.go")], "diffSha256": "diff"},
             "overrides": ["rule"]}
 
 
@@ -106,7 +114,7 @@ class Identity(unittest.TestCase):
     def test_both_sides_require_ci_and_successful_steps(self):
         missing_ci = side()
         del missing_ci["ci"]
-        failed = dict(side(), steps=[{"name": "lint", "exit": 1}, {"name": "fmt", "exit": 1}])
+        failed = dict(side(), steps=[step("lint", 1), step("fmt", 1)])
         for bad, reason in ((missing_ci, "ci.class"), (failed, "fmt")):
             for name, live, stored in (("live", bad, side()), ("stored", side(), bad)):
                 with self.subTest(name=name, reason=reason):
@@ -119,9 +127,18 @@ class Identity(unittest.TestCase):
         for name, allowed, refused in (("lint", 1, 2), ("vxlint migrate", 1, 2), ("vxfmt migrate", 1, 2),
                                        ("fmt", 0, 1), ("migrate", 0, 1), ("setup", 2, -1)):
             with self.subTest(name=name):
-                self.assertTrue(reuse.eligible(dict(side(), steps=[{"name": name, "exit": allowed}]))[0])
-                self.assertFalse(reuse.eligible(dict(side(), steps=[{"name": name, "exit": refused}]))[0])
-        self.assertFalse(reuse.eligible(dict(side(), steps=[{"name": "setup", "exit": 0, "error": "killed"}]))[0])
+                self.assertTrue(reuse.eligible(dict(side(), steps=[step(name, allowed)]))[0])
+                self.assertFalse(reuse.eligible(dict(side(), steps=[step(name, refused)]))[0])
+        self.assertFalse(reuse.eligible(dict(side(), steps=[dict(step("setup", 0), error="killed")]))[0])
+
+    def test_replay_rejects_incomplete_metrics_and_nested_output(self):
+        candidate = dict(side(), steps=[step("lint", 1)])
+        self.assertTrue(reuse.eligible(candidate)[0])
+        for item, key in ((candidate["steps"][0], "wallMs"), (candidate["tools"][0], "sha256"),
+                          (candidate["lint"]["findings"][0], "line"), (candidate["fmt"]["changed"][0], "file")):
+            value = item.pop(key)
+            self.assertFalse(reuse.eligible(candidate)[0])
+            item[key] = value
 
     def test_semantic_ignores_order_and_measurements(self):
         changed = side()
@@ -130,6 +147,16 @@ class Identity(unittest.TestCase):
         changed["fmt"]["changed"].reverse()
         changed.update(steps=[{"wallMs": 4567}], ci={"peakRssKiB": 3000}, tools=[], inputs={})
         self.assertEqual(reuse.semantic(changed), reuse.semantic(side()))
+
+    def test_failure_state_does_not_depend_on_messages(self):
+        broken = side()
+        broken["lint"]["errors"] = ["first"]
+        broken["steps"] = [{"name": "lint", "error": "one"}]
+        before = reuse.semantic(broken)
+        self.assertNotEqual(before, reuse.semantic(side()))
+        broken["lint"]["errors"] = ["second"]
+        broken["steps"][0]["error"] = "two"
+        self.assertEqual(before, reuse.semantic(broken))
 
     def test_semantic_preserves_duplicates_and_every_result_field(self):
         original = reuse.semantic(side())
@@ -147,7 +174,7 @@ class Identity(unittest.TestCase):
         self.assertNotEqual(reuse.semantic(dict(side(), overrides=[])), original)
 
 
-class Artifacts(unittest.TestCase):
+class ParityFixture(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -191,10 +218,36 @@ class Artifacts(unittest.TestCase):
             obj.parent.mkdir(parents=True, exist_ok=True)
             obj.write_bytes(data)
 
-    def shadow(self, *args):
+    def shadow(self, *args, mode="off", check=True):
         return subprocess.run([sys.executable, HERE / "parity_reuse.py", "shadow", self.records, self.out,
-                               "--root", self.root, *args], text=True, capture_output=True, check=True,
-                              env=dict(os.environ, GITHUB_STEP_SUMMARY=str(self.summary)))
+                               "--root", self.root, *args], text=True, capture_output=True, check=check,
+                              env=dict(os.environ, PARITY_REUSE=mode, GITHUB_STEP_SUMMARY=str(self.summary)))
+
+    def import_run(self, run):
+        return baseline.import_parity_dir(self.root, self.records, self.out / "report.md", run, {},
+                                          {"top-test": {"owner/repo": "abc"}})
+
+
+class Artifacts(ParityFixture):
+    def test_rollout_gate_rejects_one_error_after_fifty_equal(self):
+        for n in range(50):
+            self.cell(dict(side(f"o/{n}"), ci={"class": "ok", "verified": "equal"}))
+        self.shadow(mode="verify")
+        report = self.out / "reuse-shadow.json"
+        self.assertTrue(baseline.read_optional(report)["ready"])
+        self.assertIn("## golangci-lint reuse\n", (self.out / "report.md").read_text())
+        self.cell(dict(side("o/failed"), ci={"verificationError": "live inputs changed"}))
+        for mode in ("on", "verify"):
+            result = self.shadow(mode=mode, check=False)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("verification errors 1", result.stdout)
+            data = baseline.read_optional(report)
+            self.assertFalse(data["ready"])
+            self.assertEqual(data["totals"]["verified"], 50)
+            self.assertEqual(data["totals"]["verificationErrors"], 1)
+        self.plan.unlink()
+        for mode in ("on", "verify"):
+            self.assertEqual(self.shadow(mode=mode, check=False).returncode, 1)
 
     def test_shadow_compares_lfs_and_checked_out_sides_before_import(self):
         self.summary.write_text("Previous summary\n")
@@ -218,7 +271,8 @@ class Artifacts(unittest.TestCase):
         proc = self.shadow()
         report = json.loads((self.out / "reuse-shadow.json").read_text())
         self.assertEqual(report["totals"], {"repositories": 4, "accounted": 4, "planned": 4,
-                                            "wouldReuse": 2, "different": 1, "miss": 2})
+                                            "wouldReuse": 2, "different": 1, "miss": 2,
+                                            "reused": 0, "verified": 0, "audited": 0, "verificationErrors": 0})
         rows = {r["repo"]: r for r in report["repos"]}
         self.assertEqual(rows["o/equal"]["status"], "would-reuse")
         self.assertTrue(rows["o/equal"]["semanticEqual"])
@@ -317,8 +371,8 @@ class Artifacts(unittest.TestCase):
             if name == "invalid":
                 (cell / "out/golangci.json").write_text("{")
             self.store(stored)
-        proc = self.shadow()
-        self.assertNotIn("::warning::", proc.stdout)
+        proc = self.shadow(check=False, mode="verify")
+        self.assertEqual(proc.returncode, 1)
         report = json.loads((self.out / "reuse-shadow.json").read_text())
         self.assertEqual(report["totals"]["wouldReuse"], 1)
         self.assertEqual({r["repo"]: r["reason"] for r in report["repos"] if r["status"] == "miss"}, {
@@ -326,7 +380,7 @@ class Artifacts(unittest.TestCase):
             "o/inputs": "inputs differ: configSha256, env, extra", "o/stored": "stored not eligible: lint errors",
             "o/live": "live not eligible: ci.class is crash", "o/policy": "live not eligible: missing inputs.policy",
             "o/missing": "missing golangci side",
-            "o/invalid": "live not eligible: missing or invalid golangci.json"})
+            "o/invalid": "invalid status or comparison"})
 
     def test_reporting_failure_is_a_warning_but_bad_arguments_fail(self):
         self.cell(side())
@@ -344,7 +398,7 @@ class Artifacts(unittest.TestCase):
                              ("corrupt", "golangci-lint-v2.15.0/go1.27.3/other")):
             live = side(f"o/{name}")
             if name == "go":
-                live["inputs"]["go"] = "go1.28.0"
+                live["goVersion"] = live["inputs"]["go"] = "go1.28.0"
             cell = self.cell(live)
             if name == "go":
                 (cell / "header.txt").write_text("go version go1.27.3 linux/amd64\n")
@@ -391,10 +445,6 @@ class Artifacts(unittest.TestCase):
         baseline.write_json(prov, {"producer": PRODUCER, "run": 3, "harness": "stale"})
         self.shadow("--tools", tools)
         self.assertEqual(json.loads(report.read_text())["repos"][0]["reason"], "producer unknown")
-
-    def import_run(self, run):
-        return baseline.import_parity_dir(self.root, self.records, self.out / "report.md", run, {},
-                                          {"top-test": {"owner/repo": "abc"}})
 
     def test_import_names_unfetched_lfs_file_and_preserves_pointer(self):
         self.cell(side())
@@ -623,7 +673,13 @@ esac
         upload = workflow.index("name: vxaccept-results", shadow)
         self.assertLess(upload, workflow.index("data-branch.sh parity records run-out/report.md"))
         self.assertIn("always()", workflow[aggregate:shadow])
-        self.assertIn("continue-on-error: true", workflow[aggregate:shadow])
+        self.assertNotIn("continue-on-error: true", workflow[aggregate:shadow])
+        self.assertIn("!cancelled()", workflow[upload:])
+        self.assertIn("- name: golangci-lint reuse\n", workflow)
+        self.assertLess(workflow.index("validate parity_reuse_audit_pct"), workflow.index("build golangci-lint"))
+        self.assertIn("default: 'verify'", workflow)
+        self.assertIn("PARITY_REUSE: ${{ inputs.reuse_golangci }}", workflow)
+        self.assertIn("PARITY_REUSE_AUDIT_PCT: ${{ inputs.parity_reuse_audit_pct }}", workflow)
 
 
 if __name__ == "__main__":

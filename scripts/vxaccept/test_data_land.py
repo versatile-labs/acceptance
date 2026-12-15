@@ -482,6 +482,14 @@ if __name__ == "__main__":
         prov = json.loads(self.git("show", f"origin/main:{FINDINGS}.provenance.json"))
         self.assertEqual(prov["producer"], "p")
 
+    def test_parity_reimport_refuses_corrupt_lfs_even_when_json_matches(self):
+        self.parity_conflict(lfs=True)
+        obj = next((self.checkout / ".git/lfs/objects").glob("*/*/*"))
+        data = bytearray(obj.read_bytes())
+        data[4] ^= 1
+        obj.write_bytes(data)
+        self.assert_refused("Git LFS size or sha256 mismatch")
+
     def test_parity_reimport_refuses_changed_side(self):
         self.parity_conflict(value=2)
         self.assert_refused("coverage")

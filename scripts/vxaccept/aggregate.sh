@@ -75,7 +75,7 @@ base="$root/accept/results/$baseline/summary.json"
   echo
   echo "Run: $run_url. vxc \`$ACCEPT_VXC_COMMIT\`, release \`$(jq -r .tag "$tools/META.json")\`, $(jq length "$out/runs.json") repositories.${started:+ Started $started, aggregated $(date -u +%Y-%m-%dT%H:%M:%SZ) ($(( ($(date -u +%s) - $(date -u -d "$started" +%s)) / 60 )) min wall).}"
   echo
-  echo "Timings here are from the same runner, run sequentially (golangci-lint first, then vxc with warm caches): not a speed comparison. Use \`vxaccept-bench.yml\` for fair speed and memory measurements."
+  echo "Live sides run sequentially. Reused golangci-lint timings and memory belong to the source run. Use \`vxaccept-bench.yml\` for speed and memory measurements."
   echo
   if [ "$(jq '[.[] | select(.ranOn == "local")] | length' "$out/runs.json")" -gt 0 ]; then
     echo "Ran locally with the same release and golangci-lint binary, not on a runner: $(jq -r '[.[] | select(.ranOn == "local") | .repo] | join(", ")' "$out/runs.json")."
@@ -95,12 +95,12 @@ base="$root/accept/results/$baseline/summary.json"
   echo
   echo "## Robustness per tool"
   echo
-  echo "How each side ended on each repository, whatever the verdict."
+  echo "How each live side ended on each repository, whatever the verdict. Reused sides are excluded."
   echo
   echo "| Tool | ok | crash | timeout | OOM | environment |"
   echo "| --- | --- | --- | --- | --- | --- |"
   jq -r '["golangci", "vxc-readthrough", "vxc-migrate"][] as $t
-    | [.[] | (.sides[$t].class // "environment")] as $c
+    | [.[] | select(.sides[$t].reused == null) | (.sides[$t].class // "environment")] as $c
     | "| \($t) | \([$c[] | select(. == "ok")] | length) | \([$c[] | select(. == "crash")] | length) | \([$c[] | select(. == "timeout")] | length) | \([$c[] | select(. == "OOM")] | length) | \([$c[] | select(. == "environment")] | length) |"' "$out/runs.json"
   echo
   echo "## One tool completes, the other fails"
@@ -111,7 +111,7 @@ base="$root/accept/results/$baseline/summary.json"
     | ($r.sides.golangci // {class: "environment", reason: "did not run"}) as $g
     | ($r.sides[$p] // {class: "environment", reason: "did not run"}) as $v
     | select(($g.class == "ok") != ($v.class == "ok"))
-    | "| \($r.repo) | \($g.class) | \($p) | \($v.class) | \(if $g.class == "ok" then "golangci-lint only" else "vxc only" end) | \((if $g.class == "ok" then $v.reason else $g.reason end) // "" | gsub("\\|"; "/") | .[:200]) |"' "$out/runs.json"
+    | "| \($r.repo) | \(if $g.reused then "ok (reused)" else $g.class end) | \($p) | \($v.class) | \(if $g.class == "ok" then "golangci-lint only" else "vxc only" end) | \((if $g.class == "ok" then $v.reason else $g.reason end) // "" | gsub("\\|"; "/") | .[:200]) |"' "$out/runs.json"
   if [ -f "$base" ]; then
     echo
     echo "## Against local \`$baseline\`"
@@ -144,7 +144,7 @@ base="$root/accept/results/$baseline/summary.json"
   echo
   echo "| Repository | vxc-readthrough | vxc-migrate | Class | Ran on | Sides (golangci / readthrough / migrate) | Cell wall (same runner, sequential: not a speed comparison) | Artifact |"
   echo "| --- | --- | --- | --- | --- | --- | --- | --- |"
-  jq -r 'sort_by(.repo | ascii_downcase)[] | "| \(.repo) | \(.verdicts["vxc-readthrough"] // "-") | \(.verdicts["vxc-migrate"] // "-") | \(.class) | \(.ranOn // "actions") | \([.sides.golangci, .sides["vxc-readthrough"], .sides["vxc-migrate"]] | map(if . then .class else "-" end) | join(" / ")) | \(if .wallS then "\(.wallS / 60 | floor)m\(.wallS % 60)s" else "-" end) | [\(.artifact)](\(.artifactUrl)) |"' "$out/runs.json"
+  jq -r 'sort_by(.repo | ascii_downcase)[] | "| \(.repo) | \(.verdicts["vxc-readthrough"] // "-") | \(.verdicts["vxc-migrate"] // "-") | \(.class) | \(.ranOn // "actions") | \([.sides.golangci, .sides["vxc-readthrough"], .sides["vxc-migrate"]] | map(if .reused then "reused" else .class // "-" end) | join(" / ")) | \(if .wallS then "\(.wallS / 60 | floor)m\(.wallS % 60)s" else "-" end) | [\(.artifact)](\(.artifactUrl)) |"' "$out/runs.json"
 } >"$out/vs-baseline.md"
 
 jq '[.[] | select(.infraFailed)]' "$out/runs.json" >"$out/infra-failed.json"

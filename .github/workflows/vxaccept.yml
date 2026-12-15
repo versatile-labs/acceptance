@@ -14,6 +14,15 @@ on:
       baseline:
         description: 'Local run under accept/results/ of that vxc commit to compare the verdicts with'
         default: '2026-11-28-rerun2'
+      reuse_golangci:
+        description: 'Use stored golangci-lint sides, verify matches live, or disable lookup'
+        type: choice
+        options: ['off', 'verify', 'on']
+        default: 'verify'
+      parity_reuse_audit_pct:
+        description: 'Percentage of hits to check live when reuse is on (integer 0 to 100)'
+        type: number
+        default: 10
       debug:
         description: 'Trace the scripts and print every log of vxaccept in the job log'
         type: boolean
@@ -23,6 +32,8 @@ permissions:
 env:
   TAG: ${{ inputs.vxc_tag }}
   DEBUG: ${{ inputs.debug && '1' || '' }}
+  PARITY_REUSE: ${{ inputs.reuse_golangci }}
+  PARITY_REUSE_AUDIT_PCT: ${{ inputs.parity_reuse_audit_pct }}
 jobs:
   plan:
     runs-on: ubuntu-26.04
@@ -150,7 +161,6 @@ jobs:
         run: scripts/vxaccept/aggregate.sh records records/vxaccept-plan/matrix.json run-out "$BASELINE"
       - name: check golangci-lint reuse in shadow mode
         if: ${{ always() && !cancelled() && steps.aggregate.outcome != 'skipped' && hashFiles('run-out/report.md') != '' }}
-        continue-on-error: true
         run: python3 scripts/vxaccept/parity_reuse.py shadow records run-out
       - uses: actions/upload-artifact@v4
         if: always()

@@ -53,7 +53,10 @@ dispatch() {
   return 1
 }
 
-parity=$(dispatch vxaccept.yml -f vxc_tag="$tag" -f repos="${REPOS:-}" -f exclude="${EXCLUDE:-}")
+parity_inputs=()
+if [ -n "${PARITY_REUSE:-}" ]; then parity_inputs+=(-f reuse_golangci="$PARITY_REUSE"); fi
+if [ -n "${PARITY_REUSE_AUDIT_PCT:-}" ]; then parity_inputs+=(-f parity_reuse_audit_pct="$PARITY_REUSE_AUDIT_PCT"); fi
+parity=$(dispatch vxaccept.yml -f vxc_tag="$tag" -f repos="${REPOS:-}" -f exclude="${EXCLUDE:-}" "${parity_inputs[@]}")
 echo "rc: parity https://github.com/$repo/actions/runs/$parity (waiting)"
 gh run watch "$parity" -R "$repo" --exit-status >/dev/null || echo "rc: parity run $parity did not succeed; the bench compares with what it recorded" >&2
 

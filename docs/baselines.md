@@ -21,7 +21,7 @@ results/vxc-<version or short commit>/<go>/<repo set>/
   runs/<run id>/parity-comparisons.jsonl              every vxaccept comparison (counts, exits, time, memory, differences)
   runs/<run id>/findings-conflicts.jsonl              repositories whose golangci-lint results disagreed, when any
   runs/<run id>/parity-report.md                      the parity report, including the shadow summary
-  runs/<run id>/reuse-shadow.json                     proposed reuse and comparison with each live side
+  runs/<run id>/reuse-shadow.json                     lookup decisions, reuse sources, live verification and audit totals
 results/HISTORY.md                                    generated: every result, its parity classes and its runs
 ```
 
@@ -56,19 +56,29 @@ For go vet, the importer requires the vet binary SHA-256 and a peer version iden
 
 Eight repositories have produced different golangci-lint findings across runs. Some differences occurred with the **same harness**. Run `47895631199` records `sameHarness: true` against `47890459893` for Tencent/WeKnora and photoprism/photoprism. Run `47579182711` records it for photoprism/photoprism and sipeed/picoclaw. The newest measured side wins. Each run records disagreements in `findings-conflicts.jsonl`.
 
-## Parity reuse in shadow mode
+## Parity reuse
 
-The parity workflow still runs golangci-lint and both vxc sides on every selected repository. After aggregation, `parity_reuse.py shadow records run-out` compares each live golangci-lint side with its stored side before import replaces any findings. The report and Actions summary show coverage and possible reuses, and warn about any that would have changed the result.
+The `reuse_golangci` input of `vxaccept.yml` defaults to `verify`. **Switch the default to `on` only after one complete `verify` run with at least 50 verified hits and zero differences.** Check `accounted == planned`, `verified >= 50` and `different == 0` in `reuse-shadow.json`. A shadow match alone does not count as a verification.
 
-Shadow lookup and import use the same baseline folder. They read the golangci-lint version from the live side and the runner Go version from `header.txt`, falling back to `inputs.go`. If several registered sets pin the repository to that commit, the last set in alphabetical order wins. Shadow lookup ignores runs and provenance in all other folders.
+| Mode | On a matching stored side |
+|---|---|
+| `off` | Skip lookup and run live. The aggregate still checks for possible matches. |
+| `verify` | Run live and compare the results with the stored side. Use the live side for both comparisons. |
+| `on` | Reuse the stored side unless selected for a live audit. Both vxc sides always run. |
 
-`reuse-shadow.json` records one decision per repository in `records/vxaccept-plan/matrix.json`. Each match includes `semanticEqual`. Each miss includes a reason, such as `missing artifact` or `missing golangci side`. Both matches and misses count toward `accounted`.
+For `verify` and `on`, the cell runs `ACCEPT_SIDE=golangci vxaccept inputs -root <vxc> <owner/name>` with the side's environment. `parity_reuse.py lookup` requires the installed vxaccept binary, the release's `SHA256SUMS` entry and `inputs.harness` to agree before trusting the producer in `META.json`. A miss or an older release without `inputs` runs live and records the reason in `sides/golangci.status.json`.
 
-Enable reuse in a later change only after a complete shadow run accounts for every planned repository (`accounted == planned`), reports at least 50 would-reuse repositories (`wouldReuse >= 50`) and shows zero different results (`different == 0`).
+Lookup, shadow checks and import use the same baseline folder. They read the golangci-lint version from the tools in the inputs or side and the runner Go version from `header.txt`, falling back to `inputs.go`. If several registered sets pin the repository to that commit, the last set in alphabetical order wins. Lookup ignores all other folders.
+
+In `on` mode, the audit selects keys whose hexadecimal value modulo 100 is less than `parity_reuse_audit_pct` (default 10, integer 0 through 100). The same key always lands in the same bucket. An audit uses the live side. A difference fails the aggregate. Upload and import still run so the importer can record the disagreement in `findings-conflicts.jsonl`. Once the conflict lands, subsequent lookups run live for that repository.
+
+Reused sides carry `reused: {fromRun, producer, key}` in their CI and status records. The importer records the source under `golangciSide.stored` in the result and comparisons and leaves the findings and provenance unchanged. Verified and audited sides are live measurements. Their status includes `verified` (`equal` or `differs`) and, for a difference, the changed fields and both semantic hashes.
+
+Before import, `parity_reuse.py shadow records run-out` checks live sides and appends counts, reused repositories, source runs and errors to the report and Actions summary. `reuse-shadow.json` accounts for every repository in the plan. It counts `reused`, `verified` and `audited` separately. A shadow match on a live side includes `semanticEqual`. A miss includes a reason. A reused side supplies no independent comparison.
 
 Measured before this change: parity run `49431022517` (vxc `f8b51309`) against the stored sides of run `48100708524` (vxc `9ccb1ec9`, another producer). Comparing them as if the producers matched, the 71 eligible repositories outside quarantine had identical inputs and identical results; the one repository whose result differed, Tencent/WeKnora, is quarantined; the other 28 were not eligible or quarantined.
 
-The released vxaccept binary carries the vxc commit, so its SHA256 (`inputs.harness`) changes even when the harness code stays the same. The **producer** is the SHA256 of the same build with `-buildvcs=false`. The release records it in `META.json` as `vxacceptProducerSha256`. The importer pairs it with the stamped vxaccept hash in `SHA256SUMS` and saves that mapping in `baselines/producers.json`. Shadow checks use the release producer only when the live side's `inputs.harness` matches the `vxaccept` entry in `SHA256SUMS`. They use provenance for stored sides. Both sides fall back to the mapping by harness.
+The released vxaccept binary carries the vxc commit, so its SHA256 (`inputs.harness`) changes even when the harness code stays the same. The **producer** is the SHA256 of the same build with `-buildvcs=false`. The release records it in `META.json` as `vxacceptProducerSha256`. The importer pairs it with the stamped vxaccept hash in `SHA256SUMS` and saves that mapping in `baselines/producers.json`. Shadow checks use the release producer only when the live side's `inputs.harness` matches the `vxaccept` entry in `SHA256SUMS`. They use provenance for stored sides. Shadow checks can fall back to the mapping by harness for either side. Preflight lookup allows that fallback only for the stored side.
 
 The importer validates and stages producer updates before replacing any of those files. It replaces `producers.json` first, so an interrupted backfill can resume using the saved mapping.
 
@@ -109,6 +119,8 @@ These ranges describe observed variation. They give no statistical guarantee or 
 ```sh
 VXC_SRC=~/Projects/versatile-sh/vxc scripts/vxaccept/rc.sh <vxc commit> v0.5.0
 ```
+
+Set `PARITY_REUSE` and `PARITY_REUSE_AUDIT_PCT` to override the parity workflow defaults. `REUSE_GOLANGCI` controls bench reuse separately.
 
 The script builds or reuses the `vxaccept-<shortsha>` release and waits for `vxaccept.yml` to finish. It dispatches `vxaccept-bench.yml` against that parity run. Set `PRESETS="staticcheck govet revive"` to add the preset benches. After all benches finish, `rc.sh` calls `data-land.sh` for the parity and bench run IDs and prints the promotion command. With automatic landing enabled, each run must match the dispatched workflow on `main` and have a creation timestamp later than dispatch. A concurrent dispatch of the same workflow can still match. Set `RC_LAND=0` to skip landing. Update the vxc docs and release notes, tag the release, then promote the result from an up-to-date checkout of `main`.
 
@@ -177,4 +189,4 @@ The data comes from every run whose artifacts were still kept on 2026-12-14:
 
 ## Git LFS
 
-`*.gz` under `baselines/` and `results/` is stored in Git LFS (`.gitattributes`); today that is the golangci-lint findings, one file per repository, so one repository can be fetched alone. Only the aggregate job of `vxaccept.yml` checks out with LFS (about 1 MB); locally, `git lfs install` once and `git lfs pull --include='baselines/**'` fetches the findings. The `.jsonl` lines stay in Git, so a pull request that adds measurements shows them as a diff.
+`*.gz` under `baselines/` and `results/` is stored in Git LFS (`.gitattributes`); today that is the golangci-lint findings, one file per repository, so one repository can be fetched alone. The aggregate job of `vxaccept.yml` checks out with LFS (about 1 MB). A run job uses `git lfs pull --include=<path>` only when the selected object is missing locally. This avoids downloading every repository’s findings for each cell. Locally, `git lfs install` once and `git lfs pull --include='baselines/**'` fetches the findings. The `.jsonl` lines stay in Git, so a pull request that adds measurements shows them as a diff.

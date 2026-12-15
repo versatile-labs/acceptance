@@ -45,7 +45,7 @@ Inputs: a vxc release `vxaccept-<shortsha>` with the tools, and `accept/repos.js
 </picture>
 
 1. A vxc commit is built into the release `vxaccept-<shortsha>` ([release](docs/vxaccept.md#release)).
-2. `vxaccept.yml` runs golangci-lint and vxc on each repository and compares the findings ([parity](docs/vxaccept.md)).
+2. `vxaccept.yml` compares golangci-lint and vxc findings ([parity](docs/vxaccept.md)). `reuse_golangci` defaults to `verify`, which checks stored hits live. Switch the default to `on` only after one `verify` run with zero differences and at least 50 verified hits. In `on` mode, 10% of hits are audited by default.
 3. By default, `vxaccept-bench.yml` checks each repository's own config against parity before scheduling the waves. It measures cold, edit and noop runs with cgroup memory and A/A noise bands ([bench](docs/bench.md)).
 4. Each bench job decides from the committed baselines of the same machine; the A/A repositories always measure both tools ([how](docs/baselines.md#how-a-bench-job-decides)):
 

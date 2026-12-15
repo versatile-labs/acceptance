@@ -202,7 +202,7 @@ def findings_paths(base, repo):
     return directory / f"{slug(repo)}.json.gz", directory / f"{slug(repo)}.provenance.json"
 
 
-def import_parity_cell(root, cell_dir, run_id, tags, sets):
+def import_parity_cell(root, cell_dir, run_id, tags, sets, preserve=None):
     status = json.loads((cell_dir / "status.json").read_text())
     out = cell_dir / "out"
     side = out / "golangci.json"
@@ -215,11 +215,19 @@ def import_parity_cell(root, cell_dir, run_id, tags, sets):
     base = root / "baselines" / name / go / set_name
     ensure_meta(base / "BASELINE.json", {"tool": name, "sha256": _header_sha(cell_dir), "go": go, "repoSet": set_name,
                                          "methods": list(METHODS)})
-    stored_from = (json.loads((cell_dir / "sides" / "golangci.status.json").read_text()).get("stored")
-                   if (cell_dir / "sides" / "golangci.status.json").exists() else None)
+    side_status = read_optional(cell_dir / "sides/golangci.status.json")
+    records = [g.get("ci") or {}, side_status, (status.get("sides") or {}).get("golangci") or {}]
+    stored_from = side_status.get("stored")
+    for record in records:
+        if "reused" in record:
+            if not record["reused"] or (stored_from and stored_from != record["reused"]):
+                raise ImportError_(f"{cell_dir}: invalid or conflicting golangci reuse source")
+            stored_from = record["reused"]
     conflict = None
     if not stored_from:
         conflict = _store_findings(root, base, repo, g, side.read_bytes(), run_id, inputs.get("harness"))
+    elif preserve is not None:
+        preserve.add(findings_paths(base, repo)[1])
     label = result_label(status["vxcCommit"], tags)
     rbase = root / "results" / label / go / set_name
     ensure_meta(rbase / "RESULT.json", {"vxcCommit": status["vxcCommit"], "go": go, "repoSet": set_name})
@@ -232,7 +240,10 @@ def import_parity_cell(root, cell_dir, run_id, tags, sets):
     for p in ("vxc-readthrough", "vxc-migrate"):
         f = out / f"comparison-{p}.json"
         if f.exists():
-            comparisons.append({"repo": repo, "run": run_id, "path": p, "comparison": json.loads(f.read_text())})
+            comparison = {"repo": repo, "run": run_id, "path": p, "comparison": json.loads(f.read_text())}
+            if stored_from:
+                comparison["golangciSide"] = line["golangciSide"]
+            comparisons.append(comparison)
     return rbase, line, comparisons, conflict
 
 
@@ -420,7 +431,7 @@ def release_harness(directory):
     return None
 
 
-def import_producers(root, directory):
+def import_producers(root, directory, preserve=()):
     """Validate and stage backfills, then publish the map before any provenance that cites it."""
     path = root / "baselines/producers.json"
     producers = import_object(path)
@@ -447,7 +458,7 @@ def import_producers(root, directory):
     for f in path.parent.glob("golangci-lint-*/*/*/findings/*.provenance.json"):
         prov = import_object(f)
         entry = producers.get(prov.get("harness"))
-        if entry and not prov.get("producer"):
+        if entry and not prov.get("producer") and f not in preserve:
             updates[f] = dict(prov, producer=entry["producer"])
     if updates:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -460,8 +471,9 @@ def import_producers(root, directory):
 
 def import_parity_dir(root, d, report, run, tags, sets):
     per_result, total = {}, {}
+    preserve = set()
     for cell in sorted(p.parent for p in Path(d).glob("vxaccept-*/*/status.json")):
-        got = import_parity_cell(root, cell, int(run), tags, sets)
+        got = import_parity_cell(root, cell, int(run), tags, sets, preserve)
         if not got:
             continue
         rbase, line, comps, conflict = got
@@ -478,7 +490,7 @@ def import_parity_dir(root, d, report, run, tags, sets):
             write_lines(run_dir / "findings-conflicts.jsonl", b["conflicts"])
         copy_report(Path(report), run_dir / "parity-report.md")
         copy_report(Path(report).with_name("reuse-shadow.json"), run_dir / "reuse-shadow.json")
-    import_producers(root, Path(report).parent)
+    import_producers(root, Path(report).parent, preserve)
     return total
 
 

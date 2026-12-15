@@ -89,12 +89,23 @@ esac
         self.invoke(self.rc_fixture(), "HEAD", PRESETS="govet", PREFILTER_PARITY="false")
         self.assertEqual((self.root / "land").read_text(), "1 2 3\n")
         parity, own, preset = self.log.read_text().splitlines()
+        self.assertNotIn("reuse_golangci=", parity)
+        self.assertNotIn("parity_reuse_audit_pct=", parity)
         self.assertNotIn("sentinels=", parity)
         self.assertNotIn("prefilter_parity=", parity)
         for run in (own, preset):
             self.assertIn("-f sentinels=x/one,x/two.go", run)
             self.assertIn("-f prefilter_parity=false", run)
             self.assertIn("-f parity_run_id=1", run)
+
+    def test_rc_passes_parity_reuse_separately_from_bench(self):
+        self.invoke("rc.sh", "HEAD", RC_LAND="0", PARITY_REUSE="on", PARITY_REUSE_AUDIT_PCT="0",
+                    REUSE_GOLANGCI="false")
+        parity, bench = self.log.read_text().splitlines()
+        self.assertIn("-f reuse_golangci=on", parity)
+        self.assertIn("-f parity_reuse_audit_pct=0", parity)
+        self.assertIn("-f reuse_golangci=false", bench)
+        self.assertNotIn("parity_reuse_audit_pct", bench)
 
     def test_rc_can_skip_landing(self):
         output = self.invoke("rc.sh", "HEAD", RC_LAND="0")

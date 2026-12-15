@@ -6,7 +6,7 @@ A separate workflow, `vxaccept.yml`, runs vxc's own acceptance harness (`vxaccep
 
 `VXC_SRC=<vxc checkout> TMPDIR=<dir> scripts/vxaccept/release.sh <vxc commit>` (Go 1.27.3) builds `vxc`, `vxc-typed`, `vxlint`, `vxfmt` and `vxaccept` with `CGO_ENABLED=0 -trimpath -buildvcs=true` (so `go version -m` shows the commit; when the commit has `bench/go.work`, `vxaccept` is built separately with `GOWORK=<src>/bench/go.work` and untracked `go.work.sum` files created by `go` are ignored by the clean-tree check), packs the commit's `accept/` folder as `accept.tar.gz`, writes `META.json` and `SHA256SUMS`, and publishes the pre-release `vxaccept-<shortsha>`.
 
-The release also builds vxaccept with `-buildvcs=false` in scratch space. Only its SHA256 goes into `META.json` as `vxacceptProducerSha256` for [parity reuse checks](baselines.md#parity-reuse-in-shadow-mode).
+The release also builds vxaccept with `-buildvcs=false` in scratch space. Only its SHA256 goes into `META.json` as `vxacceptProducerSha256` for [parity reuse checks](baselines.md#parity-reuse).
 
 golangci-lint is not in the release: the `plan` job builds 2.15.0 from source with go1.27.3 (`scripts/vxaccept/golangci.sh`, `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0`, checked by the Go checksum database) and hands the same binary to every job as the artifact `golangci-lint-go1.27.3`. The upstream release binary is built with go1.27.0, which cannot read go1.27.3 export data (go.dev/issue/81188), so its type-aware revive rules report nothing. The job header records the Go version it was built with.
 
@@ -14,6 +14,8 @@ golangci-lint is not in the release: the `plan` job builds 2.15.0 from source wi
 
 `gh workflow run vxaccept.yml -R versatile-labs/acceptance -f vxc_tag=vxaccept-<shortsha> -f repos='^(junegunn/fzf|labstack/echo|spf13/cobra)$'` (empty `repos` = every repository that is not excluded).
 
+- `reuse_golangci` defaults to `verify`. It checks matching [stored sides](baselines.md#parity-reuse) against live results. Set `off` to skip lookup or `on` to reuse matches. Misses always run live, including releases without `vxaccept inputs`. **Switch the default to `on` only after one `verify` run with zero differences and at least 50 verified hits.**
+- `parity_reuse_audit_pct` selects a deterministic percentage of hits for live audits in `on` mode (integer 0 through 100, default 10). For `rc.sh`, use `PARITY_REUSE` and `PARITY_REUSE_AUDIT_PCT`. Unset variables leave the workflow defaults in effect.
 - `baseline` names a local run under `accept/results/` of that commit to compare with.
 - `exclude` leaves out the repositories that match its regex, for example the slowest ones run on another machine at the same time: run `scripts/vxaccept/cell.sh header|side <side>|compare <repo>` there with the same release (`scripts/vxaccept/tools.sh`) and `GOLANGCI_BIN` set to the run's `golangci-lint-go1.27.3` artifact, put each cell's folder next to the downloaded artifacts as `vxaccept-<owner>__<name>/`, and run `scripts/vxaccept/aggregate.sh` over all of them with a plan of every repository. Such cells carry `ranOn: local` and the summary lists them.
 
@@ -22,12 +24,12 @@ golangci-lint is not in the release: the `plan` job builds 2.15.0 from source wi
 `plan` builds the matrix from `accept/repos.jsonl` of the release (large repositories first, with a disk cleanup); one job per repository, 15 at a time (the org shares 20 hosted jobs with the other workflows), runs `scripts/vxaccept/cell.sh` as separate steps:
 
 1. `header`.
-2. One step per side with `vxaccept side` (`golangci`, `vxc-readthrough`, `vxc-migrate`), each `continue-on-error`, so a failing side never stops the others.
+2. One step per side with `vxaccept side` or a stored golangci-lint result (`golangci`, `vxc-readthrough`, `vxc-migrate`), each `continue-on-error`, so a failing side never stops the others.
 3. `compare`, the only step that decides the verdict.
 
 `aggregate` runs `vxaccept all -replay` over the downloaded side outputs (`scripts/vxaccept/aggregate.sh`), so `summary.json` and `report.md` are the harness's own, with that commit's `known-differences.jsonl` and `causes.jsonl`.
 
-The aggregate saves the release's `META.json` and `SHA256SUMS` beside the report. Before uploading results and importing the run into the data branch, it checks possible golangci-lint reuse in shadow mode. Every side still runs. The check appends counts and any warnings to `report.md` and the Actions summary without changing the verdict.
+The aggregate saves the release's `META.json` and `SHA256SUMS` beside the report. Before import, the shadow step reports live matches, verified and audited counts, and each reused repository with its source run. A verification difference appears as an error in the job summary and `report.md`. An audit difference also fails the aggregate. Import still records the conflict for quarantine.
 
 ## Results
 
@@ -41,9 +43,9 @@ Each side gets its own class in `sides/<side>.status.json` (also under `ci` in i
 - `known` is a cell whose every difference is a known one or an accepted cause of the vxc commit's `accept/causes.jsonl` (the same failure on both sides, a package the runner cannot load, a linter v1 never had); it is its own class, never `identical`.
 - A job is red for every cell class except `identical`, `known` and `real difference`. The aggregate exits 1 when any repository has a difference nothing explains (verdict `different`).
 
-The aggregate adds a robustness table per tool (how many repositories each side ran clean, crashed, timed out, went OOM or failed on the environment) and a table of the repositories where one tool completes and the other fails, in both directions (for example golangci-lint failing to type-check where vxc completes).
+The aggregate adds a robustness table per tool for live sides (how many repositories each side ran clean, crashed, timed out, went OOM or failed on the environment) and a table of the repositories where one tool completes and the other fails, in both directions (for example golangci-lint failing to type-check where vxc completes).
 
-Timings in `vxaccept.yml` are from the same runner, run sequentially (`golangci` first, then `vxc` with warm caches): they are not a speed comparison. Use [`vxaccept-bench.yml`](bench.md) for fair speed and memory measurements.
+Live sides run sequentially on one runner. Reused golangci-lint timings and memory in the harness report belong to the source run. The cell omits live metrics for those sides and records `reused: {fromRun, producer, key}` in the side status and `ci` block. Use [`vxaccept-bench.yml`](bench.md) for fair speed and memory measurements.
 
 ## When a job fails
 

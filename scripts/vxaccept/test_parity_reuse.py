@@ -147,7 +147,7 @@ class Identity(unittest.TestCase):
         self.assertNotEqual(reuse.semantic(dict(side(), overrides=[])), original)
 
 
-class Artifacts(unittest.TestCase):
+class ParityFixture(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -196,6 +196,12 @@ class Artifacts(unittest.TestCase):
                                "--root", self.root, *args], text=True, capture_output=True, check=True,
                               env=dict(os.environ, GITHUB_STEP_SUMMARY=str(self.summary)))
 
+    def import_run(self, run):
+        return baseline.import_parity_dir(self.root, self.records, self.out / "report.md", run, {},
+                                          {"top-test": {"owner/repo": "abc"}})
+
+
+class Artifacts(ParityFixture):
     def test_shadow_compares_lfs_and_checked_out_sides_before_import(self):
         self.summary.write_text("Previous summary\n")
         (self.out / "report.md").write_text("Previous report\n")
@@ -218,7 +224,8 @@ class Artifacts(unittest.TestCase):
         proc = self.shadow()
         report = json.loads((self.out / "reuse-shadow.json").read_text())
         self.assertEqual(report["totals"], {"repositories": 4, "accounted": 4, "planned": 4,
-                                            "wouldReuse": 2, "different": 1, "miss": 2})
+                                            "wouldReuse": 2, "different": 1, "miss": 2,
+                                            "reused": 0, "verified": 0, "audited": 0})
         rows = {r["repo"]: r for r in report["repos"]}
         self.assertEqual(rows["o/equal"]["status"], "would-reuse")
         self.assertTrue(rows["o/equal"]["semanticEqual"])
@@ -391,10 +398,6 @@ class Artifacts(unittest.TestCase):
         baseline.write_json(prov, {"producer": PRODUCER, "run": 3, "harness": "stale"})
         self.shadow("--tools", tools)
         self.assertEqual(json.loads(report.read_text())["repos"][0]["reason"], "producer unknown")
-
-    def import_run(self, run):
-        return baseline.import_parity_dir(self.root, self.records, self.out / "report.md", run, {},
-                                          {"top-test": {"owner/repo": "abc"}})
 
     def test_import_names_unfetched_lfs_file_and_preserves_pointer(self):
         self.cell(side())
@@ -623,7 +626,11 @@ esac
         upload = workflow.index("name: vxaccept-results", shadow)
         self.assertLess(upload, workflow.index("data-branch.sh parity records run-out/report.md"))
         self.assertIn("always()", workflow[aggregate:shadow])
-        self.assertIn("continue-on-error: true", workflow[aggregate:shadow])
+        self.assertNotIn("continue-on-error: true", workflow[aggregate:shadow])
+        self.assertIn("!cancelled()", workflow[upload:])
+        self.assertIn("default: 'verify'", workflow)
+        self.assertIn("PARITY_REUSE: ${{ inputs.reuse_golangci }}", workflow)
+        self.assertIn("PARITY_REUSE_AUDIT_PCT: ${{ inputs.parity_reuse_audit_pct }}", workflow)
 
 
 if __name__ == "__main__":

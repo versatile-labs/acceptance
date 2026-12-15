@@ -69,6 +69,19 @@ cmd_header() {
   } 2>&1 | tee "$out/header.txt"
 }
 
+lookup_golangci() {
+  local inputs="$out/sides/golangci.inputs.json" code
+  ACCEPT_SIDE=golangci timeout --signal=INT --kill-after=30 10m "$tools/vxaccept" inputs -root "$root" "$repo" \
+    >"$inputs" 2>"$out/sides/golangci.inputs.stderr"
+  code=$?
+  if [ "$code" != 0 ]; then
+    jq -nc --arg reason "vxaccept inputs exited $code" '{status:"miss", reason:$reason}'
+    return
+  fi
+  python3 "$reuse_script" lookup "$inputs" "$repo" --commit "$pin" --tools "$tools" --cell "$out" \
+    --mode "$PARITY_REUSE" --audit-pct "${PARITY_REUSE_AUDIT_PCT:-10}" --stored "$1"
+}
+
 cmd_side() {
   local s=$side_name after=0 found=false x
   for x in "${sides[@]}"; do
@@ -81,7 +94,26 @@ cmd_side() {
   [ "$cap" -gt 180 ] && cap=180
   [ "$cap" -lt 10 ] && cap=10
   local json="$ACCEPT_CACHE/out/$slug/$s.json"
-  rm -f "$json"
+  rm -f "$json" "$out/out/$s.json" "$out/sides/$s.status.json"
+  local lookup="" action="" reuse_script stored="$json.stored" note=""
+  if [[ "$s" == golangci && ( ${PARITY_REUSE:-} == on || ${PARITY_REUSE:-} == verify ) ]]; then
+    reuse_script="$(dirname "${BASH_SOURCE[0]}")/parity_reuse.py"
+    lookup=$(lookup_golangci "$stored") || lookup='{"status":"miss","reason":"lookup failed"}'
+    action=$(jq -r '.action // ""' <<<"$lookup")
+    if [ "$action" = reuse ]; then
+      if mv "$stored" "$json" && cp "$json" "$out/out/$s.json" && jq -e '.ci' "$json" >"$out/sides/$s.status.json"; then
+        note="$s reused from run $(jq -r .source.fromRun <<<"$lookup")"
+        echo "cell: $note"
+        echo "#### $note" | summary
+        return 0
+      fi
+      rm -f "$json" "$out/out/$s.json" "$out/sides/$s.status.json"
+      lookup='{"status":"miss","reason":"could not install stored side"}'
+      action=""
+    fi
+    note="Reuse lookup: $(jq -r '.status + " (" + .reason + ")"' <<<"$lookup")"
+    echo "cell: $note"
+  fi
   local d0; d0=$(dmesg_lines)
   local t0; t0=$(date +%s)
   echo "cell: $s on $repo, budget ${cap} min: $envline ACCEPT_SIDE=$s vxaccept side -root $root $repo"
@@ -100,7 +132,7 @@ cmd_side() {
 
   local class=ok reason="" steps_tsv="$out/sides/$s.steps.tsv" logs
   printf 'side\tstep\texit\twall_ms\tcpu_ms\tmax_rss_kib\ttree_rss_kib\terror\n' >"$steps_tsv"
-  [ -f "$json" ] && jq -r '.side as $s | .steps[] | [$s, .name, .exit, .wallMs, .cpuMs, .maxRssKiB, .treeRssKiB, (.error // "")] | @tsv' "$json" >>"$steps_tsv"
+  [ -f "$json" ] && jq -r '.side as $s | .steps[]? | [$s, .name, .exit, .wallMs, .cpuMs, .maxRssKiB, .treeRssKiB, (.error // "")] | @tsv' "$json" >>"$steps_tsv"
   [ -f "$json" ] && jq -r '(.lint.errors // [])[]' "$json" >"$out/sides/$s.errors.txt"
   touch "$out/sides/$s.errors.txt"
   logs=$(cat "$out/logs/$s"-*.log "$out/sides/$s.stderr" "$out/sides/$s.errors.txt" 2>/dev/null)
@@ -130,17 +162,36 @@ cmd_side() {
   fi
 
   local metrics='{"cpuMs": null, "peakRssKiB": null, "findings": null, "lintExit": null}'
-  [ -f "$json" ] && metrics=$(jq -c '{cpuMs: ([.steps[].cpuMs // 0] | add // 0), peakRssKiB: ([.steps[] | (.treeRssKiB // .maxRssKiB // 0)] | max // 0),
-    findings: (.lint.findings | length), formatterFindings: (.lint.formatterFindings | length), fmtChanged: (.fmt.changed | length), lintExit: .lint.exit}' "$json")
+  if [ -f "$json" ]; then
+    metrics=$(jq -ec '{cpuMs: ([.steps[]?.cpuMs // 0] | add // 0), peakRssKiB: ([.steps[]? | (.treeRssKiB // .maxRssKiB // 0)] | max // 0),
+      findings: (.lint.findings | length), formatterFindings: (.lint.formatterFindings | length), fmtChanged: (.fmt.changed | length), lintExit: .lint.exit}' "$json") || metrics='{}'
+  fi
   local ci
   ci=$(jq -nc --arg side "$s" --argjson exit "$code" --arg class "$class" --arg reason "$reason" --argjson wall "$wall" \
     --argjson budget "$cap" --argjson m "$metrics" '{side: $side, exit: $exit, class: $class, reason: $reason, wallS: $wall, budgetMin: $budget} + $m')
+  if [ -n "$lookup" ]; then
+    local verification='{}'
+    if [ "$action" = verify ] || [ "$action" = audit ]; then
+      verification=$(python3 "$reuse_script" verify "$json" "$stored" "$(jq -c .source <<<"$lookup")" "$class") ||
+        verification='{"verificationError":"comparison failed"}'
+      if jq -e '.verified == "equal"' <<<"$verification" >/dev/null; then
+        note="golangci-lint reuse verified: equal"
+      else
+        note="golangci-lint reuse $action for $repo: $(jq -r '.verificationError // ("verified: differs in " + (.difference.fields | join(", ")))' <<<"$verification")"
+        echo "::error::$note"
+        note="**Error** $note"
+      fi
+    fi
+    ci=$(jq -c --argjson lookup "$lookup" --argjson verification "$verification" \
+      '. + {lookup: $lookup} + $verification + (if $lookup.action == "audit" then {audited:true} else {} end)' <<<"$ci")
+  fi
   echo "$ci" | jq . >"$out/sides/$s.status.json"
   if [ -f "$json" ]; then jq --argjson ci "$ci" '. + {ci: $ci}' "$json" >"$out/out/$s.json"; fi
 
   {
     echo "#### $s: $class"
     echo
+    [ -n "$note" ] && echo "$note" && echo
     echo "| Exit | Wall (same runner, sequential: not a speed comparison) | CPU (same runner, sequential: not a speed comparison) | Peak RSS (same runner, sequential: not a speed comparison) | Findings | Lint exit |"
     echo "| --- | --- | --- | --- | --- | --- |"
     jq -r '"| \(.exit) | \(.wallS)s | \(if .cpuMs then "\(.cpuMs / 1000 | floor)s" else "-" end) | \(if .peakRssKiB then "\(.peakRssKiB / 1024 | floor) MiB" else "-" end) | \(.findings // "-") | \(.lintExit // "-") |"' <<<"$ci"

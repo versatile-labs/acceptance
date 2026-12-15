@@ -21,6 +21,7 @@ Fairness rules enforced:
 - Tool failures: a timeout, OOM or crash of one tool is a result, counted per tool and phase in
   the headline, never dropped. Repositories where vxlint delegated to golangci-lint are marked.
 - Runs: at least MIN_RUNS valid runs per side, on a runner with EXPECTED_VCPUS vCPUs.
+  The hardware inventory counts each eligible job once, including standalone preset controls.
 """
 
 import argparse
@@ -986,9 +987,6 @@ def main():
         json.dump(records, f, indent=2)
         f.write("\n")
 
-    if args.preset:
-        records = [r for r in records if r.get("tool") in ("golangci", "vxc")]
-
     vcpu_excluded = []
     excluded_jobs = set()
     kept = []
@@ -1005,7 +1003,6 @@ def main():
                 "selectedCpuModel": None, "vcpus": m.get("vcpus"), "ramMiB": m.get("ramMiB"),
             })
     records = kept
-    all_failures = collect_failures(records)
 
     # Hardware inventory
     cpu_counter = Counter()
@@ -1041,6 +1038,10 @@ def main():
         }
         for k, cnt in cpu_counter.most_common()
     ]
+
+    if args.preset:
+        records = [r for r in records if r.get("tool") in ("golangci", "vxc")]
+    all_failures = collect_failures(records)
 
     # A/A check on gohugoio/hugo
     frozen_pins = {r["repo"]: r["commit"] for r in plan["repos"]}

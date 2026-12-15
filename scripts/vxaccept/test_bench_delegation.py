@@ -37,7 +37,9 @@ case "$1 ${2-}" in
   "tool compile") echo 'compile version go1.27.3';;
   "env GOROOT") echo /usr/local/go;;
   "env -json") printf '%s\\n' '{"GOVERSION":"go1.27.3","GOOS":"linux","GOARCH":"amd64"}';;
-  "list -deps") printf '{"ImportPath":"example.com/fixture","Dir":"%s","GoFiles":["main.go"]}\\n' "$PWD";;
+  "list -deps")
+    if [ "${FIXTURE_MODE:-}" = preflight ] && [ "$VXBENCH_JOB_ORDER" = 2 ]; then exit 1; fi
+    printf '{"ImportPath":"example.com/fixture","Dir":"%s","GoFiles":["main.go"]}\\n' "$PWD";;
 esac
 """)
         self.executable(tools / "golangci-lint", 'case "$1" in version|--version) echo "golangci-lint 2.15.0";; esac\n')
@@ -134,8 +136,8 @@ fi
                 out = root / f"out-{wave}"
                 if wave == 4:
                     env["FIXTURE_MODE"] = "configured"
-                    repo.update(config=".golangci.yaml", configVersion="2")
-                    (accept / "repos.jsonl").write_text(json.dumps(repo))
+                    configured = dict(repo, config=".golangci.yaml", configVersion="2")
+                    (accept / "repos.jsonl").write_text(json.dumps(configured))
                 result = subprocess.run(["bash", BENCH.with_name("bench-pair.sh"), "fixture/test", str(wave), "tools"],
                                         env=dict(env, OUT=str(out)), capture_output=True, text=True, timeout=30)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -151,6 +153,36 @@ fi
                     self.assertEqual(json.loads(stored.read_text())["status"], "ok")
                     vx = json.loads((out / "vxc-main/record.json").read_text())
                     self.assertEqual(vx["jobOrder"], 1 if wave == 2 else 2)
+
+            out = root / "out-5"
+            (accept / "repos.jsonl").write_text(json.dumps(repo))
+            env.update(OUT=str(out), FIXTURE_MODE="preflight", GITHUB_RUN_ID="77", GITHUB_RUN_ATTEMPT="2")
+            result = subprocess.run(["bash", BENCH.with_name("bench-pair.sh"), "fixture/test", "5", "tools"],
+                                    env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn("using 3 stored golangci-lint jobs", result.stdout)
+            self.assertIn("Go package preflight failed", (out / "vxc-main/setup-error.txt").read_text())
+            self.assertFalse((out / "vxc-main/record.json").exists())
+            stored = out / "golangci-stored/stored.json"
+            self.assertTrue(stored.exists(), result.stderr)
+            pointer = json.loads(stored.read_text())
+            self.assertEqual((pointer["status"], pointer["run"], pointer["jobId"]),
+                             ("mismatch", 5, "77-2-r5-fixture__test-tools"))
+            self.assertIn("missing vxc record", str(pointer["problems"]))
+            plan = root / "plan.json"
+            plan.write_text(json.dumps({"runs": 5, "repos": [dict(repo, slug="fixture__test")]}))
+            parity = root / "parity.json"
+            parity.write_text(json.dumps({"repos": [dict(repo, path="vxc-readthrough", verdict="identical")]}))
+            args = ["--plan", plan, "--parity", parity]
+            subprocess.run(["python3", BENCH.with_name("bench-aggregate.py"), "--records", out, "--out", root,
+                            "--meta", tools / "META.json", *args], env={"PATH": env["PATH"]}, check=True,
+                           capture_output=True, timeout=30)
+            subprocess.run(["python3", BENCH.with_name("bench_stored.py"), "report", out, root, *args],
+                           env={"PATH": env["PATH"]}, check=True, capture_output=True, timeout=30)
+            row = json.loads((root / "bench-stored.json").read_text())["repos"][0]
+            self.assertIn("wave 5: missing vxc record", str(row["problems"]))
+            self.assertIn("aggregate missing", str(row["problems"]))
+            self.assertIn("| fixture/test | Excluded | wave 5: missing vxc record", (root / "bench-report.md").read_text())
 
     def test_quick_peer_calls_are_counted_and_probes_are_not_fallback(self):
         with tempfile.TemporaryDirectory(prefix="vx bench ") as tmp:

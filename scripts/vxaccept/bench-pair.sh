@@ -12,7 +12,7 @@
 #   BENCH_SH  bench script to call (default: bench.sh next to this file)
 #   BENCH_REUSE=1  (kind tools) skip golangci-lint when the first preflight finds 3 distinct jobs matching this
 #             workload, machine, binary and Go under BENCH_BASELINES (default: the checkout); the vxc side keeps its planned order
-#             and bench_stored.py confirm writes golangci-stored/stored.json after it
+#             and bench_stored.py confirm writes golangci-stored/stored.json even if vxc fails in preflight
 set -uo pipefail
 [ -n "${DEBUG:-}" ] && set -x
 
@@ -79,8 +79,9 @@ for side in "${sides[@]}"; do
 done
 
 if [ -s "$ref" ]; then
-  python3 "$here/bench_stored.py" confirm "${BENCH_BASELINES:-$here/../..}" "$ref" "$out/vxc-main/record.json" "$out" ||
-    echo "::warning::bench-pair: could not confirm the stored golangci-lint reference; the report leaves $repo out"
+  python3 "$here/bench_stored.py" confirm "${BENCH_BASELINES:-$here/../..}" "$ref" "$out/vxc-main/record.json" "$out" \
+    --run "$run_num" --job-id "$job_id" ||
+    echo "::warning::bench-pair: could not write the stored golangci-lint confirmation for $repo wave $run_num"
   rm -f "$ref"
 fi
 

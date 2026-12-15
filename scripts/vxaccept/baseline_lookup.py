@@ -132,6 +132,8 @@ def lookup(rows, tool, preset, machine, want=None, minimum=3, tools=None, *, dis
            "runs": sorted({r.get("runUrl") for r in rows if r.get("runUrl")})}
     if distinct_jobs:
         out["lines"] = [line_id(r) for r in rows]
+        out["editNoopFindingsMatch"] = all(r.get("editNoopFindingsMatch") and identity(r["edit"]) == identity(r["noop"])
+                                           for r in rows)
     if len(works) > 1:
         out["problem"] = "the same-machine lines measured different workloads; pass --workload to pick one"
         return out

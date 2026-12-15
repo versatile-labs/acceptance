@@ -123,17 +123,27 @@ class BenchPlan(unittest.TestCase):
             accept = Path(tmp) / "accept"
             accept.mkdir()
             rows = [{"repo": "spf13/cobra", "commit": "a", "goFiles": 50},
-                    {"repo": "junegunn/fzf", "commit": "b", "goFiles": 60},
+                    {"repo": "gohugoio/hugo", "commit": "h", "goFiles": 3000},
+                    {"repo": "junegunn/fzf", "commit": "b", "goFiles": 60, "config": ".golangci.yml", "configVersion": "2"},
                     {"repo": "x/excluded", "commit": "c", "exclude": "reason"}]
             (accept / "repos.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+            entries = [dict(r, path="vxc-readthrough", verdict="identical") for r in rows]
+            (accept / "summary.json").write_text(json.dumps({"repos": entries}))
+            (accept / "source.txt").write_text("fixture")
+            (accept / "source.json").write_text(json.dumps({"kind": "workflow-run", "tag": "vxaccept-test"}))
             plan = json.loads(subprocess.run(["bash", str(PLAN), tmp, "", "", "3"], check=True,
+                                             env={"PATH": os.environ["PATH"], "PARITY_DIR": str(accept), "TAG": "vxaccept-test"},
                                              capture_output=True, text=True).stdout)
+            self.assertEqual(plan["repos"][1]["config"], ".golangci.yml")
+            self.assertEqual(plan["preset"], "")
             items = plan["wave"]["c1"]["include"]
             self.assertEqual([(i["r"], i["k"]) for i in items], [
+                ("gohugoio/hugo", "tools"), ("gohugoio/hugo", "aa-golangci"), ("gohugoio/hugo", "aa-vxc"),
                 ("junegunn/fzf", "tools"), ("spf13/cobra", "tools"),
                 ("spf13/cobra", "aa-golangci"), ("spf13/cobra", "aa-vxc")])
-            self.assertEqual(plan["waveSize"], 4)
-            self.assertEqual(plan["aaIncluded"], ["spf13/cobra"])
+            self.assertEqual(plan["waveSize"], 7)
+            self.assertEqual(plan["aaIncluded"], ["gohugoio/hugo", "spf13/cobra"])
+            self.assertEqual(plan["sentinels"], plan["aaIncluded"])
             self.assertEqual(plan["order"]["odd"]["tools"], ["golangci", "vxc"])
             self.assertEqual(plan["order"]["even"]["tools"], ["vxc", "golangci"])
             self.assertEqual(plan["wave"]["c2"]["include"], [])
@@ -142,18 +152,19 @@ class BenchPlan(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             accept = Path(tmp) / "accept"
             accept.mkdir()
-            rows = [{"repo": "spf13/cobra", "commit": "a", "goFiles": 50, "config": ".golangci.yml", "configVersion": "1"}]
+            rows = [{"repo": "spf13/cobra", "commit": "a", "goFiles": 50, "config": ".golangci.yml", "configVersion": "1"},
+                    {"repo": "gohugoio/hugo", "commit": "h"}]
             (accept / "repos.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
             plan = json.loads(subprocess.run(["bash", str(PLAN), tmp, "", "", "3", "staticcheck"], check=True,
-                                             capture_output=True, text=True).stdout)
+                                             env={"PATH": os.environ["PATH"]}, capture_output=True, text=True).stdout)
             self.assertEqual([(i["r"], i["k"]) for i in plan["wave"]["c1"]["include"]], [
+                ("gohugoio/hugo", "tools"), ("gohugoio/hugo", "aa-golangci"), ("gohugoio/hugo", "aa-vxc"), ("gohugoio/hugo", "aa-staticcheck"),
                 ("spf13/cobra", "tools"), ("spf13/cobra", "aa-golangci"), ("spf13/cobra", "aa-vxc"), ("spf13/cobra", "aa-staticcheck")])
             self.assertEqual((plan["preset"], plan["standaloneSide"]), ("staticcheck", "staticcheck"))
-            self.assertEqual((plan["repos"][0]["config"], plan["repos"][0]["configVersion"]), ("preset:staticcheck", "2"))
-            plain = json.loads(subprocess.run(["bash", str(PLAN), tmp, "", "", "3"], check=True,
-                                              capture_output=True, text=True).stdout)
-            self.assertEqual(plain["repos"][0]["config"], ".golangci.yml")
-            self.assertEqual(plain["preset"], "")
+            self.assertEqual((plan["repos"][1]["config"], plan["repos"][1]["configVersion"]), ("preset:staticcheck", "2"))
+            self.assertEqual(plan["excluded"], [])
+            self.assertIsNone(plan["paritySource"])
+            self.assertFalse(plan["prefilterParity"])
             bad = subprocess.run(["bash", str(PLAN), tmp, "", "", "3", "nope"], capture_output=True, text=True)
             self.assertEqual(bad.returncode, 1)
 

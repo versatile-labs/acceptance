@@ -268,6 +268,19 @@ class StoredReuse(unittest.TestCase):
             self.jobs = rows
             self.assertIn("unique matching vxc record", str(self.report()["problems"]))
 
+    def test_own_config_uses_readthrough_even_when_migration_passes(self):
+        self.job()
+        (self.root / "all-records.json").write_text(json.dumps(self.jobs))
+        parity = self.root / "summary.json"
+        parity.write_text(json.dumps({"repos": [
+            {"repo": "spf13/cobra", "path": "vxc-readthrough", "verdict": "known"},
+            {"repo": "spf13/cobra", "path": "vxc-migrate", "verdict": "identical"},
+        ]}))
+        self.run_cli("report", self.root, self.root, "--plan", self.plan, "--root", self.root, "--parity", parity)
+        row = json.loads((self.root / "bench-stored.json").read_text())["repos"][0]
+        self.assertIn("wave 1: parity verdict is known", row["problems"])
+        self.assertNotIn("cold", row)
+
     def test_each_wave_is_compared_with_its_own_machine(self):
         self.store([measured(record("golangci", i, 30.0, machine=XEON)) for i in (7, 8)])
         self.job(1, EPYC, 2.0)

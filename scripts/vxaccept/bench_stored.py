@@ -25,6 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import baseline_lookup as look  # noqa: E402
+from bench_parity import readthrough_entries
 
 PHASES = look.PHASES
 MIN_JOBS = 3
@@ -111,7 +112,7 @@ def parity_map(args, pins):
     if not args.parity:
         return {}
     summary = json.loads(Path(args.parity).read_text())
-    return {e["repo"]: e for e in summary.get("repos") or [] if e.get("path") == "vxc-readthrough"}
+    return readthrough_entries(summary)
 
 
 def wave_problems(agg, rec, ref, p_entry):

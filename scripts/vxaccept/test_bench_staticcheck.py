@@ -66,11 +66,12 @@ class StaticcheckSummary(unittest.TestCase):
                     for slot, scale in (("main", 1.0), ("aa", 1.02)):
                         write(root, f"r{run}-{repo[0]}-aa-{tool}-{slot}", record(tool, repo, run, aa_job, "aa", slot, scale, [GL_ROW]), [GL_ROW])
 
-    def summarize(self, records, comparable=("a/one", "b/two")):
+    def summarize(self, records, comparable=("a/one", "b/two"), sentinels=("a/one", "b/two")):
         aggregate = Path(records) / "agg.json"
         aggregate.write_text(json.dumps({
             "meta": {"tag": "vxaccept-test", "vxcCommit": "0" * 40, "runsRequested": 3, "golangciVersion": "golangci-lint 2.15.0"},
-            "repos": [{"repo": r, "goFiles": 10, "comparable": r in comparable, "reason": "" if r in comparable else "x differs"}
+            "aa": {"repos": {name: {} for name in sentinels}},
+            "repos": [{"repo": r, "commit": "c", "goFiles": 10, "comparable": r in comparable, "reason": "" if r in comparable else "x differs"}
                       for r in ("a/one", "b/two")]}))
         out = Path(records) / "out"
         import sys
@@ -95,6 +96,18 @@ class StaticcheckSummary(unittest.TestCase):
             self.assertAlmostEqual(band["noise"], 0.05)
             self.assertEqual(band["pairs"], {"staticcheck": 6, "vxc": 6})
             self.assertIn("staticcheck/vxc", report)
+
+    def test_preset_noise_uses_only_the_aggregates_planned_controls_and_waves(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.build(Path(tmp))
+            for tool in ("golangci", "vxc", "staticcheck"):
+                for slot in ("main", "aa"):
+                    write(Path(tmp), f"extra-{slot}", record(tool, "a/one", 4, "extra", "aa", slot, 1, [GL_ROW]), [GL_ROW])
+            summary, _ = self.summarize(tmp, sentinels=("a/one", "c/absent"))
+            for bands in summary["noiseBands"].values():
+                band = bands["cold"]["wall"]
+                self.assertIsNone(band["noise"])
+                self.assertEqual(band["pairs"]["vxc"], 3)
 
     def test_a_ratio_inside_the_band_is_a_tie(self):
         with tempfile.TemporaryDirectory() as tmp:

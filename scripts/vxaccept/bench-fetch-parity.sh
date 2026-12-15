@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Finds and downloads the parity summary.json for a vxaccept-<shortsha> release.
+# Finds and downloads the parity summary.json for a vxaccept-<shortsha> release, checking the tag of each run.
 # Usage: scripts/vxaccept/bench-fetch-parity.sh <owner/repo> <tag> <plan.json> <tools dir> <out dir> [parity_run_id]
-# Writes <out dir>/summary.json and <out dir>/source.txt.
+# Automatic selection requires at least one selected repository with a vxc-readthrough entry.
+# Writes summary.json, source.txt and source.json with the source kind and any verified workflow tag.
 set -euo pipefail
 
 repo=${1:?}
@@ -27,19 +28,34 @@ coverage_of() {
   comm -12 <(printf '%s\n' "$planned_repos") <(printf '%s\n' "$have") | grep -c . || true
 }
 
+run_tag() {
+  jq -er '[.[] | .tag | select(. != null)] | unique | select(length == 1) | .[0]' "$1/runs.json" 2>/dev/null
+}
+
+save_summary() {
+  local file=$1 source=$2 kind=$3 verified_tag=${4:-}
+  cp "$file" "$out/summary.json"
+  printf '%s\n' "$source" >"$out/source.txt"
+  jq -n --arg kind "$kind" --arg tag "$verified_tag" '{kind: $kind, tag: $tag}' >"$out/source.json"
+  rm -rf "$scratch"
+}
+
 if [ -n "$explicit_id" ]; then
+  [[ "$explicit_id" =~ ^[0-9]+$ ]] || { echo "bench-fetch-parity: invalid parity_run_id: $explicit_id" >&2; exit 1; }
   cand="$scratch/run-$explicit_id"
   mkdir -p "$cand"
   gh run download "$explicit_id" -R "$repo" -n vxaccept-results -D "$cand"
   [ -f "$cand/summary.json" ] || { echo "bench-fetch-parity: run $explicit_id has no summary.json" >&2; exit 1; }
-  cp "$cand/summary.json" "$out/summary.json"
-  echo "https://github.com/$repo/actions/runs/$explicit_id" >"$out/source.txt"
-  rm -rf "$scratch"
+  if ! rtag=$(run_tag "$cand") || [ "$rtag" != "$tag" ]; then
+    echo "bench-fetch-parity: run $explicit_id must be for $tag (found ${rtag:-no verifiable tag})" >&2
+    exit 1
+  fi
+  save_summary "$cand/summary.json" "https://github.com/$repo/actions/runs/$explicit_id" workflow-run "$tag"
   echo "bench-fetch-parity: using explicit parity run $explicit_id"
   exit 0
 fi
 
-best_cov=-1
+best_cov=0
 best_file=""
 best_source=""
 
@@ -56,8 +72,7 @@ if [ -n "${GH_TOKEN:-}" ]; then
       rm -rf "$cand"
       continue
     fi
-    rtag=$(jq -r '.[0].tag // ""' "$cand/runs.json" 2>/dev/null || true)
-    if [ "$rtag" != "$tag" ]; then
+    if ! rtag=$(run_tag "$cand") || [ "$rtag" != "$tag" ]; then
       rm -rf "$cand"
       continue
     fi
@@ -75,9 +90,7 @@ if [ -n "${GH_TOKEN:-}" ]; then
 fi
 
 if [ -n "$best_file" ]; then
-  cp "$best_file" "$out/summary.json"
-  echo "$best_source" >"$out/source.txt"
-  rm -rf "$scratch"
+  save_summary "$best_file" "$best_source" workflow-run "$tag"
   echo "bench-fetch-parity: selected $best_source (coverage $best_cov/$planned_n)"
   exit 0
 fi
@@ -93,12 +106,10 @@ for f in $(ls -1r "$tools"/root/vxc/accept/results/*/summary.json 2>/dev/null ||
 done
 
 if [ -n "$best_file" ]; then
-  cp "$best_file" "$out/summary.json"
-  echo "$best_source" >"$out/source.txt"
-  rm -rf "$scratch"
+  save_summary "$best_file" "$best_source" release
   echo "bench-fetch-parity: fallback to $best_source (coverage $best_cov/$planned_n)"
   exit 0
 fi
 
-echo "bench-fetch-parity: no parity summary found for $tag" >&2
+echo "bench-fetch-parity: no parity summary found for $tag; run parity for $tag" >&2
 exit 1

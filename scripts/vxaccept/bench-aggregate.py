@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
 """Aggregates vxaccept-bench per-job records into bench-summary.json and bench-report.md.
 
+Writes all-records.json for imports and paired-golangci.json for reruns. Reruns use individual
+qualified pairs even when there are too few waves for a repository verdict.
+
 Fairness rules enforced:
 - Same work: a cell counts only if the parity run (vxc-readthrough) had verdict == "identical"
   (no failed sides) AND both tools' measured cold runs match the parity run's lint
   exit code and findings counts. The measured diagnostics must also match across both tools
   and across runs, without applying parity waivers. The archived workload and edit must be
   constant across all pairs in a cohort, including controls. Typecheck failures and audited
-  rule selection mismatches are not comparable.
+  rule selection mismatches are not comparable. The plan and the report share the parity
+  checks, including the v1 configuration gate.
 - Same job: a pair is the two records of one job (same jobId), so both sides ran on one runner,
   in the counterbalanced order of the plan (golangci or main first on odd waves). Partners must
   also match on pin, configuration, environment, runner hardware, image, toolchain and
   measurement mode. Pairs from different CPU models may be combined, because every ratio is
   taken inside one machine; the CPU model of each pair is recorded.
 - Noise: each cohort (toolchain, vCPUs, GOMAXPROCS, measurement mode), phase and execution mode
-  needs A/A evidence from at least two repositories per tool, from same-job A/A pairs.
+  needs same-job A/A pairs from at least two planned sentinels per tool.
   There is no directional verdict without the matching band.
 - Memory: the metric is the peak of the whole process tree (cgroup v2 memory.peak, page cache
   included); the largest single-process RSS from `time -v` is kept next to it.
@@ -37,11 +41,13 @@ import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bench_parity import MIN_AA_REPOS, parity_reason, parity_rule_selection_reason, readthrough_entries
+
 
 NOISE_FLOOR = 0.05
 MIN_RUNS = 3
 MIN_AA_PAIRS = 3
-MIN_AA_REPOS = 2
 EXPECTED_VCPUS = 4
 METRICS = ("wall", "cpu", "mem")
 PHASES = ("cold", "edit", "noop")
@@ -131,42 +137,10 @@ def read_peer_trace(record, directory):
     return problems
 
 
-def parity_typecheck_reason(entry):
-    for side in ("golangci", "vxc"):
-        totals = entry.get(side) or {}
-        if "typecheckFindings" not in totals:
-            # Legacy parity summaries still require offline package preflight
-            # and the raw per-phase typecheck veto below.
-            continue
-        n = totals["typecheckFindings"]
-        if type(n) is not int or n < 0:
-            return f"invalid acceptance typecheck count on {side}"
-        if n:
-            return f"acceptance reported typecheck diagnostics on {side} ({n})"
-    return ""
-
-
-def parity_rule_selection_reason(entry):
-    if "ruleSelectionVeto" not in entry:
-        return ""
-    reason = entry["ruleSelectionVeto"]
-    if not isinstance(reason, str) or not reason.strip():
-        return "invalid rule selection veto in the acceptance evidence"
-    return f"rule selection mismatch: {reason.strip()}"
-
-
 def check_record_same_work(rec, parity_entry):
     """Returns (ok, reason_str)."""
     tool = rec["tool"]
-    if parity_entry is None:
-        return False, "repository missing from parity summary"
-    if parity_entry.get("failed"):
-        return False, f"parity run failed: {', '.join(parity_entry['failed'])}"
-    if reason := parity_typecheck_reason(parity_entry):
-        return False, reason
-    if parity_entry.get("verdict") != "identical":
-        return False, f"parity verdict is {parity_entry.get('verdict')}"
-    if reason := parity_rule_selection_reason(parity_entry):
+    if reason := parity_reason(parity_entry, rec):
         return False, reason
 
     p_side = parity_entry.get("golangci" if tool == "golangci" else "vxc") or {}
@@ -186,8 +160,6 @@ def check_record_same_work(rec, parity_entry):
         return False, rec["workloadProblem"]
     if rec.get("releaseProblem"):
         return False, rec["releaseProblem"]
-    if parity_entry.get("commit") and parity_entry["commit"] != rec.get("commit"):
-        return False, "record does not match the acceptance commit"
     for phase_name in PHASES:
         ph = rec.get(phase_name) or {}
         if ph.get("status") != "ok":
@@ -437,13 +409,43 @@ def compute_phase_block(gl_recs, vx_recs, phase, bands):
             "noiseBand": noise_for_phase, "cohort": band_details(cohort)}
 
 
-def compute_aa(records, parity_map, planned_runs):
-    records = [r for r in records if r.get("jobKind") == "aa"]
-    aa_repos = sorted({r["repo"] for r in records if r.get("slot") == "aa"})
+def planned_controls(records, plan, preset):
+    """Match A/A slots to the planned sentinel, tool and wave, including standalone preset jobs."""
+    planned_runs = plan["runs"]
+    pins = {r["repo"]: r["commit"] for r in plan["repos"]}
+    sentinels = plan.get("sentinels")
+    if sentinels is None:
+        sentinels = plan.get("aaIncluded", [])
+    aa_repos = sorted(set(sentinels) & pins.keys())
+    tools = ["golangci", "vxc"] + ([preset] if preset else [])
+    expected = {(repo, tool, run): set() for repo in aa_repos for tool in tools for run in range(1, planned_runs + 1)}
+    controls = defaultdict(list)
+    exclusions = []
+    for r in records:
+        key = r["repo"], r["tool"], r["run"]
+        slot = r.get("slot")
+        if key not in expected or slot not in ("main", "aa"):
+            exclusions.append({"repo": r["repo"], "tool": r["tool"], "run": r["run"], "slot": slot,
+                               "reason": "unexpected A/A control outside the plan"})
+            continue
+        if pins[r["repo"]] != r.get("commit") or cpu_key(r)[1] != EXPECTED_VCPUS:
+            continue
+        expected[key].add(slot)
+        controls[r["repo"], r["tool"]].append(r)
+    for (repo, tool, run), slots in expected.items():
+        if missing := {"main", "aa"} - slots:
+            exclusions.append({"repo": repo, "tool": tool, "run": run, "slot": ", ".join(sorted(missing)),
+                               "reason": "missing A/A control for the planned pin and vCPU count"})
+    return aa_repos, controls, exclusions
+
+
+def compute_aa(records, parity_map, plan, preset):
+    planned_runs = plan["runs"]
+    aa_repos, controls, exclusions = planned_controls(records, plan, preset)
     result = {
         "repos": {},
         "noiseBand": {ph: {m: None for m in METRICS} for ph in PHASES},
-        "excludedJobs": [],
+        "excludedJobs": exclusions,
     }
     dev_buckets = defaultdict(lambda: defaultdict(list))
     fields = (("wall", "wallS"), ("cpu", "cpuS"), ("mem", "memMiB"))
@@ -452,7 +454,7 @@ def compute_aa(records, parity_map, planned_runs):
         repo_parity = parity_map.get(aa_repo)
         result["repos"][aa_repo] = {"tools": {}}
         for tool in ("golangci", "vxc"):
-            t_recs = [r for r in records if r["repo"] == aa_repo and r["tool"] == tool]
+            t_recs = controls[aa_repo, tool]
             main_ok, aa_ok = [], []
             excluded = []
             for r in t_recs:
@@ -614,16 +616,17 @@ def summarize_failures(failures):
     return out
 
 
-def summarize_overall(repo_entries):
+def summarize_overall(repo_entries, excluded=0):
     comp = [r for r in repo_entries if r["comparable"]]
 
     def kind_count(kind):
         return sum(1 for r in repo_entries if not r["comparable"] and r.get("notComparableKind") == kind)
 
     out = {
-        "totalRepos": len(repo_entries),
+        "totalRepos": len(repo_entries) + excluded,
         "comparableRepos": len(comp),
-        "notComparableRepos": len(repo_entries) - len(comp),
+        "notComparableRepos": len(repo_entries) - len(comp) + excluded,
+        "excludedBeforeWavesRepos": excluded,
         "cpuMismatchRepos": kind_count("cpu-mismatch"),
         "sameWorkMismatchRepos": kind_count("same-work"),
         "missingRepos": kind_count("missing"),
@@ -768,6 +771,13 @@ def render_markdown(summary, max_excluded_rows=None):
     else:
         lines.append("Noise band not measured: no A/A repository was included in this run.")
     lines.append("")
+    if aa["excludedJobs"]:
+        lines.extend(["### Missing or excluded A/A controls", "",
+                      "| Repository | Tool | Wave | Slot | Reason |", "| --- | --- | --- | --- | --- |"])
+        for job in aa["excludedJobs"]:
+            reason = " ".join(job["reason"].splitlines()).replace("|", "/")
+            lines.append(f"| {job['repo']} | {job['tool']} | {job['run']} | {job['slot']} | {reason} |")
+        lines.append("")
 
     tf = summary["toolFailures"]
     lines.append("## Tool failures")
@@ -802,7 +812,7 @@ def render_markdown(summary, max_excluded_rows=None):
     lines.append("")
     lines.append(
         f"Comparable repositories: **{ov['comparableRepos']} / {ov['totalRepos']}** "
-        f"(not comparable: {ov['notComparableRepos']} — tool failed: {ov['toolFailedRepos']}, "
+        f"(not comparable: {ov['notComparableRepos']} — excluded before the waves: {ov.get('excludedBeforeWavesRepos', 0)}, tool failed: {ov['toolFailedRepos']}, "
         f"same-work: {ov['sameWorkMismatchRepos']}, machine or toolchain mismatch inside a job: {ov['cpuMismatchRepos']}, "
         f"not paired in one job: {ov['unpairedRepos']}, "
         f"fewer than {MIN_RUNS} valid runs: {ov['tooFewRunsRepos']}, missing: {ov['missingRepos']}). "
@@ -893,6 +903,14 @@ def render_markdown(summary, max_excluded_rows=None):
             )
         lines.append("")
 
+    if excluded := summary.get("excluded"):
+        lines.extend([f"## Excluded before the waves ({len(excluded)})", "",
+                      "| Repository | Reason |", "| --- | --- |"])
+        for item in excluded:
+            reason = " ".join(item["reason"].splitlines()).replace("|", "/")
+            lines.append(f"| {item['repo']} | {reason} |")
+        lines.append("")
+
     # Not comparable repos
     nc = summary["notComparableRepos"]
     if nc:
@@ -953,6 +971,7 @@ def main():
                                   "findings on every measured run (a difference makes the repository not comparable)")
     elif args.parity:
         parity = load_json(args.parity)
+        args.parity_source = plan.get("paritySource") or args.parity_source
     else:
         ap.error("--parity is required without --preset")
     asset_seeds = {row["repo"]: row["assetsManifestSha256"] for row in plan["repos"]
@@ -960,10 +979,7 @@ def main():
     if any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in asset_seeds.values()):
         raise ValueError("invalid asset digest in frozen plan")
 
-    parity_map = {}
-    for entry in parity.get("repos") or []:
-        if entry.get("path") == "vxc-readthrough":
-            parity_map[entry["repo"]] = entry
+    parity_map = readthrough_entries(parity)
 
     record_paths = sorted(glob.glob(os.path.join(args.records, "**", "record.json"), recursive=True))
     records = []
@@ -986,6 +1002,8 @@ def main():
     with open(os.path.join(args.out, "all-records.json"), "w", encoding="utf-8") as f:
         json.dump(records, f, indent=2)
         f.write("\n")
+
+    aa_records = [r for r in records if r.get("jobKind") == "aa"]
 
     vcpu_excluded = []
     excluded_jobs = set()
@@ -1043,10 +1061,10 @@ def main():
         records = [r for r in records if r.get("tool") in ("golangci", "vxc")]
     all_failures = collect_failures(records)
 
-    # A/A check on gohugoio/hugo
+    # A/A check on the planned sentinels, at their frozen pins
     frozen_pins = {r["repo"]: r["commit"] for r in plan["repos"]}
-    aa, noise_bands = compute_aa([r for r in records if frozen_pins.get(r["repo"]) == r.get("commit")],
-                                 parity_map, plan["runs"])
+    aa, noise_bands = compute_aa([r for r in aa_records if frozen_pins.get(r["repo"]) == r.get("commit")],
+                                 parity_map, plan, args.preset)
 
     # Group main records by repo
     by_repo = defaultdict(lambda: {"golangci": [], "vxc": []})
@@ -1055,6 +1073,7 @@ def main():
             by_repo[r["repo"]][r["tool"]].append(r)
 
     repo_entries = []
+    paired_golangci = []
     global_modal_repo_entries = []
     excluded_cpu_jobs = list(vcpu_excluded)
     not_comparable_repos = []
@@ -1103,25 +1122,7 @@ def main():
             not_comparable_repos.append({"repo": repo, "kind": "tool-failed", "reason": reason})
             continue
 
-        if p_entry is None:
-            reason = "repository missing from parity summary"
-            entry = dict(base, comparable=False, status="not comparable", notComparableKind="same-work", reason=reason,
-                         cpuModel=None, vcpus=None, validRuns={"golangci": 0, "vxc": 0}, excludedRuns=[], **dict.fromkeys(PHASES))
-            repo_entries.append(entry)
-            not_comparable_repos.append({"repo": repo, "kind": "same-work", "reason": reason})
-            continue
-        if p_entry.get("failed"):
-            reason = f"parity run failed: {', '.join(p_entry['failed'])}"
-            entry = dict(base, comparable=False, status="not comparable", notComparableKind="same-work", reason=reason,
-                         cpuModel=None, vcpus=None, validRuns={"golangci": 0, "vxc": 0}, excludedRuns=[], **dict.fromkeys(PHASES))
-            repo_entries.append(entry)
-            not_comparable_repos.append({"repo": repo, "kind": "same-work", "reason": reason})
-            continue
-        reason = parity_typecheck_reason(p_entry)
-        if not reason and p_entry.get("verdict") != "identical":
-            reason = f"parity verdict is {p_entry.get('verdict')}"
-        reason = reason or parity_rule_selection_reason(p_entry)
-        if reason:
+        if reason := parity_reason(p_entry, rp):
             entry = dict(base, comparable=False, status="not comparable", notComparableKind="same-work", reason=reason,
                          cpuModel=None, vcpus=None, validRuns={"golangci": 0, "vxc": 0}, excludedRuns=[], **dict.fromkeys(PHASES))
             repo_entries.append(entry)
@@ -1232,6 +1233,7 @@ def main():
         selected_pairs = groups[cohort]
         models = cpu_models(selected_pairs)
         gl_use, vx_use = (list(seq) for seq in zip(*selected_pairs, strict=True))
+        paired_golangci.extend(gl_use)
         chosen = {id(r) for pair in selected_pairs for r in pair}
         for r in gl_ok + vx_ok:
             if id(r) not in chosen:
@@ -1341,17 +1343,22 @@ def main():
         },
         "aa": aa,
         "toolFailures": summarize_failures(all_failures),
-        "overall": summarize_overall(repo_entries),
+        "overall": summarize_overall(repo_entries, len(plan.get("excluded", []))),
         "globalModalCpuOnly": summarize_overall(global_modal_repo_entries) if global_modal_repo_entries else None,
         "slowerRepos": slower_repos,
         "repos": repo_entries,
         "notComparableRepos": not_comparable_repos,
+        "excluded": plan.get("excluded", []),
         "excludedCpuJobs": excluded_cpu_jobs,
     }
 
     summary_path = os.path.join(args.out, "bench-summary.json")
     with open(summary_path, "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=2)
+        f.write("\n")
+
+    with open(os.path.join(args.out, "paired-golangci.json"), "w", encoding="utf-8") as f:
+        json.dump(paired_golangci, f)
         f.write("\n")
 
     full_md = render_markdown(summary)

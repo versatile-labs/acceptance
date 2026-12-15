@@ -4,9 +4,31 @@
 
 Run: `gh workflow run vxaccept-bench.yml -R versatile-labs/acceptance -f vxc_tag=vxaccept-<shortsha>` (optional `-f config_preset=staticcheck`).
 
+## Planning the waves
+
+The plan applies the release's exclusions and the `repos` and `exclude` regexes first. The selection must include every sentinel. For each repository's own configuration, the plan then checks parity before scheduling any jobs.
+
+- Supply `parity_run_id` to use a specific `vxaccept.yml` run for `vxc_tag`. Otherwise the plan selects the same-tag run covering the most selected repositories among the last 25 completed runs. It skips runs with no `vxc-readthrough` entries for the selection. If none is available, run parity for that tag. Only failure surveys can fall back to summaries bundled in the release, which may measure another vxc commit.
+- With `prefilter_parity=true` (default), each repository needs an identical `vxc-readthrough` verdict with no failed sides, typecheck diagnostics or rule selection veto. Missing or conflicting entries and a missing or mismatched repository commit rule it out. Repositories with a project config must specify `configVersion` 2. The plan and aggregate use the same check.
+- Set `-f prefilter_parity=false` for a failure survey. This schedules all selected repositories. Sentinels must still qualify, and the aggregate still refuses ineligible comparisons. A `config_preset` replaces the original configs, so preset runs skip parity lookup and filtering entirely.
+- Set `sentinels` to at least two distinct, comma-separated `owner/name` values. The default is `gohugoio/hugo,spf13/cobra`. All must be in the selected set. The plan names any unavailable or refused controls and stops so you can choose replacements. Each control measures both tools live and runs each tool twice in a separate A/A job per wave.
+
+For example, to restrict the bench to three repositories covered by a parity run, choose two of them as controls.
+
+```sh
+gh workflow run vxaccept-bench.yml -R versatile-labs/acceptance -f vxc_tag=vxaccept-<shortsha> \
+  -f repos='^(junegunn/fzf|labstack/echo|spf13/cobra)$' -f sentinels=labstack/echo,spf13/cobra
+```
+
+The `vxbench-plan` artifact contains `plan.json` and, for own-config runs, the exact `parity/summary.json` used by the aggregate. The plan records `paritySource`, `paritySourceKind` (`workflow-run` or `release`), `prefilterParity`, `sentinels` and the `repo` and `reason` for each entry in `excluded`. The report lists these exclusions separately from measured repositories.
+
+`reaggregate.sh` requires the frozen summary for plans that record a parity source. An optional parity run ID must match that source. For older plans without a source, the ID selects the parity run to download.
+
+`rc.sh` and `rerun.sh` accept `SENTINELS` and `PREFILTER_PARITY`. A rerun defaults to `PREFILTER_PARITY=false` so it schedules the target alongside the controls. Sentinels must still qualify. Set `PREFILTER_PARITY=true` to apply the workflow's default filter. The rerun compares only the target's live golangci-lint measurements from qualified same-job pairs. Both live times and stored medians must be positive and finite in all three phases. Two waves suffice for this check. A repository verdict still needs three pairs.
+
 ## Inputs and rules
 
-- **Inputs:** `vxc_tag` (required), `repos` (regex, empty = all), `exclude` (regex), `runs` (2 to 5, default 3), `parity_run_id` (optional `vxaccept.yml` run ID to validate findings against; auto-discovered if omitted), `config_preset` (empty, `staticcheck`, `govet` or `revive`, see below), `reuse_golangci` (default on; the A/A repositories always measure both tools), `debug`.
+- The workflow requires `vxc_tag`. In addition to the planning inputs above, it accepts `runs` (2 to 5, default 3), `config_preset` (empty, `staticcheck`, `govet` or `revive`), `reuse_golangci` (default on) and `debug`.
 - **Isolation and caches:** `go mod download` (and any `GOTOOLCHAIN` download) runs identically outside the timing on both sides; the timed runs then use `GOPROXY=off` and a pinned `GOTOOLCHAIN` (`local`, or the exact toolchain already downloaded), so a missing module fails on the spot instead of costing one side network time. An offline package-graph preflight runs outside timing, using a disposable build cache and the pinned config. The cold phase starts with empty build and result caches. The edited phase adds one deterministic Go declaration to a compiled, tracked file. The unchanged phase immediately repeats the edited run on that tool's caches. The archive contains the workload fingerprint and edit identity; a measured command must not change the tree. V2 configs use yq v4 for settings. A v1 configuration needs a separate equivalence gate.
 - **Process tree and delegation:** every timed command runs in its own cgroup v2 scope (`systemd-run --scope`), so memory covers `vxlint` plus the `golangci-lint` it spawns when it delegates. Each timed VXC command uses a scoped executable probe. The record and archived trace count peer invocations and distinguish `run` from version and inventory calls. Native results have zero peer calls. Fallback includes at least one peer lint run and is summarized separately. A probe-only or mixed phase has no ratio.
 - **Tool failures:** a timeout, OOM (from the scope's `memory.events`, not `dmesg`) or crash of one tool is a result: the repository becomes `tool-failed`, and per-tool counts by phase and reason are in the headline of the report.
@@ -15,7 +37,7 @@ Run: `gh workflow run vxaccept-bench.yml -R versatile-labs/acceptance -f vxc_tag
 - **Hardware and noise checks:** pair only records for the same planned wave, repository pin, configuration, toolchain, binary hashes, runner hardware, image and memory mode. The largest cohort is selected by unique pair count, and a tie emits no ratio. Native and fallback use separate A/A noise bands per cohort, phase and metric. A band needs at least three pairs from at least two repositories for each tool. A ratio outside the band is directional only if all its pairs agree.
 - **Historical comparisons.** The first preflight checks the pinned source, directory, configuration and its hash, environment, compiled workload and planned edit before timing starts. The job measures both tools if stored findings disagree within a phase or between edit and noop. The report verifies each wave against the plan and recomputes its median from every matching committed line. Each cold, edit and noop wall ratio has a [range based on the largest observed phase error](baselines.md#reading-the-historical-comparison). The report lists rejected waves with reasons, including preflight failures that left no vxc record. A repository median needs at least three valid stored waves. Every planned wave must pass with native vxc execution, the same workload and matching diagnostics per phase. A non-comparable verdict in the same-job summary also blocks the median, even when all waves reused golangci-lint.
 - **Job counts.** The hardware inventory counts distinct job IDs once across tool and A/A records, including standalone preset controls. The summary lists jobs excluded for vCPU count separately.
-- **Results:** `vxbench-results` holds `bench-summary.json`, `bench-report.md` (also written to the step summary), `all-records.json` and, when golangci-lint came from stored lines, `bench-stored.json`.
+- **Results:** `vxbench-results` holds `bench-summary.json`, `bench-report.md` (also written to the step summary), `all-records.json`, `paired-golangci.json` for reruns and, when golangci-lint came from stored lines, `bench-stored.json`.
 
 ## Staticcheck-only preset (`config_preset: staticcheck`)
 

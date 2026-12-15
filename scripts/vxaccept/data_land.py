@@ -161,6 +161,8 @@ def measurement(rev, path, decode_findings):
 
 def check_coverage(unit, paths, tree):
     decode_findings = None
+    if any("/findings/" in path and path.endswith(".json.gz") for path in paths):
+        subprocess.run(["git", "lfs", "fetch", "origin", unit.head], check=False)
     for path in paths:
         if "/timings/" in path or path.endswith(("/bench-records.jsonl", "/parity.jsonl", "/parity-comparisons.jsonl")):
             compare = covers_rows

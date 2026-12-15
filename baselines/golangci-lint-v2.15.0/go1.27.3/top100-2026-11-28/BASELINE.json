@@ -1,0 +1,9 @@
+{
+  "go": "go1.27.3",
+  "methods": [
+    "vxaccept-bench/record/3"
+  ],
+  "repoSet": "top100-2026-11-28",
+  "sha256": "4c3d751538401771362f3b9ae0be09346b550007bbf21ee473cfa9f1a6a585fb",
+  "tool": "golangci-lint-v2.15.0"
+}

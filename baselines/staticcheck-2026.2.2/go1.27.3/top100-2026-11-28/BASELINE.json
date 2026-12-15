@@ -1,0 +1,9 @@
+{
+  "go": "go1.27.3",
+  "methods": [
+    "vxaccept-bench/record/3"
+  ],
+  "repoSet": "top100-2026-11-28",
+  "sha256": "914eae77daa597cbafba4e1256b17a5d6a4217b5c8ff56f49f814fac1ba30319",
+  "tool": "staticcheck-2026.2.2"
+}

@@ -10,7 +10,7 @@ Methodology (the same as bench-aggregate.py, applied to a third tool):
   A phase is paired only when both runs of the phase finished with status ok.
 - Ratios are other / vxc, so above 1 means vxc used less. A repository's ratio is the median of its same-job pair ratios over the
   waves; at least MIN_PAIRS valid waves are needed.
-- The tie band is the largest deviation seen in A/A pairs (the same tool measured twice in one job) of the two tools being
+- The tie band is the largest deviation seen in planned A/A pairs (the same tool measured twice in one job) of the two tools being
   compared, never below NOISE_FLOOR, and needs MIN_AA_PAIRS pairs from MIN_AA_REPOS repositories for each tool.
   A repository is a tie when its median ratio is inside the band, faster/slower when it is outside and every wave agrees,
   and not assessed otherwise.
@@ -119,14 +119,18 @@ def load_records(root, expected_vcpus):
     return records
 
 
-def index(records):
+def index(records, aggregate):
+    sentinels = aggregate.get("aa", {}).get("repos", {})
+    runs = aggregate["meta"]["runsRequested"]
+    pins = {r["repo"]: r["commit"] for r in aggregate["repos"] if r["repo"] in sentinels}
     tools, aa = defaultdict(dict), defaultdict(lambda: defaultdict(dict))
     for rec in records:
         if rec.get("setupError") or not rec.get("jobId"):
             continue
         if rec.get("jobKind") == "tools" and rec.get("slot") == "main":
             tools[rec["repo"], rec["run"]][rec["tool"]] = rec
-        elif rec.get("jobKind") == "aa":
+        elif (rec.get("jobKind") == "aa" and rec["repo"] in pins
+              and rec.get("commit") == pins[rec["repo"]] and 1 <= rec["run"] <= runs):
             aa[rec["repo"], rec["tool"]][rec["run"]][rec["slot"]] = rec
     return tools, aa
 
@@ -361,7 +365,7 @@ def main():
     comparable_gl = {r["repo"]: bool(r.get("comparable")) for r in aggregate.get("repos", [])}
     reasons_gl = {r["repo"]: r.get("reason", "") for r in aggregate.get("repos", [])}
     records = load_records(args.records, args.expected_vcpus)
-    tools_index, aa = index(records)
+    tools_index, aa = index(records, aggregate)
     devs = noise_bands(aa)
     bands = {f"{o}/vxc": {ph: {m: band_for(devs, (o, "vxc"), ph, m) for m in METRICS} for ph in PHASES} for o, _ in PAIRS}
 

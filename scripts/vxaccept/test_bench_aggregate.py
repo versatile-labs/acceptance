@@ -62,10 +62,11 @@ def record(repo, tool, run, slot="main", wall=10.0, mem=100.0, vcpus=4, warm=Non
 
 def parity_entry(repo):
     side = {"findings": 3, "formatterFindings": 0, "lintExit": 1}
-    return {"repo": repo, "path": "vxc-readthrough", "verdict": "identical", "failed": [], "golangci": side, "vxc": side}
+    return {"repo": repo, "commit": "c", "path": "vxc-readthrough", "verdict": "identical",
+            "failed": [], "golangci": side, "vxc": side}
 
 
-def run_agg(records, repos, parity=None, *, runs=3, damage_trace=False, damage_findings=False, preset=""):
+def run_agg(records, repos, parity=None, *, plan=None, runs=3, damage_trace=False, damage_findings=False, out=None, preset=""):
     tmp = tempfile.mkdtemp()
     rec_dir = os.path.join(tmp, "records")
     for i, r in enumerate(records):
@@ -99,14 +100,16 @@ def run_agg(records, repos, parity=None, *, runs=3, damage_trace=False, damage_f
                         if damage_trace and r["run"] == 2:
                             trace.write("other\n")
         dump(r, os.path.join(d, "record.json"))
-    plan = {"runs": runs, "preset": preset, "repos": [{"repo": r, "slug": r.replace("/", "__"), "commit": "c"} for r in repos]}
+    plan = plan or {"runs": runs, "preset": preset, "sentinels": sorted({r["repo"] for r in records if r["jobKind"] == "aa"}),
+                    "repos": [{"repo": r, "slug": r.replace("/", "__"), "commit": "c"} for r in repos]}
     dump(plan, os.path.join(tmp, "plan.json"))
     dump({"repos": parity if parity is not None else [parity_entry(r) for r in repos]}, os.path.join(tmp, "parity.json"))
     dump({"tag": "vxaccept-test", "commit": "0" * 40}, os.path.join(tmp, "meta.json"))
-    out = os.path.join(tmp, "out")
+    out = out or os.path.join(tmp, "out")
     subprocess.run(
         [sys.executable, "-I", AGG, "--records", rec_dir, "--plan", os.path.join(tmp, "plan.json"),
-         "--preset", preset, "--parity", os.path.join(tmp, "parity.json"), "--meta", os.path.join(tmp, "meta.json"), "--out", out],
+         "--parity", os.path.join(tmp, "parity.json"), "--meta", os.path.join(tmp, "meta.json"), "--out", out,
+         "--preset", preset],
         check=True, capture_output=True, env={"PATH": os.environ.get("PATH", "")},
     )
     summary = load(os.path.join(out, "bench-summary.json"))
@@ -298,6 +301,48 @@ class BenchAggregate(unittest.TestCase):
         self.assertEqual(summary["overall"]["cold"]["wall"]["vxcFaster"], 0)
         self.assertEqual(summary["overall"]["cold"]["wall"]["notAssessed"], 1)
         self.assertIn("noise band not measured, verdicts not assessed", report.lower())
+
+    def test_unplanned_control_cannot_replace_an_absent_sentinel(self):
+        repos = ["x/first", "x/absent", "x/extra"]
+        records = [r for repo in repos for r in pair(repo, 20, 10, aa=repo != "x/absent")]
+        records = [r for r in records if not (r["jobKind"] == "aa" and r["repo"] == "x/first"
+                                              and r["tool"] == "vxc" and r["run"] == 2)]
+        plan = {"runs": 3, "sentinels": repos[:2], "aaIncluded": repos,
+                "repos": [{"repo": name, "slug": name.replace("/", "__"), "commit": "c"} for name in repos]}
+        summary, report = run_agg(records, repos, plan=plan)
+        aa = summary["aa"]
+        self.assertFalse(aa["assessed"])
+        self.assertEqual(set(aa["repos"]), set(repos[:2]))
+        self.assertEqual(by_repo(summary)["x/extra"]["cold"]["verdict"]["wall"], "not assessed")
+        missing = {(e["repo"], e["tool"], e["run"]) for e in aa["excludedJobs"] if "missing" in e["reason"]}
+        self.assertEqual(missing, {("x/absent", tool, wave) for tool in ("golangci", "vxc") for wave in (1, 2, 3)}
+                         | {("x/first", "vxc", 2)})
+        self.assertTrue(any(e["repo"] == "x/extra" and "unexpected" in e["reason"] for e in aa["excludedJobs"]))
+        self.assertIn("x/first | vxc | 2 |", report)
+        self.assertIn("unexpected A/A control", report)
+        self.assertIn("missing A/A control", report)
+
+    def test_legacy_controls_come_from_aa_included_and_never_from_records(self):
+        repos = ["x/a", "x/b"]
+        records = [r for repo in repos for r in pair(repo, 20, 10, aa=True)]
+        plan = {"runs": 3, "sentinels": None, "aaIncluded": repos,
+                "repos": [{"repo": name, "slug": name.replace("/", "__"), "commit": "c"} for name in repos]}
+        summary, _ = run_agg(records, repos, plan=plan)
+        self.assertTrue(summary["aa"]["assessed"])
+        del plan["aaIncluded"]
+        summary, _ = run_agg(records, repos, plan=plan)
+        self.assertFalse(summary["aa"]["assessed"])
+
+    def test_preset_reports_missing_and_unexpected_standalone_controls(self):
+        repo = "x/control"
+        records = pair(repo, 20, 10, aa=True)
+        for slot in ("main", "aa"):
+            records.append(record(repo, "govet", 1, slot, kind="aa"))
+            records.append(record(repo, "govet", 4, slot, kind="aa"))
+        summary, _ = run_agg(records, [repo], preset="govet")
+        excluded = [e for e in summary["aa"]["excludedJobs"] if e["tool"] == "govet"]
+        self.assertEqual({e["run"] for e in excluded if "missing" in e["reason"]}, {2, 3})
+        self.assertEqual({e["run"] for e in excluded if "unexpected" in e["reason"]}, {4})
 
     def test_missing_memory_does_not_crash_aa(self):
         recs = pair("x/aa", 20.0, 10.0, aa=True) + pair("x/aa2", 20.0, 10.0, aa=True)

@@ -5,7 +5,8 @@
 # Usage: VXC_SRC=<vxc checkout> scripts/vxaccept/rc.sh <vxc commit or ref> [release tag to promote to, e.g. v0.5.0]
 # Env: REF (workflow branch, default main), RUNS (bench waves, default 3), REPOS and EXCLUDE (regexes for both
 #      workflows), REUSE_GOLANGCI (true or false, default true), PRESETS (bench presets after the own-config one,
-#      space-separated, default none), TMPDIR for release.sh (default ~/.cache/vxaccept).
+#      space-separated, default none), SENTINELS (comma-separated owner/name), PREFILTER_PARITY (true or false),
+#      TMPDIR for release.sh (default ~/.cache/vxaccept).
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 rev=${1:?usage: VXC_SRC=<vxc checkout> $0 <vxc commit or ref> [release tag]}
@@ -46,9 +47,12 @@ echo "rc: parity https://github.com/$repo/actions/runs/$parity (waiting)"
 gh run watch "$parity" -R "$repo" --exit-status >/dev/null || echo "rc: parity run $parity did not succeed; the bench compares with what it recorded" >&2
 
 benches=()
+bench_inputs=()
+if [ -n "${SENTINELS:-}" ]; then bench_inputs+=(-f sentinels="$SENTINELS"); fi
+if [ -n "${PREFILTER_PARITY:-}" ]; then bench_inputs+=(-f prefilter_parity="$PREFILTER_PARITY"); fi
 for preset in "" ${PRESETS:-}; do
   b=$(dispatch vxaccept-bench.yml -f vxc_tag="$tag" -f repos="${REPOS:-}" -f exclude="${EXCLUDE:-}" -f runs="${RUNS:-3}" \
-    -f parity_run_id="$parity" -f config_preset="$preset" -f reuse_golangci="${REUSE_GOLANGCI:-true}")
+    -f parity_run_id="$parity" -f config_preset="$preset" -f reuse_golangci="${REUSE_GOLANGCI:-true}" "${bench_inputs[@]}")
   echo "rc: bench ${preset:-own config} https://github.com/$repo/actions/runs/$b"
   benches+=("$b")
 done

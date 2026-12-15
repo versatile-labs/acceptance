@@ -79,6 +79,7 @@ lookup_golangci() {
     return
   fi
   python3 "$reuse_script" lookup "$inputs" "$repo" --commit "$pin" --tools "$tools" --cell "$out" \
+    --native "$native" --audit-seed "${GITHUB_RUN_ID:-local}" \
     --mode "$PARITY_REUSE" --audit-pct "${PARITY_REUSE_AUDIT_PCT:-10}" --stored "$1"
 }
 
@@ -96,6 +97,10 @@ cmd_side() {
   local json="$ACCEPT_CACHE/out/$slug/$s.json"
   rm -f "$json" "$out/out/$s.json" "$out/sides/$s.status.json"
   local lookup="" action="" reuse_script stored="$json.stored" note=""
+  local native=""
+  if [ "$s" = golangci ]; then
+    native=$(python3 "$(dirname "${BASH_SOURCE[0]}")/native.py") || native=""
+  fi
   if [[ "$s" == golangci && ( ${PARITY_REUSE:-} == on || ${PARITY_REUSE:-} == verify ) ]]; then
     reuse_script="$(dirname "${BASH_SOURCE[0]}")/parity_reuse.py"
     lookup=$(lookup_golangci "$stored") || lookup='{"status":"miss","reason":"lookup failed"}'
@@ -166,9 +171,12 @@ cmd_side() {
     metrics=$(jq -ec '{cpuMs: ([.steps[]?.cpuMs // 0] | add // 0), peakRssKiB: ([.steps[]? | (.treeRssKiB // .maxRssKiB // 0)] | max // 0),
       findings: (.lint.findings | length), formatterFindings: (.lint.formatterFindings | length), fmtChanged: (.fmt.changed | length), lintExit: .lint.exit}' "$json") || metrics='{}'
   fi
-  local ci
+  local ci next
   ci=$(jq -nc --arg side "$s" --argjson exit "$code" --arg class "$class" --arg reason "$reason" --argjson wall "$wall" \
     --argjson budget "$cap" --argjson m "$metrics" '{side: $side, exit: $exit, class: $class, reason: $reason, wallS: $wall, budgetMin: $budget} + $m')
+  if [ "$s" = golangci ] && next=$(jq -ec --arg native "$native" '. + {native: $native}' <<<"$ci"); then
+    ci=$next
+  fi
   if [ -n "$lookup" ]; then
     local verification='{}'
     if [ "$action" = verify ] || [ "$action" = audit ]; then
@@ -182,11 +190,16 @@ cmd_side() {
         note="**Error** $note"
       fi
     fi
-    ci=$(jq -c --argjson lookup "$lookup" --argjson verification "$verification" \
-      '. + {lookup: $lookup} + $verification + (if $lookup.action == "audit" then {audited:true} else {} end)' <<<"$ci")
+    if next=$(jq -ec --argjson lookup "$lookup" --argjson verification "$verification" \
+      '. + {lookup: $lookup} + $verification + (if $lookup.action == "audit" then {audited:true} else {} end)' <<<"$ci"); then
+      ci=$next
+    fi
   fi
   echo "$ci" | jq . >"$out/sides/$s.status.json"
-  if [ -f "$json" ]; then jq --argjson ci "$ci" '. + {ci: $ci}' "$json" >"$out/out/$s.json"; fi
+  if [ -f "$json" ]; then
+    jq --argjson ci "$ci" '. + {ci: $ci}
+      | if .side == "golangci" and (.lint | has("presets") | not) then .lint.presets = [] else . end' "$json" >"$out/out/$s.json"
+  fi
 
   {
     echo "#### $s: $class"

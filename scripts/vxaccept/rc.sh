@@ -6,6 +6,7 @@
 # Env: REF (workflow branch, default main), RUNS (bench waves, default 3), REPOS and EXCLUDE (regexes for both
 #      workflows), REUSE_GOLANGCI (true or false, default true), PRESETS (bench presets after the own-config one,
 #      space-separated, default none), SENTINELS (comma-separated owner/name), PREFILTER_PARITY (true or false),
+#      PARITY_REUSE (off, verify or on), PARITY_REUSE_AUDIT_PCT (integer 0 through 100),
 #      TMPDIR for release.sh (default ~/.cache/vxaccept).
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -14,6 +15,11 @@ release_tag=${2:-}
 src=${VXC_SRC:?set VXC_SRC to a vxc git checkout that has the commit}
 repo=versatile-labs/acceptance
 ref=${REF:-main}
+
+if [[ -n ${PARITY_REUSE_AUDIT_PCT:-} && ! $PARITY_REUSE_AUDIT_PCT =~ ^([0-9]|[1-9][0-9]|100)$ ]]; then
+  echo "rc: PARITY_REUSE_AUDIT_PCT must be an integer from 0 through 100" >&2
+  exit 2
+fi
 
 git -C "$src" fetch -q origin
 commit=$(git -C "$src" rev-parse --verify "$rev^{commit}")

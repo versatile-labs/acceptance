@@ -1,14 +1,15 @@
-"""Exercise cell lookup, comparison, verification and import with an offline tools directory."""
 import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
+import unittest
+from unittest import mock
 
 import baseline_import as baseline
 import parity_reuse as reuse
-from test_parity_reuse import HARNESS, HERE, META, PRODUCER, ParityFixture, side
+from test_parity_reuse import HARNESS, HERE, META, PRODUCER, ParityFixture, side, step
 
 
 class ParityCell(ParityFixture):
@@ -17,24 +18,25 @@ class ParityCell(ParityFixture):
         self.tools = self.root / "tools"
         self.scripts = self.root / "scripts/vxaccept"
         self.scripts.mkdir(parents=True)
-        for name in ("parity_reuse.py", "cell.sh", "baseline_import.py"):
+        for name in ("parity_reuse.py", "cell.sh", "baseline_import.py", "native.py"):
             shutil.copy(HERE / name, self.scripts)
-        self.live = dict(side(), steps=[{"name": "lint", "exit": 1, "wallMs": 4300}])
+        self.live = dict(side(), steps=[step("lint", 1)])
         self.repo = self.live["repo"]
         self.live["inputs"].update(commit="abc", mode="golangci")
         self.folder = self.cell(self.live)
         self.side_path = self.folder / "out/golangci.json"
         self.side_path.unlink()
+        self.path = self.findings / "owner__repo.json.gz"
         self.store(self.live)
         self.prov = self.findings / "owner__repo.provenance.json"
         self.provenance = {"repo": self.repo, "run": 10, "harness": HARNESS, "producer": PRODUCER}
-        baseline.write_json(self.prov, self.provenance)
         baseline.write_json(self.tools / "META.json", META)
         baseline.write_lines(self.tools / "root/vxc/accept/repos.jsonl", [{"repo": self.repo, "commit": "abc"}])
         self.binary = self.tools / "vxaccept"
         self.binary.write_text("""#!/bin/bash
 set -eu
 echo "$1 ${ACCEPT_SIDE:-}" >> "$TOOLS/calls"
+if [[ -n ${REAL_REPLAY:-} && ( $1 == all || $1 == compare ) ]]; then exec "$VXACCEPT_BIN" "$@"; fi
 case "$1" in
   inputs|side)
     test "$2" = -root && test "$3" = "$TOOLS/root/vxc" && test "$4" = owner/repo || exit 3
@@ -55,12 +57,17 @@ esac
 """)
         self.binary.chmod(0o755)
         for name, command in (("golangci-lint", 'echo "golangci-lint $1" >> "$TOOLS/calls"'),
-                              ("sudo", "exit 1"), ("sleep", "exit 0")):
+                              ("dpkg-query", "echo \"ii |libc6 amd64 1\""), ("sudo", "exit 1"), ("sleep", "exit 0")):
             path = self.tools / name
             path.write_text("#!/bin/sh\n" + command + "\n")
             path.chmod(0o755)
         self.harness = hashlib.sha256(self.binary.read_bytes()).hexdigest()
-        (self.tools / "SHA256SUMS").write_text(f"{self.harness}  vxaccept\n")
+        meta_hash = hashlib.sha256((self.tools / "META.json").read_bytes()).hexdigest()
+        (self.tools / "SHA256SUMS").write_text(f"{self.harness}  vxaccept\n{meta_hash}  META.json\n")
+        self.native = subprocess.check_output([sys.executable, HERE / "native.py"], text=True,
+                                              env=dict(os.environ, PATH=f"{self.tools}:{os.environ['PATH']}")).strip()
+        self.provenance.update(native=self.native, verified=[{"run": 11, "producer": PRODUCER, "native": self.native}])
+        baseline.write_json(self.prov, self.provenance)
         self.live["inputs"].update(harness=self.harness, digest="new salt")
         self.cache = self.root / "cache"
         self.env = dict(os.environ, TOOLS=str(self.tools), TAG=META["tag"], OUT=str(self.folder.parent),
@@ -73,7 +80,7 @@ esac
         baseline.write_json(inputs, self.live["inputs"])
         result = subprocess.run([sys.executable, HERE / "parity_reuse.py", "lookup", inputs, self.repo,
                                  "--commit", "abc", "--root", self.root, "--tools", self.tools, "--cell", self.folder,
-                                 "--stored", self.root / "candidate"], check=True, capture_output=True)
+                                 "--native", self.native, "--stored", self.root / "candidate"], check=True, capture_output=True)
         return json.loads(result.stdout)
 
     def test_lookup_requires_authenticated_release_and_matching_provenance(self):
@@ -92,7 +99,7 @@ esac
     def test_lookup_rejects_ineligible_and_quarantined_and_lists_changed_inputs(self):
         self.live["inputs"].update(configSha256="new", env={}, extra=None)
         self.assertEqual(self.lookup(), reuse.miss("inputs differ: configSha256, env, extra"))
-        self.store(dict(self.live, ci={"class": "timeout"}))
+        self.store(dict(self.live, inputs=dict(self.live["inputs"], harness=HARNESS), ci={"class": "timeout"}))
         self.assertEqual(self.lookup(), reuse.miss("stored not eligible: ci.class is timeout"))
         baseline.write_lines(self.root / "results/other/go/set/runs/2/findings-conflicts.jsonl", [{"repo": self.repo}])
         self.assertEqual(self.lookup(), reuse.miss("quarantined"))
@@ -127,15 +134,16 @@ esac
     def test_reuse_fetches_only_matching_lfs_object_and_preserves_provenance(self):
         path = self.findings / "owner__repo.json.gz"
         self.store(baseline.read_findings(self.root, path), pointer=True)
-        next((self.root / ".git/lfs/objects").glob("*/*/*")).rename(self.tools / "object")
+        obj = next((self.root / ".git/lfs/objects").glob("*/*/*"))
+        obj.rename(self.tools / "object")
         git = self.tools / "git"
-        git.write_text('#!/bin/bash\nset -eu\necho "$*" >> "$TOOLS/calls"\ncp "$TOOLS/object" "${3#--include=}"\n')
+        git.write_text(f'#!/bin/bash\nset -eu\necho "$*" >> "$TOOLS/calls"\ncp "$TOOLS/object" "{obj}"\n')
         git.chmod(0o755)
         status = self.golangci()
         self.assertEqual(status["reused"], self.source)
         self.assertNotIn("wallS", status)
         self.assertEqual(self.calls.read_text().splitlines(),
-                         ["inputs golangci", f"lfs pull --include={path.relative_to(self.root)}"])
+                         ["inputs golangci", f"lfs fetch --include={path.relative_to(self.root)} --exclude="])
         self.assertEqual(self.side_path.read_bytes(), (self.cache / "out/owner__repo/golangci.json").read_bytes())
         self.assertIn("reused from run 10", self.summary.read_text())
         self.shadow("--tools", self.tools)
@@ -175,10 +183,11 @@ esac
         self.assertEqual(status["difference"]["fields"], ["lint.findings"])
         self.assertEqual(self.calls.read_text().count("golangci-lint run"), 2)
         self.assertIn("**Error**", self.summary.read_text())
-        result = self.shadow("--tools", self.tools)
+        result = self.shadow("--tools", self.tools, mode="verify", check=False)
+        self.assertEqual(result.returncode, 1)
         self.assertIn("::error::", result.stdout)
         self.assertIn("lint.findings", (self.out / "report.md").read_text())
-        self.assertEqual(baseline.read_optional(self.out / "reuse-shadow.json")["totals"]["verified"], 1)
+        self.assertEqual(baseline.read_optional(self.out / "reuse-shadow.json")["totals"]["verified"], 0)
         self.import_run(15)
         self.assertEqual(baseline.read_optional(self.prov)["run"], 15)
 
@@ -196,18 +205,18 @@ esac
         for selected in (True, False):
             for index in range(1000):
                 self.live["inputs"]["configSha256"] = str(index)
-                if (int(reuse.key(self.live, PRODUCER), 16) % 100 < 10) == selected:
+                if reuse.audit_selected(reuse.key(self.live, PRODUCER), 10, "local") == selected:
                     break
             stored = dict(self.live, inputs=dict(self.live["inputs"], harness=HARNESS))
             self.store(stored)
             for salt in ("one", "two"):
                 self.live["inputs"]["digest"] = salt
-                status = self.golangci(pct="")
+                status = self.golangci(pct="", GITHUB_RUN_ID="")
                 self.assertEqual(bool(status.get("audited")), selected)
                 self.assertEqual("reused" in status, not selected)
 
     def test_audit_selection_and_failure_quarantine(self):
-        bucket = int(self.source["key"], 16) % 100
+        bucket = int(hashlib.sha256((self.source["key"] + ":local").encode()).hexdigest(), 16) % 100
         for pct in (bucket, bucket + 1, 0, 100, 10):
             self.assertEqual(reuse.audit_selected(self.source["key"], pct), bucket < pct)
         self.assertEqual(self.golangci(pct="100")["verified"], "equal")
@@ -246,3 +255,232 @@ esac
         self.assertEqual(len(comparisons), 2)
         for line in comparisons:
             self.assertEqual(json.loads(line)["golangciSide"], {"stored": self.source})
+
+    def test_native_is_required_recorded_and_imported(self):
+        self.assertRegex(self.native, "^[0-9a-f]{64}$")
+        for value in (None, "f" * 64):
+            prov = dict(self.provenance, native=value)
+            if value is None:
+                del prov["native"]
+            baseline.write_json(self.prov, prov)
+            self.assertEqual(self.golangci()["lookup"], reuse.miss("native"))
+        status = self.golangci(mode="off")
+        self.assertEqual(status["native"], self.native)
+        self.import_run(15)
+        self.assertEqual(baseline.read_optional(self.prov)["native"], self.native)
+        (self.tools / "dpkg-query").write_text("#!/bin/sh\nexit 1\n")
+        status = self.golangci()
+        self.assertEqual(status["native"], "")
+        self.assertEqual(status["lookup"], reuse.miss("native"))
+
+    def test_on_verifies_until_matching_proof_and_audit_appends_once(self):
+        original = self.path.read_bytes()
+        proof = self.provenance["verified"][0]
+        for entries in ([], [dict(proof, native="bad")], [dict(proof, producer="bad")], [dict(proof, run=0)]):
+            baseline.write_json(self.prov, dict(self.provenance, verified=entries))
+            status = self.golangci(pct="100")
+            self.assertEqual(status["lookup"]["action"], "verify")
+            self.assertEqual(status["verified"], "equal")
+        baseline.write_json(self.prov, dict(self.provenance, verified=[]))
+        self.import_run(15)
+        self.import_run(15)
+        self.assertEqual(self.golangci()["reused"], self.source)
+        self.assertTrue(self.golangci(pct="100")["audited"])
+        self.import_run(16)
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(baseline.read_optional(self.prov), dict(self.provenance, verified=[dict(proof, run=r) for r in (15, 16)]))
+
+    def test_empty_presets_survive_live_import_and_verification(self):
+        self.path.unlink()
+        del self.live["lint"]["presets"]
+        self.golangci(mode="off")
+        self.import_run(15)
+        self.assertEqual(baseline.read_findings(self.root, self.path)["lint"]["presets"], [])
+        baseline.write_json(self.producers, {self.harness: {"producer": PRODUCER}})
+        self.assertEqual(self.golangci()["verified"], "equal")
+        self.import_run(16)
+        self.assertEqual(self.golangci()["reused"]["fromRun"], 15)
+
+    def test_changed_destination_cannot_inherit_proof(self):
+        self.golangci(mode="verify")
+        baseline.write_json(self.prov, dict(self.provenance, run=14, verified=[]))
+        self.import_run(15)
+        self.assertFalse(baseline.read_optional(self.prov).get("verified"))
+
+    def test_audit_rotates_by_run(self):
+        def bucket(seed):
+            return int(hashlib.sha256(f"{self.source['key']}:{seed}".encode()).hexdigest(), 16) % 100
+        for selected in (True, False):
+            seed = next(str(n) for n in range(1000) if (bucket(n) < 50) == selected)
+            for _ in range(2):
+                self.assertEqual(bool(self.golangci(pct="50", GITHUB_RUN_ID=seed).get("audited")), selected)
+
+    def test_observed_disagreement_survives_redirected_import(self):
+        self.live["lint"]["findings"].pop()
+        status = self.golangci(pct="100")
+        baseline.import_parity_dir(self.root, self.records, self.out / "report.md", 15, {},
+                                   {"z": {self.repo: "abc"}})
+        conflict = json.loads(next(self.root.glob("results/**/findings-conflicts.jsonl")).read_text())
+        self.assertEqual(conflict["source"], self.source)
+        self.assertEqual(conflict["difference"], status["difference"])
+        self.assertEqual(self.lookup(), reuse.miss("quarantined"))
+
+    def test_errors_and_failed_steps_quarantine_and_preserve_clean_side(self):
+        original = self.path.read_bytes()
+        self.live["lint"]["errors"] = ["missing output"]
+        for run, field in ((15, "lint.hasErrors"), (16, "hasFailedStep")):
+            status = self.golangci(mode="verify")
+            self.assertEqual(status["verified"], "differs")
+            self.assertEqual(status["difference"]["fields"], [field])
+            self.import_run(run)
+            self.assertEqual(self.path.read_bytes(), original)
+            self.assertEqual(reuse.quarantine(self.root / "results"), {self.repo})
+            if run == 15:
+                (self.root / "results").rename(self.root / "previous")
+                del self.live["lint"]["errors"]
+                self.live["steps"][0]["exit"] = 2
+
+    def test_bad_lfs_bytes_and_sizes_miss(self):
+        self.store(baseline.read_findings(self.root, self.path), pointer=True)
+        obj = next((self.root / ".git/lfs/objects").glob("*/*/*"))
+        data = obj.read_bytes()
+        obj.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+        self.assertEqual(self.lookup(), reuse.miss("lfs"))
+        obj.write_bytes(data)
+        self.path.write_text(self.path.read_text().replace(f"size {len(data)}", "size 1"))
+        self.assertEqual(self.lookup(), reuse.miss("lfs"))
+        with self.assertRaises(baseline.ImportError_):
+            self.golangci(mode="off")
+            self.import_run(15)
+
+    def test_smudged_bytes_checked_against_head(self):
+        self.store(baseline.read_findings(self.root, self.path), pointer=True)
+        (self.root / ".git/HEAD").touch()
+        pointer = self.path.read_bytes()
+        self.store(self.live)
+        git = self.tools / "git"
+        git.write_text('#!/bin/sh\necho "$*" >> "$TOOLS/calls"\ncat "$TOOLS/pointer"\n')
+        git.chmod(0o755)
+        (self.tools / "pointer").write_bytes(pointer)
+        self.assertEqual(self.golangci()["lookup"], reuse.miss("lfs"))
+        self.assertIn(f"HEAD:{self.path.relative_to(self.root)}", self.calls.read_text())
+
+    def test_lookup_validates_output_shape_and_typecheck_prefix(self):
+        stored = baseline.read_findings(self.root, self.path)
+        for parent, fields in (("", ["fmt", "steps", "overrides", "tools", "goVersion"]),
+                               ("lint", ["exit", "findings", "formatterFindings", "presets"]),
+                               ("fmt", ["exit", "changed", "diffSha256", "ran"])):
+            for field in fields:
+                for value in (None, {}):
+                    with self.subTest(parent=parent, field=field, value=value):
+                        candidate = json.loads(json.dumps(stored))
+                        target = candidate[parent] if parent else candidate
+                        if value is None:
+                            del target[field]
+                        else:
+                            target[field] = value
+                        self.store(candidate)
+                        self.assertEqual(self.lookup()["status"], "miss")
+        self.store(dict(stored, goVersion="go1.18.0"))
+        self.assertEqual(self.lookup()["status"], "miss")
+        stored["lint"]["findings"][0]["linter"] = "typecheck/compiler"
+        self.store(stored)
+        self.assertIn("typecheck", self.lookup()["reason"])
+
+    def test_invalid_or_contradictory_status_is_local_and_import_fails_cleanly(self):
+        status = self.golangci(pct="100")
+        other = self.cell(side("o/other"))
+        standalone = self.folder / "sides/golangci.status.json"
+        cell = self.folder / "status.json"
+        baseline.write_json(cell, dict(baseline.read_optional(cell), sides={"golangci": status}))
+        for path, value in ((standalone, ""), (standalone, "[]"), (standalone, '{"class":"ok"}'),
+                            (cell, '{"sides":{"golangci":null}}'), (self.side_path, '{"ci":[]}')):
+            original = path.read_bytes()
+            path.write_text(value)
+            result = self.shadow("--tools", self.tools, check=False, mode="on")
+            self.assertEqual(result.returncode, 1)
+            report = baseline.read_optional(self.out / "reuse-shadow.json")
+            self.assertEqual(report["totals"]["verificationErrors"], 1)
+            self.assertEqual(len(report["repos"]), 2)
+            self.assertIn("verificationError", report["repos"][0])
+            path.write_bytes(original)
+        other.rename(self.root / "other")
+        standalone.write_text("{")
+        with mock.patch.object(baseline, "vxc_tags", return_value={}), mock.patch("sys.stderr") as stderr:
+            self.assertEqual(baseline.main(["--root", str(self.root), "--parity-dir", str(self.records), "--run-id", "15"]), 2)
+        self.assertIn("golangci.status.json", str(stderr.write.call_args_list))
+        standalone.unlink()
+        self.side_path.unlink()
+        self.assertEqual(self.shadow(check=False, mode="on").returncode, 1)
+
+    def test_provenance_and_identity_rejected_before_fetch(self):
+        self.store(self.live, pointer=True, missing=True)
+        git = self.tools / "git"
+        git.write_text('#!/bin/sh\necho "$*" >> "$TOOLS/calls"\nexit 1\n')
+        git.chmod(0o755)
+        for change in ({"producer": "f" * 64}, {"run": 0}, {"native": ""}, {}):
+            baseline.write_json(self.prov, dict(self.provenance, **change))
+            if not change:
+                self.live["inputs"]["unidentified"] = ["tool"]
+            self.assertEqual(self.golangci()["lookup"]["status"], "miss")
+        self.assertNotIn("lfs", self.calls.read_text())
+
+    def test_meta_checksum_and_invalid_audit_percent(self):
+        for pct in ("-1", "101", "1.5"):
+            self.assertEqual(self.golangci(pct=pct)["lookup"]["status"], "miss")
+        baseline.write_json(self.tools / "META.json", dict(META, tag="tampered"))
+        self.assertEqual(self.lookup(), reuse.miss("producer unknown"))
+
+    def test_invalid_lookup_output_preserves_live_ci(self):
+        (self.scripts / "parity_reuse.py").write_text('print("bad")\n')
+        self.assertEqual(self.golangci()["class"], "ok")
+
+    def test_reused_side_keeps_asymmetric_failure_visible(self):
+        status = self.golangci()
+        baseline.write_json(self.folder / "status.json",
+                            {"repo": self.repo, "slug": "owner__repo", "infraFailed": True,
+                             "sides": {"golangci": status, "vxc-migrate": {"class": "crash", "reason": "panic"}}})
+        subprocess.run([HERE / "aggregate.sh", self.records, self.plan, self.out], check=True, capture_output=True,
+                       env=dict(self.env, GITHUB_RUN_ID=""))
+        self.assertIn("| owner/repo | ok (reused) | vxc-migrate | crash |", (self.out / "vs-baseline.md").read_text())
+
+    @unittest.skipUnless(os.environ.get("VXACCEPT_BIN"), "set VXACCEPT_BIN to run real vxaccept compare and replay")
+    def test_real_harness_replays_identical_verdicts_counts_failures_and_metadata(self):
+        self.env.update(REAL_REPLAY="1", GITHUB_RUN_ID="", LABEL="replay")
+        for name in ("known-differences.jsonl", "causes.jsonl"):
+            (self.tools / "root/vxc/accept" / name).touch()
+        self.run_cell("side", "vxc-migrate")
+        self.run_cell("side", "vxc-readthrough")
+        migrate = self.folder / "out/vxc-migrate.json"
+        failed = baseline.read_optional(migrate)
+        failed["lint"]["errors"] = ["missing output"]
+        failed["lint"]["findings"][0]["linter"] = "typecheck/compiler"
+        baseline.write_json(migrate, failed)
+
+        def replay():
+            self.run_cell("compare")
+            result = subprocess.run([HERE / "aggregate.sh", self.records, self.plan, self.out],
+                                    env=self.env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            return (baseline.read_optional(self.out / "summary.json"), (self.out / "report.md").read_text(),
+                    [baseline.read_optional(p) for p in sorted(self.folder.glob("out/comparison-*.json"))])
+
+        self.golangci(mode="off")
+        original = replay()
+        summary, _, comparisons = original
+        self.assertEqual(len(comparisons), 2)
+        self.assertEqual(summary["goVersion"], self.live["goVersion"])
+        self.assertEqual(sum(h["failed"] for h in summary["headline"]), 1)
+        self.assertEqual(sum(r["vxc"]["typecheckFindings"] for r in summary["repos"]), 1)
+        self.assertEqual(self.golangci()["reused"], self.source)
+        self.assertEqual(replay(), original)
+        stored = baseline.read_findings(self.root, self.path)
+        self.store({k: v for k, v in stored.items() if k != "fmt"})
+        self.assertEqual(self.golangci()["lookup"]["status"], "miss")
+        self.assertEqual(replay(), original)
+        self.store(stored, pointer=True)
+        obj = next((self.root / ".git/lfs/objects").glob("*/*/*"))
+        stored["lint"]["findings"].pop()
+        obj.write_bytes(baseline.gzip_bytes(json.dumps(stored).encode()))
+        self.assertEqual(self.golangci()["lookup"], reuse.miss("lfs"))
+        self.assertEqual(replay(), original)

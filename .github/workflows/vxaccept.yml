@@ -42,6 +42,12 @@ jobs:
       matrix: ${{ steps.m.outputs.matrix }}
       count: ${{ steps.m.outputs.count }}
     steps:
+      - name: validate parity_reuse_audit_pct
+        run: |
+          if [[ ! $PARITY_REUSE_AUDIT_PCT =~ ^([0-9]|[1-9][0-9]|100)$ ]]; then
+            echo "::error::parity_reuse_audit_pct must be an integer from 0 through 100"
+            exit 2
+          fi
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
@@ -159,7 +165,7 @@ jobs:
           TOOLS: ${{ runner.temp }}/tools
           BASELINE: ${{ inputs.baseline }}
         run: scripts/vxaccept/aggregate.sh records records/vxaccept-plan/matrix.json run-out "$BASELINE"
-      - name: check golangci-lint reuse in shadow mode
+      - name: golangci-lint reuse
         if: ${{ always() && !cancelled() && steps.aggregate.outcome != 'skipped' && hashFiles('run-out/report.md') != '' }}
         run: python3 scripts/vxaccept/parity_reuse.py shadow records run-out
       - uses: actions/upload-artifact@v4

@@ -13,7 +13,7 @@ class CoverageFetchesLfs(unittest.TestCase):
                 mock.patch.object(data_land, "measurement", side_effect=lambda rev, path, decode: calls.append(("read", rev)) or {}), \
                 mock.patch.object(data_land.runpy, "run_path", return_value={"decode_findings": None}):
             data_land.check_coverage(unit, ["baselines/x/findings/o__n.json.gz"], "tree")
-        self.assertEqual(calls[0], ["git", "lfs", "fetch", "origin", "abc123"])
+        self.assertEqual(calls[0], ["git", "lfs", "fetch", "--include=baselines/x/findings/o__n.json.gz", "--exclude=", "origin", "abc123"])
         self.assertEqual(calls[1], ("read", "abc123"))
 
     def test_timings_alone_fetch_nothing(self):

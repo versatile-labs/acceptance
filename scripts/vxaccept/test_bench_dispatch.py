@@ -98,6 +98,13 @@ esac
             self.assertIn("-f prefilter_parity=false", run)
             self.assertIn("-f parity_run_id=1", run)
 
+    def test_rc_rejects_invalid_parity_percent_before_dispatch(self):
+        for value in ("-1", "101", "0.5", "bad"):
+            result = subprocess.run([HERE / "rc.sh", "HEAD"], capture_output=True,
+                                    env=dict(self.env, PARITY_REUSE_AUDIT_PCT=value, RC_LAND="0"))
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(self.log.read_text(), "")
+
     def test_rc_passes_parity_reuse_separately_from_bench(self):
         self.invoke("rc.sh", "HEAD", RC_LAND="0", PARITY_REUSE="on", PARITY_REUSE_AUDIT_PCT="0",
                     REUSE_GOLANGCI="false")

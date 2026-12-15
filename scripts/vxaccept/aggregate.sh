@@ -110,9 +110,8 @@ base="$root/accept/results/$baseline/summary.json"
   jq -r '.[] as $r | ["vxc-readthrough", "vxc-migrate"][] as $p
     | ($r.sides.golangci // {class: "environment", reason: "did not run"}) as $g
     | ($r.sides[$p] // {class: "environment", reason: "did not run"}) as $v
-    | select($g.reused == null)
     | select(($g.class == "ok") != ($v.class == "ok"))
-    | "| \($r.repo) | \($g.class) | \($p) | \($v.class) | \(if $g.class == "ok" then "golangci-lint only" else "vxc only" end) | \((if $g.class == "ok" then $v.reason else $g.reason end) // "" | gsub("\\|"; "/") | .[:200]) |"' "$out/runs.json"
+    | "| \($r.repo) | \(if $g.reused then "ok (reused)" else $g.class end) | \($p) | \($v.class) | \(if $g.class == "ok" then "golangci-lint only" else "vxc only" end) | \((if $g.class == "ok" then $v.reason else $g.reason end) // "" | gsub("\\|"; "/") | .[:200]) |"' "$out/runs.json"
   if [ -f "$base" ]; then
     echo
     echo "## Against local \`$baseline\`"

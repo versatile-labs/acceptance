@@ -2,7 +2,7 @@
 
 Every golangci-lint measurement and every vxc result is committed here, with the run that produced it and the machine it ran on, so a stored measurement can be found, compared and rerun without depending on Actions artifacts (kept 30 days) or the Actions cache (evicted after 7 days unused).
 
-Every `vxaccept` and `vxaccept-bench` run pushes its measurements to a `data/<kind>-<run id>` branch, and the bench measures golangci-lint again only where the same machine has fewer than three stored lines ([How a bench job decides](#how-a-bench-job-decides)). `scripts/vxaccept/rc.sh` measures a vxc commit before its release ([Before a release](#before-a-release)).
+Every `vxaccept` and `vxaccept-bench` run pushes its measurements to a `data/<kind>-<run id>` branch, and eligible bench jobs reuse golangci-lint measurements from at least three distinct jobs ([How a bench job decides](#how-a-bench-job-decides)). `scripts/vxaccept/rc.sh` measures a vxc commit before its release ([Before a release](#before-a-release)).
 
 ## Layout
 
@@ -47,23 +47,35 @@ The image version and the exact kernel are recorded but are not part of the mach
 
 A line is imported only from a run whose aggregate checked it, and only when it passed: schema `vxaccept-bench/record/3`, no `findingsProblems`, `workloadProblem`, `releaseProblem` or `peerTraceProblems`, and not itself a stored reference. A run cancelled before its aggregate is checked by running the same aggregate locally over its job artifacts (`reaggregate.sh`); on run 47586773509, which has both, the local records are identical to the workflow's. A run whose vxaccept tag has no parity summary cannot be checked and is not imported. A parity run whose golangci-lint binary is not recorded is refused, because it cannot be shown to be the stored binary.
 
+For go vet, the importer requires the vet binary SHA-256 and a peer version identifying exactly the effective Go recorded in `goVersion`. It refuses historical rows with missing or conflicting evidence and logs the reason. The tool folder uses the effective Go version, while the next directory still names the runner Go.
+
 ## Findings
 
 golangci-lint's findings do not depend on the machine but do depend on the vxc acceptance harness that ran it: of eight repositories whose stored findings differ between runs, all eight differ in the harness hash (`inputs.harness`), none with the same harness. `BASELINE.json` keeps, per repository, the run and harness of the stored findings (`findings`) and every disagreeing run (`findingsConflicts`); the newest run wins. Reusing stored findings would have to match the harness hash, and that hash changes with every vxc commit, so the parity workflow still runs golangci-lint on every repository; a key that survives commits which do not touch the harness is the next step.
 
 ## How a bench job decides
 
-`vxaccept-bench.yml` has the input `reuse_golangci` (default on). For every repository except the A/A ones (`gohugoio/hugo`, `spf13/cobra`), the job:
+The workflow enables `reuse_golangci` by default. The A/A repositories (`gohugoio/hugo` and `spf13/cobra`) always measure both tools. For other repositories, the job decides during the first side’s offline preflight, before timing any tool. This preserves the planned order on both odd and even waves.
 
-1. Before measuring anything, looks for at least three usable golangci-lint lines of this repository and preset, on this machine (CPU model, vCPUs, RAM, cloud, `GOMAXPROCS`), with this golangci-lint binary (sha256) and this Go, measuring one workload (`bench_stored.py check`).
-2. Found: measures only vxc, in its planned position, then checks that vxc linted the same workload with the same Go and memory accounting as the stored lines and writes `golangci-stored/stored.json` (`bench_stored.py confirm`). A mismatch is reported and that repository gets no comparison.
-3. Not found (a new machine, binary, Go or workload): measures both tools in the job as before; the data branch adds the new lines, so the next run on that machine can reuse them.
+1. `bench_stored.py check <checkout> --record <prepared.json>` checks the repository and preset, machine key, golangci-lint SHA-256, runner and effective Go versions and memory accounting. The workload includes the commit, working directory, configuration name, version and SHA-256, repository environment, compiled workload SHA-256, edit file and edited file SHA-256. The job hashes the planned edit without changing the cold source.
+2. At least three distinct measured jobs must match. Copies of a line count once. Conflicting records for one job and lines without job identity cannot supply a measurement. If the lookup falls short, the job measures both tools and the data branch can add the new lines.
+3. On a match the job skips golangci-lint. After vxc runs, `bench_stored.py confirm` checks the actual workload, machine and toolchain against the exact lines selected. Each line identifies the workflow run, attempt when present, job, wave, tool and repository. The job writes these pointers, the expected identities and confirmation status to `golangci-stored/stored.json`. A stored reference never becomes a measurement.
 
-The report keeps the two kinds apart. The headline counts only same-job pairs, as before; the A/A repositories are sentinels that always measure both tools. A second section, "vxc against stored golangci-lint lines", lists the others with the stored median, the live vxc median and the margin they carry, and marks a speedup inside the margin as a tie. `bench-stored.json` holds the same table.
+### Reading the historical comparison
 
-The margin is measured, not assumed: for run 48100731112, with its own lines left out of the baselines, 53 of its 207 jobs would have reused stored lines; their stored golangci-lint cold median was 2.1% from the golangci-lint the same job measured at the median, within 18.8% for 90% and 29% at most. The report uses 19%. A stored reference is never imported as a measurement.
+The headline counts only same-job pairs. For the separate historical section, `bench_stored.py report` reads the selected lines from the checked-out `baselines/` tree and recomputes their counts, findings identities, medians and spreads. It excludes a wave with a reason if identities change, fewer than three matching jobs remain, or the checked vxc record fails the same-work, native execution or findings checks. Other valid waves remain visible.
 
-The decision is made before any side runs because the aggregate checks that the two sides of a job ran in the planned order; deciding after vxc would break it on odd waves.
+For each phase, the ratio is the stored golangci-lint wall-time median on that wave’s machine divided by the measured vxc wall time. A repository median needs at least three valid, distinct waves. In `bench-stored.json` (schema `vxaccept-bench/stored/2`), each phase has a `waves` list with `ratio` and `range` per wave. The phase itself gets `ratio` and `range` only when the median is available.
+
+With [run 48100731112](https://github.com/versatile-labs/acceptance/actions/runs/48100731112) excluded from the stored data, 53 of its 207 jobs had matches. The absolute relative error was `abs(live golangci-lint / stored median - 1)`. The median cold error was 2.1% and the cold 90th percentile was 18.8%. The report uses the largest observed error for each phase.
+
+| Phase | Largest error | Range for ratio R |
+|---|---|---|
+| Cold | 29% | 0.710 R to 1.290 R |
+| Edit | 32.3% | 0.677 R to 1.323 R |
+| Noop | 36.8% | 0.632 R to 1.368 R |
+
+These ranges describe observed variation. They give no statistical guarantee or directional verdict.
 
 ## Before a release
 

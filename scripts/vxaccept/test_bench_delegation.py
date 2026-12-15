@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Exercise delegation evidence in the actual shell producer without network."""
+"""Exercise the shell producer, toolchain selection and stored reuse without network."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,26 +14,23 @@ BENCH = Path(__file__).with_name("bench.sh").resolve()
 
 
 class BenchDelegation(unittest.TestCase):
-    @unittest.skipUnless(os.access(os.environ.get("VXBENCH_TIME", "/usr/bin/time"), os.X_OK), "requires GNU time")
-    def test_quick_peer_calls_are_counted_and_probes_are_not_fallback(self):
-        with tempfile.TemporaryDirectory(prefix="vx bench ") as tmp:
-            root = Path(tmp)
-            seed = root / "seed"
-            seed.mkdir()
-            self.run_git(seed, "init", "-q")
-            (seed / "main.go").write_text("package fixture\n")
-            (seed / "go.mod").write_text("module example.com/fixture\n\ngo 1.25.0\n")
-            (seed / ".golangci.yaml").write_text('version: "2"\nlinters:\n  enable: [ineffassign]\n')
-            (seed / "vxc.yml").write_text("lint:\n  typed: []\n  rules: {}\n")
-            self.run_git(seed, "add", "main.go", "go.mod", ".golangci.yaml", "vxc.yml")
-            self.run_git(seed, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
-                         "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "fixture")
-            pin = self.run_git(seed, "rev-parse", "HEAD").strip()
-            tools = root / "tools"
-            accept = tools / "root/vxc/accept"
-            accept.mkdir(parents=True)
-            (tools / "META.json").write_text(json.dumps({"commit": "0" * 40}))
-            self.executable(tools / "go", """
+    def fixture(self, root):
+        seed = root / "seed"
+        seed.mkdir()
+        self.run_git(seed, "init", "-q")
+        (seed / "main.go").write_text("package fixture\n")
+        (seed / "go.mod").write_text("module example.com/fixture\n\ngo 1.25.0\n")
+        (seed / ".golangci.yaml").write_text('version: "2"\nlinters:\n  enable: [ineffassign]\n')
+        (seed / "vxc.yml").write_text("lint:\n  typed: []\n  rules: {}\n")
+        self.run_git(seed, "add", "main.go", "go.mod", ".golangci.yaml", "vxc.yml")
+        self.run_git(seed, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
+                     "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "fixture")
+        pin = self.run_git(seed, "rev-parse", "HEAD").strip()
+        tools = root / "tools"
+        accept = tools / "root/vxc/accept"
+        accept.mkdir(parents=True)
+        (tools / "META.json").write_text(json.dumps({"commit": "0" * 40}))
+        self.executable(tools / "go", """
 case "$1 ${2-}" in
   "version ") echo "go version go1.27.3 linux/amd64";;
   "env GOVERSION") echo go1.27.3;;
@@ -42,10 +40,10 @@ case "$1 ${2-}" in
   "list -deps") printf '{"ImportPath":"example.com/fixture","Dir":"%s","GoFiles":["main.go"]}\\n' "$PWD";;
 esac
 """)
-            self.executable(tools / "golangci-lint", 'case "$1" in version|--version) echo "golangci-lint 2.15.0";; esac\n')
-            self.executable(tools / "yq", """printf '%s\n' '{}'
+        self.executable(tools / "golangci-lint", 'case "$1" in version|--version) echo "golangci-lint 2.15.0";; esac\n')
+        self.executable(tools / "yq", """printf '%s\n' '{}'
 """)
-            self.executable(tools / "vxlint", '''
+        self.executable(tools / "vxlint", '''
 case "${FIXTURE_MODE:?}: $* " in
   configured:*" -config .golangci.yaml "*) ;;
   configured:*) echo "missing pinned golangci config" >&2; exit 2;;
@@ -64,9 +62,103 @@ else
 fi
 printf '%s\n' '[]'
 ''')
-            env = dict(os.environ, TOOLS=str(tools), TAG="fixture", RUNNER_LABEL="fixture",
-                       GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0=f"url.{seed.as_uri()}.insteadOf",
-                       GIT_CONFIG_VALUE_0="https://github.com/fixture/test.git")
+        env = dict(os.environ, TOOLS=str(tools), TAG="fixture", RUNNER_LABEL="fixture",
+                   GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0=f"url.{seed.as_uri()}.insteadOf",
+                   GIT_CONFIG_VALUE_0="https://github.com/fixture/test.git")
+        self.executable(tools / "fixture-time", """
+echo "Elapsed (wall clock) time (h:mm:ss or m:ss): 0:01" >"$3"
+shift 3
+exec "$@"
+""")
+        env["VXBENCH_TIME"] = str(tools / "fixture-time")
+        return env, pin, accept
+
+    def test_vet_uses_the_selected_toolchain_for_hash_and_execution(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env, pin, accept = self.fixture(root)
+            tools = Path(env["TOOLS"])
+            selected = root / "selected"
+            (selected / "bin").mkdir(parents=True)
+            self.executable(selected / "vet", 'echo hit >>"$HITS"')
+            self.executable(selected / "bin/go", """
+case "$1 ${2-}" in
+  "version ") echo "go version go1.27.4 linux/amd64";;
+  "env GOVERSION") echo go1.27.4;;
+  "env GOROOT"|"env GOTOOLDIR") echo "$SELECTED";;
+  "tool compile") echo "compile version go1.27.4";;
+  "env -json") echo '{"GOVERSION":"go1.27.4"}';;
+  "list -deps") printf '{"ImportPath":"fixture","Dir":"%s","GoFiles":["main.go"]}' "$PWD";;
+  "vet "*) exec "$SELECTED/vet";;
+esac
+""")
+            self.executable(tools / "go", """
+if [ "${GOTOOLCHAIN:-auto}" != local ]; then exec "$SELECTED/bin/go" "$@"; fi
+case "$1 ${2-}" in
+  "version ") echo "go version go1.27.3 linux/amd64";;
+  "env GOVERSION") echo go1.27.3;;
+  *) exit 1;;
+esac
+""")
+            (accept / "repos.jsonl").write_text(json.dumps({"repo": "fixture/test", "commit": pin}))
+            out = root / "out"
+            env.update(OUT=str(out), WORK_ROOT=str(root / "work"), SELECTED=str(selected), HITS=str(root / "hits"),
+                       BENCH_PRESET="govet", GOTOOLCHAIN="auto")
+            result = subprocess.run(["bash", BENCH, "fixture/test", "govet", "1", "main"], env=env,
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            rec = json.loads((out / "record.json").read_text())
+            self.assertEqual(rec["peerVersion"], "go vet of go version go1.27.4 linux/amd64")
+            self.assertEqual(rec["peerSha256"], hashlib.sha256((selected / "vet").read_bytes()).hexdigest())
+            self.assertEqual((root / "hits").read_text().splitlines(), ["hit"] * 3)
+
+    def test_pair_checks_the_prepared_workload_before_either_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env, pin, accept = self.fixture(root)
+            tools = Path(env["TOOLS"])
+            self.executable(tools / "golangci-lint", """
+if [ "$1" = run ]; then
+  for arg in "$@"; do
+    case "$arg" in --output.json.path=*) echo '{"Issues":[]}' >"${arg#*=}";; esac
+  done
+fi
+""")
+            env.update(BENCH_BASELINES=tmp, BENCH_REUSE="1", FIXTURE_MODE="native", FIXTURE_HITS=str(root / "hits"),
+                       WORK_ROOT=str(root / "work"))
+            repo = {"repo": "fixture/test", "commit": pin, "env": {"GOMAXPROCS": "2"}}
+            (accept / "repos.jsonl").write_text(json.dumps(repo))
+            timings = root / "baselines/golangci-lint-test/go/test/timings"
+            timings.mkdir(parents=True)
+            for wave in range(1, 5):
+                out = root / f"out-{wave}"
+                if wave == 4:
+                    env["FIXTURE_MODE"] = "configured"
+                    repo.update(config=".golangci.yaml", configVersion="2")
+                    (accept / "repos.jsonl").write_text(json.dumps(repo))
+                result = subprocess.run(["bash", BENCH.with_name("bench-pair.sh"), "fixture/test", str(wave), "tools"],
+                                        env=dict(env, OUT=str(out)), capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                live = out / "golangci-main/record.json"
+                stored = out / "golangci-stored/stored.json"
+                self.assertEqual(live.exists(), wave in (1, 4), result.stdout + result.stderr)
+                self.assertEqual(stored.exists(), wave in (2, 3))
+                if wave == 1:
+                    line = json.loads(live.read_text())
+                    lines = [dict(line, run=i, jobId=f"job-{i}", runUrl="https://example/runs/1") for i in (1, 2, 3)]
+                    (timings / "1.jsonl").write_text("".join(json.dumps(r) + "\n" for r in lines))
+                if stored.exists():
+                    self.assertEqual(json.loads(stored.read_text())["status"], "ok")
+                    vx = json.loads((out / "vxc-main/record.json").read_text())
+                    self.assertEqual(vx["jobOrder"], 1 if wave == 2 else 2)
+
+    def test_quick_peer_calls_are_counted_and_probes_are_not_fallback(self):
+        with tempfile.TemporaryDirectory(prefix="vx bench ") as tmp:
+            root = Path(tmp)
+            env, pin, accept = self.fixture(root)
+            timer = os.environ.get("VXBENCH_TIME", "/usr/bin/time")
+            if os.access(timer, os.X_OK):
+                env["VXBENCH_TIME"] = timer
             for mode, counts in (
                 ("native", (0, 0)), ("probe", (1, 0)), ("fallback", (2, 1)),
                 ("configured", (0, 0)), ("writes", None),

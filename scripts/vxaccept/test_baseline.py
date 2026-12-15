@@ -92,6 +92,18 @@ class Import(unittest.TestCase):
         self.assertEqual(sum(counts.values()), 1)
         self.assertEqual(sorted(x["run"] for x in refused), [1, 2, 3])
 
+    def test_vet_needs_the_effective_go_version_and_binary_hash(self):
+        runner = "go version go1.27.3 linux/amd64"
+        selected = "go version go1.27.4 linux/amd64"
+        vet = record("govet", 1, 10, goVersion=selected, peerVersion="go vet of " + selected, peerSha256="a" * 64)
+        counts, refused = self.bench([vet, dict(vet, goVersion=runner, peerVersion="go vet of " + runner),
+                                      dict(vet, peerVersion="go vet of " + runner), dict(vet, goVersion=None),
+                                      dict(vet, peerVersion=None), dict(vet, peerSha256=None), dict(vet, peerSha256="bad"),
+                                      dict(vet, goVersion="unknown", peerVersion="go vet of unknown")])
+        self.assertEqual(len(refused), 6)
+        self.assertTrue(all("vet" in x["reason"] for x in refused))
+        self.assertEqual(sorted(counts), [f"baselines/govet-go1.27.{v}/go1.27.3/top-test/timings/7.jsonl" for v in (3, 4)])
+
     def cell(self, run, rule, harness, stored=None):
         d = self.root / f"cells/{run}/vxaccept-spf13__cobra/spf13__cobra"
         (d / "out").mkdir(parents=True)

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Reuse stored golangci-lint lines in a bench job instead of measuring golangci-lint again.
 
-check: before any side runs, find at least --min usable golangci lines of the repository measured on this machine
-       with this golangci-lint binary and this Go; prints the reference and exits 0, or exits 3.
+check: before timing the first side, find three distinct jobs matching the prepared record and toolchain.
+       Print the reference and exit 0, or exit 3.
 confirm: after the vxc side ran, check that vxc linted the same workload with the same Go and memory accounting as
        the stored lines, and write <out>/golangci-stored/stored.json (status ok or mismatch).
-report: after bench-aggregate.py, compare the live vxc records with their stored references; writes JSON and a
+report: reselect the committed lines and compare their medians with the checked vxc records. Write JSON and a
        Markdown section. A wave counts only when its vxc record passes the aggregate's own same-work check (parity,
        typecheck, exit, findings proof, peer trace, workload, release), ran natively and found what the stored
        golangci-lint lines found in every phase. These are never same-job pairs: the report keeps them apart.
@@ -14,16 +14,21 @@ import argparse
 import glob
 import importlib.util
 import json
+import math
 import os
 import statistics
 import sys
+from collections import Counter, defaultdict
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import baseline_lookup as look  # noqa: E402
 
 PHASES = look.PHASES
-MARGIN = 0.19
+MIN_JOBS = 3
+ERROR_RUN = 48100731112
+WORST_ERROR_PCT = {"cold": 29.0, "edit": 32.3, "noop": 36.8}
+REFERENCE_KEYS = ("repo", "tool", "preset", "machine", "workload", "toolchain", "lines", "identities")
 
 
 def stored_lines(root, repo):
@@ -33,15 +38,47 @@ def stored_lines(root, repo):
     return rows
 
 
+def valid_wall(r, phase):
+    wall = (r.get(phase) or {}).get("wallS")
+    return isinstance(wall, (float, int)) and math.isfinite(wall) and wall > 0
+
+
+def reference(root, rec, lines=None):
+    rows = [r for r in stored_lines(root, rec["repo"])
+            if (lines is None or look.line_id(r) in lines) and all(valid_wall(r, p) for p in PHASES)]
+    tools = look.toolchain(rec)
+    res = look.lookup(rows, "golangci", rec.get("preset"), rec["machine"], look.workload(rec),
+                      MIN_JOBS, tools, distinct_jobs=True)
+    res.update(repo=rec["repo"], toolchain=tools)
+    return res
+
+
 def check(args):
-    tools = {"golangciSha256": args.golangci_sha, "runnerGoVersion": args.go}
-    rows = [r for r in stored_lines(args.root, args.repo) if all(r.get(k) == v for k, v in tools.items())]
-    machine = json.loads(Path(args.machine).read_text()) if args.machine else look.this_machine()
-    res = look.lookup(rows, "golangci", args.preset, machine, None, args.min)
-    res["repo"] = args.repo
-    res["toolchain"] = tools
+    rec = json.loads(Path(args.record).read_text())
+    res = reference(args.root, rec)
     print(json.dumps(res, sort_keys=True))
-    return 0 if res["enough"] and "problem" not in res else 3
+    return 0 if res["enough"] else 3
+
+
+def verify_reference(root, rec, pointer):
+    if not isinstance(pointer.get("lines"), list):
+        return None, ["missing stored line identities"]
+    problems = []
+    if look.workload(rec) != pointer.get("workload"):
+        problems.append("vxc linted another workload than the stored lines")
+    if look.machine_key(rec["machine"]) != pointer.get("machine"):
+        problems.append("vxc ran on another machine than the stored lines")
+    if look.toolchain(rec) != pointer.get("toolchain"):
+        problems.append("Go, golangci-lint binary or memory accounting differs between vxc and the stored lines")
+    if problems:
+        return None, problems
+    ref = reference(root, rec, pointer["lines"])
+    if not ref["enough"]:
+        return None, [f"fewer than {MIN_JOBS} distinct measured jobs match the stored reference"]
+    for key in REFERENCE_KEYS:
+        if ref[key] != pointer.get(key):
+            problems.append(f"stored {key} differs from the recomputed reference")
+    return ref, problems
 
 
 def aggregate_module():
@@ -51,9 +88,8 @@ def aggregate_module():
     return mod
 
 
-def parity_map(args):
+def parity_map(args, plan):
     if args.preset:
-        plan = json.loads(Path(args.plan).read_text())
         return {r["repo"]: {"repo": r["repo"], "path": "vxc-readthrough", "verdict": "identical", "failed": [],
                             "commit": r["commit"], "golangci": {}, "vxc": {}} for r in plan["repos"]}
     if not args.parity:
@@ -63,8 +99,6 @@ def parity_map(args):
 
 
 def wave_problems(agg, rec, ref, p_entry):
-    if rec is None:
-        return ["the vxc record is not in the aggregate's records"]
     if int((rec.get("machine") or {}).get("vcpus") or 0) != agg.EXPECTED_VCPUS:
         return [f"vxc ran with {(rec.get('machine') or {}).get('vcpus')} vCPUs, the aggregate expects {agg.EXPECTED_VCPUS}"]
     ok, reason = agg.check_record_same_work(rec, p_entry)
@@ -72,6 +106,8 @@ def wave_problems(agg, rec, ref, p_entry):
         return [reason]
     problems = []
     for p in PHASES:
+        if not valid_wall(rec, p):
+            problems.append(f"vxc {p} has no positive wall time")
         if agg.execution_class(rec[p]) != "native":
             problems.append(f"vxc {p} did not run natively ({agg.execution_class(rec[p]) or 'no peer evidence'})")
         stored = (ref.get("identities") or {}).get(p) or []
@@ -85,17 +121,9 @@ def wave_problems(agg, rec, ref, p_entry):
 def confirm(args):
     ref = json.loads(Path(args.reference).read_text())
     vx = json.loads(Path(args.vxc_record).read_text())
-    problems = []
-    if look.workload(vx) != ref.get("workload"):
-        problems.append("vxc linted another workload than the stored lines")
-    if look.machine_key(vx.get("machine") or {}) != ref.get("machine"):
-        problems.append("vxc ran on another machine than the stored lines")
-    rows = [r for r in stored_lines(args.root, ref["repo"]) if r.get("runUrl") in set(ref.get("runs") or [])]
-    want = {k: vx.get(k) for k in ("goVersion", "runnerGoVersion", "memSource", "golangciSha256")}
-    if not rows or any({k: r.get(k) for k in want} != want for r in rows):
-        problems.append("Go, golangci-lint binary or memory accounting differs between vxc and the stored lines")
-    out = dict(ref, status="mismatch" if problems else "ok", problems=problems, jobId=vx.get("jobId"),
-               run=vx.get("run"), vxcRecord=os.path.relpath(args.vxc_record, args.out))
+    _, problems = verify_reference(args.root, vx, ref)
+    out = {k: ref.get(k) for k in REFERENCE_KEYS}
+    out.update(status="mismatch" if problems else "ok", problems=problems, jobId=vx.get("jobId"), run=vx.get("run"))
     d = Path(args.out, "golangci-stored")
     d.mkdir(parents=True, exist_ok=True)
     (d / "stored.json").write_text(json.dumps(out, indent=2, sort_keys=True) + "\n")
@@ -103,59 +131,102 @@ def confirm(args):
     return 0
 
 
+def bounded_ratio(value, phase):
+    error = WORST_ERROR_PCT[phase] / 100
+    return {"ratio": round(value, 4), "range": [round(value * (1 - error), 4), round(value * (1 + error), 4)]}
+
+
+def phase_summary(ok, phase, minimum):
+    waves, ratios = [], []
+    for ref, rec in ok:
+        stored = ref["phases"][phase]["wallS"]
+        wall = rec[phase]["wallS"]
+        ratio = stored["median"] / wall
+        ratios.append(ratio)
+        waves.append({"run": rec["run"], "machine": ref["machine"]["cpuModel"], "vxcWallS": wall,
+                      "storedGolangciWallS": stored["median"], "storedSpreadPct": stored["spreadPct"],
+                      "storedN": ref["n"], **bounded_ratio(ratio, phase)})
+    out = {"waves": waves}
+    if len(ratios) >= minimum:
+        out.update(bounded_ratio(statistics.median(ratios), phase))
+    return out
+
+
+def format_ratio(data):
+    lo, hi = data["range"]
+    return f"{data['ratio']:.3f}x [{lo:.3f}, {hi:.3f}]"
+
+
+def markdown(rows, minimum):
+    errors = ", ".join(f"{p} {e:g}%" for p, e in WORST_ERROR_PCT.items())
+    lines = ["", "## vxc against stored golangci-lint lines (not same-job pairs)", "",
+             "Each ratio divides the stored golangci-lint wall median by live vxc wall time. "
+             f"Each wave uses at least {MIN_JOBS} distinct jobs matching its machine, workload and toolchain. "
+             f"Repository medians require {minimum} valid waves.", "",
+             f"Ranges apply the largest absolute relative error observed in 53 jobs of run {ERROR_RUN} "
+             f"with that run excluded ({errors}). They describe historical variation.", "",
+             "| Repository | Wave | Machine | Jobs | Cold vxc / stored (s) | Cold ratio | Edit ratio | Noop ratio |",
+             "|---|---|---|---|---|---|---|---|"]
+    for row in rows:
+        cold = row.get("cold", {})
+        for i, w in enumerate(cold.get("waves", [])):
+            ratios = " | ".join(format_ratio(row[p]["waves"][i]) for p in PHASES)
+            lines.append(f"| {row['repo']} | {w['run']} | {w['machine']} | {w['storedN']} | "
+                         f"{w['vxcWallS']:.2f} / {w['storedGolangciWallS']:.2f} | {ratios} |")
+        if "ratio" in cold:
+            ratios = " | ".join(format_ratio(row[p]) for p in PHASES)
+            lines.append(f"| {row['repo']} | Median | - | - | - | {ratios} |")
+        for problem in row["problems"]:
+            lines.append(f"| {row['repo']} | Excluded | {problem.replace('|', '/')} | - | - | - | - | - |")
+    return lines
+
+
 def report(args):
     agg = aggregate_module()
-    pmap = parity_map(args)
+    plan = json.loads(Path(args.plan).read_text()) if args.plan else {}
+    pmap = parity_map(args, plan)
     checked = json.loads(Path(args.aggregate_records or Path(args.out, "all-records.json")).read_text())
-    by_job = {r.get("jobId"): r for r in checked if r.get("tool") == "vxc" and r.get("slot", "main") == "main"}
-    refs = {}
-    for f in sorted(glob.glob(os.path.join(args.records, "**", "golangci-stored", "stored.json"), recursive=True)):
-        s = json.loads(Path(f).read_text())
-        rec = by_job.get(s.get("jobId"))
-        if s["status"] == "ok":
-            s["problems"] = wave_problems(agg, rec, s, pmap.get(s["repo"]))
-        refs.setdefault(s["repo"], []).append((s, rec))
+    by_job = defaultdict(list)
+    for rec in checked:
+        if rec.get("tool") == "vxc" and rec.get("slot") == "main" and rec.get("jobKind") == "tools" and rec.get("jobId"):
+            by_job[rec["jobId"]].append(rec)
+    refs = defaultdict(list)
+    for f in sorted(Path(args.records).glob("**/golangci-stored/stored.json")):
+        pointer = json.loads(f.read_text())
+        refs[pointer.get("repo") or "unknown"].append(pointer)
     rows = []
     for repo, items in sorted(refs.items()):
-        bad = [s["problems"] or ["confirm failed"] for s, v in items if s["status"] != "ok" or s["problems"]]
-        ok = [(s, v) for s, v in items if s["status"] == "ok" and not s["problems"]]
-        row = {"repo": repo, "waves": len(ok), "storedN": min(s["n"] for s, _ in items),
+        counts = Counter(s.get("run") for s in items)
+        ok, problems = [], []
+        for s in items:
+            wave = s.get("run")
+            records = by_job.get(s.get("jobId"), [])
+            if s.get("status") != "ok":
+                reasons = s.get("problems") or ["confirm failed"]
+            elif type(wave) is not int or wave < 1 or wave > plan.get("runs", wave):
+                reasons = ["wave outside the plan"]
+            elif counts[wave] != 1:
+                reasons = ["duplicate stored wave"]
+            elif len(records) != 1 or records[0]["repo"] != repo or records[0]["run"] != wave:
+                reasons = ["no unique matching vxc record in the aggregate"]
+            else:
+                rec = records[0]
+                ref, reasons = verify_reference(args.root, rec, s)
+                if not reasons:
+                    reasons = wave_problems(agg, rec, ref, pmap.get(repo))
+                if not reasons:
+                    ok.append((ref, rec))
+            problems.extend(f"wave {wave}: {reason}" for reason in reasons)
+        row = {"repo": repo, "waves": len(ok), "storedN": min((s["n"] for s, _ in ok), default=0),
                "machines": sorted({s["machine"]["cpuModel"] for s, _ in ok}),
                "storedRuns": sorted({u for s, _ in ok for u in s["runs"]}),
-               "problems": sorted({p for b in bad for p in b})}
-        if ok and not bad:
-            for p in PHASES:
-                waves = [{"run": v.get("run"), "machine": s["machine"]["cpuModel"], "vxcWallS": v[p]["wallS"],
-                          "storedGolangciWallS": s["phases"][p]["wallS"]["median"],
-                          "storedSpreadPct": s["phases"][p]["wallS"]["spreadPct"]} for s, v in ok]
-                ratios = [w["storedGolangciWallS"] / w["vxcWallS"] for w in waves if w["vxcWallS"]]
-                speed = round(statistics.median(ratios), 2) if ratios else None
-                row[p] = {"waves": waves, "speedup": speed,
-                          "speedupRange": [round(min(ratios), 2), round(max(ratios), 2)] if ratios else None,
-                          "withinMargin": speed is not None and 1 / (1 + MARGIN) <= speed <= 1 + MARGIN}
+               "problems": sorted(set(problems))}
+        if ok:
+            row.update({p: phase_summary(ok, p, agg.MIN_RUNS) for p in PHASES})
         rows.append(row)
-    out = {"schema": "vxaccept-bench/stored/1", "marginPct": MARGIN * 100, "repos": rows}
+    out = {"schema": "vxaccept-bench/stored/2", "errorRun": ERROR_RUN, "worstErrorPct": WORST_ERROR_PCT, "repos": rows}
     Path(args.out, "bench-stored.json").write_text(json.dumps(out, indent=2, sort_keys=True) + "\n")
-    lines = ["", "## vxc against stored golangci-lint lines (not same-job pairs)", "",
-             f"golangci-lint was not run again for {len(rows)} repositories: their reference is the median of at least 3 "
-             "golangci-lint lines measured earlier on the same machine (CPU model, vCPUs, RAM, cloud, GOMAXPROCS) with "
-             "the same golangci-lint binary, Go and workload. Checked against golangci-lint measured live in the same "
-             "jobs (run 48100731112, its own lines left out), the stored median was 2.1% off at the median and within "
-             f"{MARGIN * 100:.0f}% for 90% of 53 jobs, so a speedup within that margin is marked a tie; the headline "
-             "above counts only same-job pairs.", "",
-             "Each wave is compared with the stored lines of the machine it ran on; the speedup is the median of the "
-             "per-wave ratios.", "",
-             "| Repository | Wave: machine, cold vxc / stored golangci | Stored lines (fewest) | Cold speedup | Problem |",
-             "|---|---|---|---|---|"]
-    for r in rows:
-        c = r.get("cold") or {}
-        cell = "<br>".join(f"{w['run']}: {w['machine']}, {w['vxcWallS']:.2f}s / {w['storedGolangciWallS']:.2f}s"
-                           for w in c.get("waves", [])) or "-"
-        speed = "-"
-        if c.get("speedup"):
-            lo, hi = c["speedupRange"]
-            speed = f"{c['speedup']}x" + (f" ({lo} to {hi})" if lo != hi else "") + (" tie, within margin" if c["withinMargin"] else "")
-        lines.append(f"| {r['repo']} | {cell} | {r['storedN']} | {speed} | {'; '.join(r['problems']) or '-'} |")
+    lines = markdown(rows, agg.MIN_RUNS)
     md = "\n".join(lines) + "\n"
     if rows:
         for target in filter(None, (Path(args.out, "bench-report.md"), os.environ.get("GITHUB_STEP_SUMMARY"))):
@@ -171,12 +242,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("check")
     c.add_argument("root", help="the acceptance checkout holding baselines/")
-    c.add_argument("repo")
-    c.add_argument("--preset", default="")
-    c.add_argument("--golangci-sha", required=True)
-    c.add_argument("--go", required=True, help="go version output of the runner, as bench.sh records runnerGoVersion")
-    c.add_argument("--min", type=int, default=3)
-    c.add_argument("--machine", help="a JSON file with a record's machine object; default: this machine")
+    c.add_argument("--record", required=True, help="prepared workload, machine and toolchain from bench.sh")
     f = sub.add_parser("confirm")
     f.add_argument("root")
     f.add_argument("reference", help="the output of check")
@@ -185,6 +251,7 @@ def main(argv=None):
     r = sub.add_parser("report")
     r.add_argument("records", help="the folder of downloaded job artifacts")
     r.add_argument("out", help="where bench-report.md is and bench-stored.json goes")
+    r.add_argument("--root", default=Path(__file__).resolve().parents[2], help="trusted checkout holding baselines/")
     r.add_argument("--aggregate-records", help="all-records.json written by bench-aggregate.py (default: <out>/all-records.json)")
     r.add_argument("--plan", help="the run's plan.json (needed with --preset)")
     r.add_argument("--parity", help="the parity summary.json bench-aggregate.py used")

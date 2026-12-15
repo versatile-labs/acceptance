@@ -133,6 +133,15 @@ def by_repo(summary):
 
 
 class BenchAggregate(unittest.TestCase):
+    def test_hardware_counts_each_job_once(self):
+        records = pair("x/y", 12, 10, aa=True)
+        records += [record("x/y", tool, 4, vcpus=2) for tool in ("golangci", "vxc")]
+        records.append(record("x/y", "vxc", 5))
+        summary, report = run_agg(records, ["x/y"])
+        hw = summary["hardware"]
+        self.assertEqual((hw["totalJobs"], hw["cpuBreakdown"][0]["jobs"], hw["vcpuExcludedJobs"]), (10, 10, 1))
+        self.assertIn("**Total jobs collected:** 10", report)
+
     def test_same_count_at_different_locations_has_no_ratio(self):
         records = pair("x/shifted", 20.0, 10.0)
         for r in records:

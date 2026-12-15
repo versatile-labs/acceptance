@@ -1,5 +1,6 @@
 {
   "harness": "2f436b8891283eee364cf80041ab9ac1b0dae460ccb22cdbb622b08a696f4b9e",
+  "producer": "e22d2289bd995149a5228b03c47b735a57f1164dc48f2f605906addd6fd71351",
   "repo": "router-for-me/CLIProxyAPI",
   "run": 48100708524,
   "runUrl": "https://github.com/versatile-labs/acceptance/actions/runs/48100708524"

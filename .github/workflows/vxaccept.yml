@@ -150,6 +150,10 @@ jobs:
           TOOLS: ${{ runner.temp }}/tools
           BASELINE: ${{ inputs.baseline }}
         run: scripts/vxaccept/aggregate.sh records records/vxaccept-plan/matrix.json run-out "$BASELINE"
+      - name: check golangci-lint reuse in shadow mode
+        if: ${{ always() && !cancelled() && steps.aggregate.outcome != 'skipped' && hashFiles('run-out/report.md') != '' }}
+        continue-on-error: true
+        run: python3 scripts/vxaccept/parity_reuse.py shadow records run-out
       - uses: actions/upload-artifact@v4
         if: always()
         with:

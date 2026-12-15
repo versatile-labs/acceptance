@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Import finished vxaccept-bench and vxaccept runs into the committed baselines/ and results/ trees, one file per run."""
+"""Import vxaccept-bench and vxaccept runs, findings and producer provenance into baselines/ and results/."""
 import argparse
 import gzip
 import json
@@ -7,7 +7,9 @@ import re
 import subprocess
 import sys
 import tarfile
+from functools import cache
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
 GH_REPO = "versatile-labs/acceptance"
@@ -150,6 +152,43 @@ def import_bench_records(root, records, run_id, tags, sets):
     return counts, refused
 
 
+@cache
+def lfs_objects(root):
+    common = root / ".git"
+    if common.is_file():
+        common = Path(subprocess.check_output(["git", "-C", root, "rev-parse", "--path-format=absolute",
+                                               "--git-common-dir"], text=True).strip())
+    return common / "lfs/objects"
+
+
+def read_findings(root, path):
+    """Read either checked-out gzip data or the object named by a Git LFS pointer, without fetching."""
+    data = path.read_bytes()
+    if data.startswith(b"version https://git-lfs.github.com/spec/v1"):
+        match = re.search(rb"^oid sha256:([0-9a-f]{64})$", data, re.MULTILINE)
+        if not match:
+            raise ValueError(f"invalid Git LFS pointer in {path}")
+        oid = match.group(1).decode()
+        data = (lfs_objects(root) / oid[:2] / oid[2:4] / oid).read_bytes()
+    return json.loads(gzip.decompress(data))
+
+
+def parity_location(cell_dir, side, sets):
+    """Resolve the tool, runner Go and registered repository set for import and shadow lookup."""
+    set_name = find_repo_set(sets, side["repo"], side["commit"])
+    go = go_dir(_header_value(cell_dir, "go version") or (side.get("inputs") or {}).get("go"))
+    tool = next((t for t in side.get("tools") or [] if t.get("name") == "golangci-lint"), {})
+    m = re.search(r"version (\d+\.\d+\.\d+)", tool.get("version") or "")
+    if not m:
+        raise ImportError_(f"{cell_dir}: golangci side without a golangci-lint version")
+    return f"golangci-lint-v{m.group(1)}", go, set_name
+
+
+def findings_paths(base, repo):
+    directory = base / "findings"
+    return directory / f"{slug(repo)}.json.gz", directory / f"{slug(repo)}.provenance.json"
+
+
 def import_parity_cell(root, cell_dir, run_id, tags, sets):
     status = json.loads((cell_dir / "status.json").read_text())
     out = cell_dir / "out"
@@ -158,14 +197,8 @@ def import_parity_cell(root, cell_dir, run_id, tags, sets):
         return None
     g = json.loads(side.read_text())
     repo, commit = g["repo"], g["commit"]
-    set_name = find_repo_set(sets, repo, commit)
     inputs = g.get("inputs") or {}
-    go = go_dir(_header_value(cell_dir, "go version") or inputs.get("go"))
-    tool = next((t for t in g.get("tools") or [] if t.get("name") == "golangci-lint"), {})
-    m = re.search(r"version (\d+\.\d+\.\d+)", tool.get("version") or "")
-    if not m:
-        raise ImportError_(f"{cell_dir}: golangci side without a golangci-lint version")
-    name = f"golangci-lint-v{m.group(1)}"
+    name, go, set_name = parity_location(cell_dir, g, sets)
     base = root / "baselines" / name / go / set_name
     ensure_meta(base / "BASELINE.json", {"tool": name, "sha256": _header_sha(cell_dir), "go": go, "repoSet": set_name,
                                          "methods": list(METHODS)})
@@ -173,7 +206,7 @@ def import_parity_cell(root, cell_dir, run_id, tags, sets):
                    if (cell_dir / "sides" / "golangci.status.json").exists() else None)
     conflict = None
     if not stored_from:
-        conflict = _store_findings(base, repo, g, side.read_bytes(), run_id, inputs.get("harness"))
+        conflict = _store_findings(root, base, repo, g, side.read_bytes(), run_id, inputs.get("harness"))
     label = result_label(status["vxcCommit"], tags)
     rbase = root / "results" / label / go / set_name
     ensure_meta(rbase / "RESULT.json", {"vxcCommit": status["vxcCommit"], "go": go, "repoSet": set_name})
@@ -190,17 +223,23 @@ def import_parity_cell(root, cell_dir, run_id, tags, sets):
     return rbase, line, comparisons, conflict
 
 
-def _store_findings(base, repo, side, data, run_id, harness):
-    """Keeps the newest measured golangci-lint side output of a repository; returns a conflict when its findings differ from the one it replaces or keeps."""
-    dest = base / "findings" / f"{slug(repo)}.json.gz"
-    prov_path = base / "findings" / f"{slug(repo)}.provenance.json"
-    prov = json.loads(prov_path.read_text()) if prov_path.exists() else None
+def _store_findings(root, base, repo, side, data, run_id, harness):
+    """Keep the newest measured golangci-lint side and report any semantic disagreement."""
+    dest, prov_path = findings_paths(base, repo)
     conflict = None
-    if dest.exists() and prov:
-        old = json.loads(gzip.decompress(dest.read_bytes()))
+    if dest.exists():
+        try:
+            old = read_findings(root, dest)
+        except FileNotFoundError as exc:
+            raise ImportError_(f"{dest}: fetch LFS objects before importing findings") from exc
+        prov = import_object(prov_path)
+        if type(prov.get("run")) is not int:
+            raise ImportError_(f"{prov_path}: missing or invalid run")
         if prov["run"] == run_id:
             return None
-        if _lint_identity(old) != _lint_identity(side):
+        from parity_reuse import semantic
+
+        if semantic(old) != semantic(side):
             newer, older = (run_id, prov["run"]) if run_id > prov["run"] else (prov["run"], run_id)
             conflict = {"repo": repo, "kept": newer, "dropped": older,
                         "sameHarness": (old.get("inputs") or {}).get("harness") == harness}
@@ -211,11 +250,6 @@ def _store_findings(base, repo, side, data, run_id, harness):
     write_json(prov_path, {"repo": repo, "run": run_id, "harness": harness,
                            "runUrl": f"https://github.com/{GH_REPO}/actions/runs/{run_id}"})
     return conflict
-
-
-def _lint_identity(side):
-    lint = side.get("lint") or {}
-    return json.dumps(lint.get("findings", lint), sort_keys=True)
 
 
 def _header(cell_dir):
@@ -341,6 +375,67 @@ def import_bench_dir(root, d, run, tags, sets):
     return counts, refused
 
 
+def read_optional(path):
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def import_object(path):
+    try:
+        data = read_optional(path)
+    except ValueError as exc:
+        raise ImportError_(f"{path}: invalid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ImportError_(f"{path}: expected a JSON object")
+    return data
+
+
+def release_harness(directory):
+    sums = directory / "SHA256SUMS"
+    if sums.exists():
+        match = re.search(r"^([0-9a-f]{64}) +\*?vxaccept$", sums.read_text(), re.MULTILINE)
+        if match:
+            return match.group(1)
+    return None
+
+
+def import_producers(root, directory):
+    """Validate and stage backfills, then publish the map before any provenance that cites it."""
+    path = root / "baselines/producers.json"
+    producers = import_object(path)
+    for binary, entry in producers.items():
+        if not isinstance(entry, dict) or not entry.get("producer"):
+            raise ImportError_(f"{path}: {binary} is missing its producer")
+    meta_path = directory / "META.json"
+    meta = import_object(meta_path)
+    producer = meta.get("vxacceptProducerSha256")
+    harness = release_harness(directory)
+    updates = {}
+    if harness and producer:
+        if harness in producers and producers[harness]["producer"] != producer:
+            raise ImportError_(f"{harness} already has a different vxaccept producer")
+        if harness not in producers:
+            for field in ("commit", "tag", "go"):
+                if not meta.get(field):
+                    raise ImportError_(f"{meta_path}: missing {field}")
+            producers[harness] = {"producer": producer, "vxcCommit": meta["commit"], "tag": meta["tag"],
+                                  "go": meta["go"], "source": "release META.json and SHA256SUMS"}
+            updates[path] = producers
+    if not producers:
+        return
+    for f in path.parent.glob("golangci-lint-*/*/*/findings/*.provenance.json"):
+        prov = import_object(f)
+        entry = producers.get(prov.get("harness"))
+        if entry and not prov.get("producer"):
+            updates[f] = dict(prov, producer=entry["producer"])
+    if updates:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=path.parent) as staging:
+            for i, data in enumerate(updates.values()):
+                write_json(Path(staging) / str(i), data)
+            for i, dest in enumerate(updates):
+                (Path(staging) / str(i)).replace(dest)
+
+
 def import_parity_dir(root, d, report, run, tags, sets):
     per_result, total = {}, {}
     for cell in sorted(p.parent for p in Path(d).glob("vxaccept-*/*/status.json")):
@@ -360,6 +455,8 @@ def import_parity_dir(root, d, report, run, tags, sets):
         if b["conflicts"]:
             write_lines(run_dir / "findings-conflicts.jsonl", b["conflicts"])
         copy_report(Path(report), run_dir / "parity-report.md")
+        copy_report(Path(report).with_name("reuse-shadow.json"), run_dir / "reuse-shadow.json")
+    import_producers(root, Path(report).parent)
     return total
 
 
@@ -406,7 +503,8 @@ def main(argv=None):
         for d, run in parity:
             written += sum(import_parity_dir(args.root, d, d / "vxaccept-results" / "report.md", run, tags, sets).values())
         if args.parity_dir:
-            written += sum(import_parity_dir(args.root, args.parity_dir, args.parity_report or Path("/nonexistent"),
+            report = args.parity_report or args.parity_dir / "vxaccept-results/report.md"
+            written += sum(import_parity_dir(args.root, args.parity_dir, report,
                                              args.run_id, tags, sets).values())
         history(args.root)
     except ImportError_ as e:

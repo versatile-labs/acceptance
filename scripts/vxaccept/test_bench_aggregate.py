@@ -65,7 +65,7 @@ def parity_entry(repo):
     return {"repo": repo, "path": "vxc-readthrough", "verdict": "identical", "failed": [], "golangci": side, "vxc": side}
 
 
-def run_agg(records, repos, parity=None, *, runs=3, damage_trace=False, damage_findings=False):
+def run_agg(records, repos, parity=None, *, plan=None, runs=3, damage_trace=False, damage_findings=False):
     tmp = tempfile.mkdtemp()
     rec_dir = os.path.join(tmp, "records")
     for i, r in enumerate(records):
@@ -99,7 +99,7 @@ def run_agg(records, repos, parity=None, *, runs=3, damage_trace=False, damage_f
                         if damage_trace and r["run"] == 2:
                             trace.write("other\n")
         dump(r, os.path.join(d, "record.json"))
-    plan = {"runs": runs, "repos": [{"repo": r, "slug": r.replace("/", "__"), "commit": "c"} for r in repos]}
+    plan = plan or {"runs": runs, "repos": [{"repo": r, "slug": r.replace("/", "__"), "commit": "c"} for r in repos]}
     dump(plan, os.path.join(tmp, "plan.json"))
     dump({"repos": parity if parity is not None else [parity_entry(r) for r in repos]}, os.path.join(tmp, "parity.json"))
     dump({"tag": "vxaccept-test", "commit": "0" * 40}, os.path.join(tmp, "meta.json"))

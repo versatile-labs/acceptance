@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
 # Plans the matrices of one vxaccept-bench run from accept/repos.jsonl.
-# Usage: scripts/vxaccept/bench-plan.sh <dir holding accept/> [regex] [exclude regex] [runs] [config preset]
+# Usage: scripts/vxaccept/bench-plan.sh <dir holding accept/> [regex] [exclude regex] [runs] [config preset] [reuse 0|1]
+# Env: SENTINELS (comma-separated owner/name), PREFILTER_PARITY (true or false, default true).
+# Own config needs PARITY_DIR with summary.json and source.txt. With TOOLS set, fetch them into PARITY_DIR
+# using GITHUB_REPOSITORY, TAG, optional PARITY_RUN_ID and the selected repositories before filtering.
 # A config preset (staticcheck, govet or revive) replaces every repository's own configuration with scripts/vxaccept/presets/<preset>.golangci.yml
 # and adds the standalone tool of the preset as a third side of every pair job, plus an "aa-<preset>" control.
 # Produces chunked matrices (at most 120 jobs per chunk, well below the 256 matrix job limit
 # and 21,000-character expression limit). Every wave runs one job per repository that measures
 # both tools on the same runner (scripts/vxaccept/bench-pair.sh, kind "tools"); odd waves run
-# golangci-lint first and even waves vxc first. The A/A controls gohugoio/hugo (big) and
-# spf13/cobra (small), whenever selected, add one job per tool that runs the tool twice
+# golangci-lint first and even waves vxc first. The A/A controls (default gohugoio/hugo and
+# spf13/cobra) must qualify and add one job per tool that runs the tool twice
 # (kinds "aa-golangci" and "aa-vxc"), main first on odd waves and aa first on even waves.
 # With reuse=1 every other repository's tools job may take golangci-lint from stored lines (matrix key u,
 # scripts/vxaccept/bench_stored.py); the A/A repositories are the sentinels and always measure both tools.
 set -euo pipefail
 
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=${1:?usage: $0 <dir holding accept/> [regex] [exclude regex] [runs] [preset] [reuse 0|1]}
 re=${2:-}
 ex=${3:-}
@@ -30,21 +34,7 @@ if ! [[ "$runs" =~ ^[0-9]+$ ]] || [ "$runs" -lt 2 ] || [ "$runs" -gt 5 ]; then
   exit 1
 fi
 
-jq -sc --argjson aa '["gohugoio/hugo", "spf13/cobra"]' --arg re "${re:-.}" --arg ex "$ex" --argjson runs "$runs" --arg preset "$preset" --argjson reuse "$([ "$reuse" = 1 ] && echo true || echo false)" '
-  def chunk3($arr; $n):
-    {
-      c1: {include: ($arr[0:$n])},
-      c2: {include: ($arr[$n:(2*$n)])},
-      c3: {include: ($arr[(2*$n):(3*$n)])}
-    };
-  def wave_items($repos):
-    [
-      $repos[] as $r
-      | {r: $r.repo, s: $r.slug, k: "tools", b: $r.big, u: ($reuse and ($aa | index($r.repo)) == null)},
-        (if ($aa | index($r.repo)) != null then
-          ((["aa-golangci", "aa-vxc"] + (if $preset != "" then ["aa-" + $preset] else [] end))[] | {r: $r.repo, s: $r.slug, k: ., b: $r.big})
-         else empty end)
-    ];
+candidates=$(jq -sc --arg re "${re:-.}" --arg ex "$ex" --arg preset "$preset" '
   [
     "pingcap/tidb",
     "traefik/traefik",
@@ -80,26 +70,57 @@ jq -sc --argjson aa '["gohugoio/hugo", "spf13/cobra"]' --arg re "${re:-.}" --arg
         }
     ]
   | sort_by(.rank, .repo)
-  | map(del(.rank)) as $repos
-  | wave_items($repos) as $wave
+  | {repos: map(del(.rank))}
+' "$root/accept/repos.jsonl")
+
+parity=()
+if [ -z "$preset" ]; then
+  : "${PARITY_DIR:?bench-plan: own config requires PARITY_DIR}"
+  if [ -n "${TOOLS:-}" ]; then
+    mkdir -p "$PARITY_DIR"
+    printf '%s\n' "$candidates" >"$PARITY_DIR/candidates.json"
+    "$here/bench-fetch-parity.sh" "$GITHUB_REPOSITORY" "$TAG" "$PARITY_DIR/candidates.json" \
+      "$TOOLS" "$PARITY_DIR" "${PARITY_RUN_ID:-}" >&2
+  fi
+  parity=(--parity-dir "$PARITY_DIR")
+fi
+
+python3 "$here/bench_parity.py" "${parity[@]}" --sentinels "${SENTINELS-gohugoio/hugo,spf13/cobra}" \
+  --prefilter "${PREFILTER_PARITY:-true}" <<<"$candidates" |
+jq -c --argjson runs "$runs" --arg preset "$preset" --argjson reuse "$([ "$reuse" = 1 ] && echo true || echo false)" '
+  .sentinels as $aa
+  | .repos as $repos
+  | def chunk3($arr; $n):
+    {
+      c1: {include: ($arr[0:$n])},
+      c2: {include: ($arr[$n:(2*$n)])},
+      c3: {include: ($arr[(2*$n):(3*$n)])}
+    };
+  def wave_items($repos):
+    [
+      $repos[] as $r
+      | {r: $r.repo, s: $r.slug, k: "tools", b: $r.big, u: ($reuse and ($aa | index($r.repo)) == null)},
+        (if ($aa | index($r.repo)) != null then
+          ((["aa-golangci", "aa-vxc"] + (if $preset != "" then ["aa-" + $preset] else [] end))[] | {r: $r.repo, s: $r.slug, k: ., b: $r.big})
+         else empty end)
+    ];
+  wave_items($repos) as $wave
   | if ($wave | length) > 360 then
       error("bench-plan: wave has \($wave | length) jobs, exceeds 3-chunk capacity of 360")
     else
-      {
+      . + {
         runs: $runs,
         preset: $preset,
         reuseGolangci: $reuse,
-        sentinels: (if $reuse then [$repos[] | select(.repo as $n | $aa | index($n) != null) | .repo] else null end),
         count: ($repos | length),
         waveSize: ($wave | length),
-        aaIncluded: [$repos[] | select(.repo as $n | $aa | index($n) != null) | .repo],
+        aaIncluded: $aa,
         order: {
           odd: {tools: ["golangci", "vxc"], aa: ["main", "aa"]},
           even: {tools: ["vxc", "golangci"], aa: ["aa", "main"]}
         },
         standaloneSide: (if $preset != "" then $preset else null end),
-        repos: $repos,
         wave: chunk3($wave; 120)
       }
     end
-' "$root/accept/repos.jsonl"
+'

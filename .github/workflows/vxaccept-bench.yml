@@ -15,13 +15,20 @@ on:
         description: 'Number of waves; each wave measures both tools of a repository in one job (2 to 5, default 3)'
         default: '3'
       parity_run_id:
-        description: 'Optional vxaccept.yml run ID to compare findings against (empty = auto-discover latest for vxc_tag)'
+        description: 'Optional vxaccept.yml run ID to compare findings against (empty = choose best coverage for vxc_tag)'
         default: ''
+      sentinels:
+        description: 'At least two distinct A/A controls from the selected repositories, comma-separated owner/name'
+        default: 'gohugoio/hugo,spf13/cobra'
+      prefilter_parity:
+        description: 'Skip repositories that cannot qualify against own-config parity. Disable for a failure survey.'
+        type: boolean
+        default: true
       config_preset:
         description: 'Empty, staticcheck, govet or revive. A preset ignores every repository config and runs golangci-lint, vxc and the standalone tool (staticcheck, go vet, revive) on the fixed single-linter preset (scripts/vxaccept/presets). Empty = each repository own config'
         default: ''
       reuse_golangci:
-        description: 'Take golangci-lint from at least 3 stored lines of the same machine, binary, Go and workload (baselines/) instead of measuring it; gohugoio/hugo and spf13/cobra always measure both tools'
+        description: 'Take golangci-lint from at least 3 stored lines of the same machine, binary, Go and workload (baselines/) instead of measuring it; A/A sentinels always measure both tools'
         type: boolean
         default: true
       debug:
@@ -37,7 +44,7 @@ env:
 jobs:
   plan:
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     outputs:
       count: ${{ steps.m.outputs.count }}
       runs: ${{ steps.m.outputs.runs }}
@@ -46,6 +53,36 @@ jobs:
       c3: ${{ steps.m.outputs.c3 }}
     steps:
       - uses: actions/checkout@v4
+      - name: select repositories and freeze parity
+        id: m
+        env:
+          TOOLS: ${{ runner.temp }}/tools
+          PARITY_DIR: parity
+          GH_TOKEN: ${{ github.token }}
+          PARITY_RUN_ID: ${{ inputs.parity_run_id }}
+          SENTINELS: ${{ inputs.sentinels }}
+          PREFILTER_PARITY: ${{ inputs.prefilter_parity }}
+          FILTER: ${{ inputs.repos }}
+          EXCLUDE: ${{ inputs.exclude }}
+          RUNS: ${{ inputs.runs }}
+          PRESET: ${{ inputs.config_preset }}
+          REUSE: ${{ inputs.reuse_golangci && '1' || '0' }}
+        run: |
+          scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$TOOLS" accept
+          scripts/vxaccept/bench-plan.sh "$TOOLS/root/vxc" "$FILTER" "$EXCLUDE" "$RUNS" "$PRESET" "$REUSE" >plan.json
+          echo "count=$(jq -r '.count' plan.json)" >>"$GITHUB_OUTPUT"
+          echo "runs=$(jq -r '.runs' plan.json)" >>"$GITHUB_OUTPUT"
+          for c in c1 c2 c3; do
+            echo "${c}=$(jq -c ".wave.${c}" plan.json)" >>"$GITHUB_OUTPUT"
+          done
+          jq -r '"repositories: \(.count), runs: \(.runs), pair jobs per wave: \(.waveSize), aaIncluded: \(.aaIncluded), excluded: \(.excluded | length)"' plan.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vxbench-plan
+          path: |
+            plan.json
+            parity/summary.json
+          retention-days: 30
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.3'
@@ -74,27 +111,6 @@ jobs:
         with:
           name: revive-go1.27.3
           path: ${{ runner.temp }}/revive/revive
-          retention-days: 30
-      - id: m
-        env:
-          FILTER: ${{ inputs.repos }}
-          EXCLUDE: ${{ inputs.exclude }}
-          RUNS: ${{ inputs.runs }}
-          PRESET: ${{ inputs.config_preset }}
-          REUSE: ${{ inputs.reuse_golangci && '1' || '0' }}
-        run: |
-          scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/tools" accept
-          scripts/vxaccept/bench-plan.sh "$RUNNER_TEMP/tools/root/vxc" "$FILTER" "$EXCLUDE" "$RUNS" "$PRESET" "$REUSE" >plan.json
-          echo "count=$(jq -r '.count' plan.json)" >>"$GITHUB_OUTPUT"
-          echo "runs=$(jq -r '.runs' plan.json)" >>"$GITHUB_OUTPUT"
-          for c in c1 c2 c3; do
-            echo "${c}=$(jq -c ".wave.${c}" plan.json)" >>"$GITHUB_OUTPUT"
-          done
-          jq -r '"repositories: \(.count), runs: \(.runs), pair jobs per wave: \(.waveSize), aaIncluded: \(.aaIncluded)"' plan.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: vxbench-plan
-          path: plan.json
           retention-days: 30
 
   run_1:
@@ -178,19 +194,6 @@ jobs:
         with:
           pattern: vxbench-*
           path: records
-      - name: fetch parity reference
-        if: inputs.config_preset == ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PARITY_RUN_ID: ${{ inputs.parity_run_id }}
-        run: |
-          scripts/vxaccept/bench-fetch-parity.sh \
-            "$GITHUB_REPOSITORY" \
-            "$TAG" \
-            records/vxbench-plan/plan.json \
-            "$RUNNER_TEMP/tools" \
-            "$RUNNER_TEMP/parity" \
-            "$PARITY_RUN_ID"
       - name: aggregate
         id: aggregate
         env:
@@ -199,7 +202,7 @@ jobs:
           if [ -n "$PRESET" ]; then
             parity=(--preset "$PRESET")
           else
-            parity=(--parity "$RUNNER_TEMP/parity/summary.json" --parity-source "$(cat "$RUNNER_TEMP/parity/source.txt")")
+            parity=(--parity records/vxbench-plan/parity/summary.json)
           fi
           python3 scripts/vxaccept/bench-aggregate.py \
             --records records \

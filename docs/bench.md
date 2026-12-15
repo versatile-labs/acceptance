@@ -4,9 +4,29 @@
 
 Run: `gh workflow run vxaccept-bench.yml -R versatile-labs/acceptance -f vxc_tag=vxaccept-<shortsha>` (optional `-f config_preset=staticcheck`).
 
+## Planning the waves
+
+The plan applies the release's exclusions and the `repos` and `exclude` regexes first. For each repository's own configuration, it then checks parity before scheduling any jobs.
+
+- Supply `parity_run_id` to use a specific `vxaccept.yml` run for `vxc_tag`. Otherwise the plan selects the same-tag run covering the most selected repositories among the last 25 completed runs. If none is available, it checks the summaries bundled in the release. Planning fails without a usable reference.
+- With `prefilter_parity=true` (default), each repository needs an identical `vxc-readthrough` verdict with no failed sides, typecheck diagnostics or rule selection veto. A missing entry, a different commit or a v1 config also rules it out. The plan and aggregate use the same check.
+- Set `-f prefilter_parity=false` for a failure survey. This schedules all selected repositories. Sentinels must still qualify, and the aggregate still refuses ineligible comparisons. A `config_preset` replaces the original configs, so preset runs skip parity lookup and filtering entirely.
+- Set `sentinels` to at least two distinct, comma-separated `owner/name` values. The default is `gohugoio/hugo,spf13/cobra`. All must be in the selected set. The plan names any unavailable or refused controls and stops so you can choose replacements. Each control measures both tools live and runs each tool twice in a separate A/A job per wave.
+
+For example, to restrict the bench to three repositories covered by a parity run, choose two of them as controls.
+
+```sh
+gh workflow run vxaccept-bench.yml -R versatile-labs/acceptance -f vxc_tag=vxaccept-<shortsha> \
+  -f repos='^(junegunn/fzf|labstack/echo|spf13/cobra)$' -f sentinels=labstack/echo,spf13/cobra
+```
+
+The `vxbench-plan` artifact contains `plan.json` and, for own-config runs, the exact `parity/summary.json` used by the aggregate. The plan records `paritySource`, `prefilterParity`, `sentinels` and the `repo` and `reason` for each entry in `excluded`. The report lists these exclusions separately from measured repositories.
+
+`rc.sh` and `rerun.sh` accept `SENTINELS` and `PREFILTER_PARITY`. A rerun includes the controls alongside its target and compares only the target's live measurements.
+
 ## Inputs and rules
 
-- **Inputs:** `vxc_tag` (required), `repos` (regex, empty = all), `exclude` (regex), `runs` (2 to 5, default 3), `parity_run_id` (optional `vxaccept.yml` run ID to validate findings against; auto-discovered if omitted), `config_preset` (empty, `staticcheck`, `govet` or `revive`, see below), `reuse_golangci` (default on; the A/A repositories always measure both tools), `debug`.
+- The workflow requires `vxc_tag`. In addition to the planning inputs above, it accepts `runs` (2 to 5, default 3), `config_preset` (empty, `staticcheck`, `govet` or `revive`), `reuse_golangci` (default on) and `debug`.
 - **Isolation and caches:** `go mod download` (and any `GOTOOLCHAIN` download) runs identically outside the timing on both sides; the timed runs then use `GOPROXY=off` and a pinned `GOTOOLCHAIN` (`local`, or the exact toolchain already downloaded), so a missing module fails on the spot instead of costing one side network time. An offline package-graph preflight runs outside timing, using a disposable build cache and the pinned config. The cold phase starts with empty build and result caches. The edited phase adds one deterministic Go declaration to a compiled, tracked file. The unchanged phase immediately repeats the edited run on that tool's caches. The archive contains the workload fingerprint and edit identity; a measured command must not change the tree. V2 configs use yq v4 for settings. A v1 configuration needs a separate equivalence gate.
 - **Process tree and delegation:** every timed command runs in its own cgroup v2 scope (`systemd-run --scope`), so memory covers `vxlint` plus the `golangci-lint` it spawns when it delegates. Each timed VXC command uses a scoped executable probe. The record and archived trace count peer invocations and distinguish `run` from version and inventory calls. Native results have zero peer calls. Fallback includes at least one peer lint run and is summarized separately. A probe-only or mixed phase has no ratio.
 - **Tool failures:** a timeout, OOM (from the scope's `memory.events`, not `dmesg`) or crash of one tool is a result: the repository becomes `tool-failed`, and per-tool counts by phase and reason are in the headline of the report.

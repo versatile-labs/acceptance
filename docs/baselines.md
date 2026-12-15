@@ -55,7 +55,7 @@ golangci-lint's findings do not depend on the machine but do depend on the vxc a
 
 ## How a bench job decides
 
-The workflow enables `reuse_golangci` by default. The A/A repositories (`gohugoio/hugo` and `spf13/cobra`) always measure both tools. For other repositories, the job decides during the first side’s offline preflight, before timing any tool. This preserves the planned order on both odd and even waves.
+`vxaccept-bench.yml` has the input `reuse_golangci` (default on). The [A/A sentinels](bench.md#planning-the-waves) (`gohugoio/hugo` and `spf13/cobra` by default) always measure both tools. For every other repository, the job decides during the first side’s offline preflight, before timing any tool, which preserves the planned order on both odd and even waves.
 
 1. `bench_stored.py check <checkout> --record <prepared.json>` checks the repository and preset, machine key, golangci-lint SHA-256, runner and effective Go versions and memory accounting. The workload includes the commit, working directory, configuration name, version and SHA-256, repository environment, compiled workload SHA-256, edit file and edited file SHA-256. The job hashes the planned edit without changing the cold source.
 2. At least three distinct measured jobs must match. Copies of a line count once. Conflicting records for one job and lines without job identity cannot supply a measurement. If the lookup falls short, the job measures both tools and the data branch can add the new lines.
@@ -120,7 +120,7 @@ The Actions cache evicts entries unused for seven days, cannot be reviewed in a 
 | `scripts/vxaccept/rc.sh <vxc commit> [tag]` | Measures a vxc commit before its release (release, parity, bench) and prints what to merge and promote |
 | `scripts/vxaccept/result_promote.py <result folder> <tag> [--allow <glob>]` | Renames a result measured at a commit after its release, when only docs, release notes or vxc module versions changed in between |
 | `scripts/vxaccept/data-branch.sh bench <dir>` or `parity <dir> <report>` | Used by the workflows: imports the run and pushes it to a data branch |
-| `scripts/vxaccept/rerun.sh <baseline folder> <owner/name> [preset] [vxc tag]` | Dispatches `vxaccept-bench.yml` for that repository, then compares each new golangci-lint line with the stored lines of the machine it landed on (`MAX_DEVIATION`, default 0.13) |
+| `scripts/vxaccept/rerun.sh <baseline folder> <owner/name> [preset] [vxc tag]` | Dispatches `vxaccept-bench.yml` for the target and the A/A sentinels with reuse off, then compares the target's golangci-lint measurements with stored lines from the same machine (`MAX_DEVIATION`, default 0.13) |
 
 The data comes from every run whose artifacts were still kept on 2026-12-14:
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Finds and downloads the parity summary.json for a vxaccept-<shortsha> release.
+# Finds and downloads the parity summary.json for a vxaccept-<shortsha> release, checking the tag of each run.
 # Usage: scripts/vxaccept/bench-fetch-parity.sh <owner/repo> <tag> <plan.json> <tools dir> <out dir> [parity_run_id]
 # Writes <out dir>/summary.json and <out dir>/source.txt.
 set -euo pipefail
@@ -27,11 +27,20 @@ coverage_of() {
   comm -12 <(printf '%s\n' "$planned_repos") <(printf '%s\n' "$have") | grep -c . || true
 }
 
+run_tag() {
+  jq -er '[.[] | .tag | select(. != null)] | unique | select(length == 1) | .[0]' "$1/runs.json" 2>/dev/null
+}
+
 if [ -n "$explicit_id" ]; then
+  [[ "$explicit_id" =~ ^[0-9]+$ ]] || { echo "bench-fetch-parity: invalid parity_run_id: $explicit_id" >&2; exit 1; }
   cand="$scratch/run-$explicit_id"
   mkdir -p "$cand"
   gh run download "$explicit_id" -R "$repo" -n vxaccept-results -D "$cand"
   [ -f "$cand/summary.json" ] || { echo "bench-fetch-parity: run $explicit_id has no summary.json" >&2; exit 1; }
+  if ! rtag=$(run_tag "$cand") || [ "$rtag" != "$tag" ]; then
+    echo "bench-fetch-parity: run $explicit_id must be for $tag (found ${rtag:-no verifiable tag})" >&2
+    exit 1
+  fi
   cp "$cand/summary.json" "$out/summary.json"
   echo "https://github.com/$repo/actions/runs/$explicit_id" >"$out/source.txt"
   rm -rf "$scratch"
@@ -56,8 +65,7 @@ if [ -n "${GH_TOKEN:-}" ]; then
       rm -rf "$cand"
       continue
     fi
-    rtag=$(jq -r '.[0].tag // ""' "$cand/runs.json" 2>/dev/null || true)
-    if [ "$rtag" != "$tag" ]; then
+    if ! rtag=$(run_tag "$cand") || [ "$rtag" != "$tag" ]; then
       rm -rf "$cand"
       continue
     fi

@@ -7,7 +7,8 @@ Fairness rules enforced:
   exit code and findings counts. The measured diagnostics must also match across both tools
   and across runs, without applying parity waivers. The archived workload and edit must be
   constant across all pairs in a cohort, including controls. Typecheck failures and audited
-  rule selection mismatches are not comparable.
+  rule selection mismatches are not comparable. The plan and the report share the parity
+  checks, including the v1 configuration gate.
 - Same job: a pair is the two records of one job (same jobId), so both sides ran on one runner,
   in the counterbalanced order of the plan (golangci or main first on odd waves). Partners must
   also match on pin, configuration, environment, runner hardware, image, toolchain and
@@ -36,11 +37,13 @@ import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bench_parity import MIN_AA_REPOS, parity_reason, parity_rule_selection_reason, readthrough_entries
+
 
 NOISE_FLOOR = 0.05
 MIN_RUNS = 3
 MIN_AA_PAIRS = 3
-MIN_AA_REPOS = 2
 EXPECTED_VCPUS = 4
 METRICS = ("wall", "cpu", "mem")
 PHASES = ("cold", "edit", "noop")
@@ -130,42 +133,10 @@ def read_peer_trace(record, directory):
     return problems
 
 
-def parity_typecheck_reason(entry):
-    for side in ("golangci", "vxc"):
-        totals = entry.get(side) or {}
-        if "typecheckFindings" not in totals:
-            # Legacy parity summaries still require offline package preflight
-            # and the raw per-phase typecheck veto below.
-            continue
-        n = totals["typecheckFindings"]
-        if type(n) is not int or n < 0:
-            return f"invalid acceptance typecheck count on {side}"
-        if n:
-            return f"acceptance reported typecheck diagnostics on {side} ({n})"
-    return ""
-
-
-def parity_rule_selection_reason(entry):
-    if "ruleSelectionVeto" not in entry:
-        return ""
-    reason = entry["ruleSelectionVeto"]
-    if not isinstance(reason, str) or not reason.strip():
-        return "invalid rule selection veto in the acceptance evidence"
-    return f"rule selection mismatch: {reason.strip()}"
-
-
 def check_record_same_work(rec, parity_entry):
     """Returns (ok, reason_str)."""
     tool = rec["tool"]
-    if parity_entry is None:
-        return False, "repository missing from parity summary"
-    if parity_entry.get("failed"):
-        return False, f"parity run failed: {', '.join(parity_entry['failed'])}"
-    if reason := parity_typecheck_reason(parity_entry):
-        return False, reason
-    if parity_entry.get("verdict") != "identical":
-        return False, f"parity verdict is {parity_entry.get('verdict')}"
-    if reason := parity_rule_selection_reason(parity_entry):
+    if reason := parity_reason(parity_entry, rec):
         return False, reason
 
     p_side = parity_entry.get("golangci" if tool == "golangci" else "vxc") or {}
@@ -185,8 +156,6 @@ def check_record_same_work(rec, parity_entry):
         return False, rec["workloadProblem"]
     if rec.get("releaseProblem"):
         return False, rec["releaseProblem"]
-    if parity_entry.get("commit") and parity_entry["commit"] != rec.get("commit"):
-        return False, "record does not match the acceptance commit"
     for phase_name in PHASES:
         ph = rec.get(phase_name) or {}
         if ph.get("status") != "ok":
@@ -892,6 +861,14 @@ def render_markdown(summary, max_excluded_rows=None):
             )
         lines.append("")
 
+    if excluded := summary.get("excluded"):
+        lines.extend([f"## Excluded before the waves ({len(excluded)})", "",
+                      "| Repository | Reason |", "| --- | --- |"])
+        for item in excluded:
+            reason = " ".join(item["reason"].splitlines()).replace("|", "/")
+            lines.append(f"| {item['repo']} | {reason} |")
+        lines.append("")
+
     # Not comparable repos
     nc = summary["notComparableRepos"]
     if nc:
@@ -952,6 +929,7 @@ def main():
                                   "findings on every measured run (a difference makes the repository not comparable)")
     elif args.parity:
         parity = load_json(args.parity)
+        args.parity_source = plan.get("paritySource") or args.parity_source
     else:
         ap.error("--parity is required without --preset")
     asset_seeds = {row["repo"]: row["assetsManifestSha256"] for row in plan["repos"]
@@ -959,10 +937,7 @@ def main():
     if any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in asset_seeds.values()):
         raise ValueError("invalid asset digest in frozen plan")
 
-    parity_map = {}
-    for entry in parity.get("repos") or []:
-        if entry.get("path") == "vxc-readthrough":
-            parity_map[entry["repo"]] = entry
+    parity_map = readthrough_entries(parity)
 
     record_paths = sorted(glob.glob(os.path.join(args.records, "**", "record.json"), recursive=True))
     records = []
@@ -1042,7 +1017,7 @@ def main():
         for k, cnt in cpu_counter.most_common()
     ]
 
-    # A/A check on gohugoio/hugo
+    # A/A check on the planned sentinels
     frozen_pins = {r["repo"]: r["commit"] for r in plan["repos"]}
     aa, noise_bands = compute_aa([r for r in records if frozen_pins.get(r["repo"]) == r.get("commit")],
                                  parity_map, plan["runs"])
@@ -1102,25 +1077,7 @@ def main():
             not_comparable_repos.append({"repo": repo, "kind": "tool-failed", "reason": reason})
             continue
 
-        if p_entry is None:
-            reason = "repository missing from parity summary"
-            entry = dict(base, comparable=False, status="not comparable", notComparableKind="same-work", reason=reason,
-                         cpuModel=None, vcpus=None, validRuns={"golangci": 0, "vxc": 0}, excludedRuns=[], **dict.fromkeys(PHASES))
-            repo_entries.append(entry)
-            not_comparable_repos.append({"repo": repo, "kind": "same-work", "reason": reason})
-            continue
-        if p_entry.get("failed"):
-            reason = f"parity run failed: {', '.join(p_entry['failed'])}"
-            entry = dict(base, comparable=False, status="not comparable", notComparableKind="same-work", reason=reason,
-                         cpuModel=None, vcpus=None, validRuns={"golangci": 0, "vxc": 0}, excludedRuns=[], **dict.fromkeys(PHASES))
-            repo_entries.append(entry)
-            not_comparable_repos.append({"repo": repo, "kind": "same-work", "reason": reason})
-            continue
-        reason = parity_typecheck_reason(p_entry)
-        if not reason and p_entry.get("verdict") != "identical":
-            reason = f"parity verdict is {p_entry.get('verdict')}"
-        reason = reason or parity_rule_selection_reason(p_entry)
-        if reason:
+        if reason := parity_reason(p_entry, rp):
             entry = dict(base, comparable=False, status="not comparable", notComparableKind="same-work", reason=reason,
                          cpuModel=None, vcpus=None, validRuns={"golangci": 0, "vxc": 0}, excludedRuns=[], **dict.fromkeys(PHASES))
             repo_entries.append(entry)
@@ -1345,6 +1302,7 @@ def main():
         "slowerRepos": slower_repos,
         "repos": repo_entries,
         "notComparableRepos": not_comparable_repos,
+        "excluded": plan.get("excluded", []),
         "excludedCpuJobs": excluded_cpu_jobs,
     }
 

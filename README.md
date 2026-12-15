@@ -46,7 +46,7 @@ Inputs: a vxc release `vxaccept-<shortsha>` with the tools, and `accept/repos.js
 
 1. A vxc commit is built into the release `vxaccept-<shortsha>` ([release](docs/vxaccept.md#release)).
 2. `vxaccept.yml` runs golangci-lint and vxc on each repository and compares the findings ([parity](docs/vxaccept.md)).
-3. `vxaccept-bench.yml` measures cold, edit and noop runs per repository, in waves, with cgroup memory and A/A noise bands ([bench](docs/bench.md)).
+3. By default, `vxaccept-bench.yml` checks each repository's own config against parity before scheduling the waves. It measures cold, edit and noop runs with cgroup memory and A/A noise bands ([bench](docs/bench.md)).
 4. Each bench job decides from the committed baselines of the same machine; the A/A repositories always measure both tools ([how](docs/baselines.md#how-a-bench-job-decides)):
 
 <picture>
@@ -71,7 +71,7 @@ VXC_SRC=../vxc scripts/vxaccept/rc.sh <vxc commit> v0.5.0   # before a release: 
 gh workflow run platform-smoke.yml -R versatile-labs/acceptance -f vxc_ref=<sha>
 ```
 
-An empty `repos` runs every repository. Every input of each workflow is in its page under [Docs](#docs).
+An empty `repos` selects all eligible repositories. For a smaller bench, include at least two qualifying [sentinels](docs/bench.md#planning-the-waves). Every input of each workflow is in its page under [Docs](#docs).
 
 <a id="docs"></a>
 

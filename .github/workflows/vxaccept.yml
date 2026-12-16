@@ -27,6 +27,8 @@ on:
         description: 'Trace the scripts and print every log of vxaccept in the job log'
         type: boolean
         default: false
+concurrency: {group: heavy-ci, cancel-in-progress: false}
+
 permissions:
   contents: read
 env:

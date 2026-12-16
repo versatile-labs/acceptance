@@ -35,7 +35,16 @@ esac
         gh.write_text("""#!/bin/bash
 set -eu
 case "$1 $2" in
-  "release view"|"run watch") exit 0 ;;
+  "release view") exit 0 ;;
+  "run watch")
+    echo "watch $3" >> "$WORK/run-events"
+    [ "$3" != "${WATCH_FAIL:-}" ] ;;
+  "run view")
+    case "${WATCH_STATUS:-}" in
+      completed) echo failure ;;
+      pending) exit 0 ;;
+      *) exit 2 ;;
+    esac ;;
   "api repos/versatile-labs/acceptance/actions/runs/"*)
     id=${2##*/}
     wf=vxaccept-bench.yml
@@ -48,8 +57,10 @@ case "$1 $2" in
       3-time) created=2000-01-01T00:00:00Z ;;
     esac
     echo '{"path":".github/workflows/'"$wf"'","head_branch":"'"$branch"'","created_at":"'"$created"'"}' ;;
-  "run list") wc -l < "$WORK/dispatches" ;;
-  "workflow run") printf '%s\\n' "$*" >> "$WORK/dispatches" ;;
+  "run list") awk 'END {print NR}' "$WORK/dispatches" ;;
+  "workflow run")
+    echo "dispatch $3" >> "$WORK/run-events"
+    printf '%s\\n' "$*" >> "$WORK/dispatches" ;;
   "run download") mkdir -p "${!#}"; cp "$WORK/"*.json "${!#}/" ;;
   *) exit 2 ;;
 esac
@@ -88,6 +99,11 @@ esac
     def test_rc_passes_controls_and_filter_only_to_benches(self):
         self.invoke(self.rc_fixture(), "HEAD", PRESETS="govet", PREFILTER_PARITY="false")
         self.assertEqual((self.root / "land").read_text(), "1 2 3\n")
+        self.assertEqual((self.root / "run-events").read_text().splitlines(), [
+            "dispatch vxaccept.yml", "watch 1",
+            "dispatch vxaccept-bench.yml", "watch 2",
+            "dispatch vxaccept-bench.yml", "watch 3",
+        ])
         parity, own, preset = self.log.read_text().splitlines()
         self.assertNotIn("reuse_golangci=", parity)
         self.assertNotIn("parity_reuse_audit_pct=", parity)
@@ -97,6 +113,25 @@ esac
             self.assertIn("-f sentinels=x/one,x/two.go", run)
             self.assertIn("-f prefilter_parity=false", run)
             self.assertIn("-f parity_run_id=1", run)
+
+    def test_rc_stops_if_failed_watch_cannot_confirm_completion(self):
+        script = self.rc_fixture()
+        for run, status in (("1", ""), ("2", "pending")):
+            with self.subTest(run=run, status=status):
+                self.log.write_text("")
+                result = subprocess.run(
+                    [script, "HEAD"],
+                    env=dict(self.env, RC_LAND="0", PRESETS="govet revive", WATCH_FAIL=run, WATCH_STATUS=status),
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"could not confirm run {run} completed", result.stderr)
+                self.assertEqual(len(self.log.read_text().splitlines()), int(run))
+
+    def test_rc_continues_after_confirmed_completion_of_failed_run(self):
+        output = self.invoke("rc.sh", "HEAD", RC_LAND="0", PRESETS="govet",
+                             WATCH_FAIL="2", WATCH_STATUS="completed")
+        self.assertIn("scripts/vxaccept/data-land.sh 1 2 3", output)
 
     def test_rc_rejects_invalid_parity_percent_before_dispatch(self):
         for value in ("-1", "101", "0.5", "bad"):

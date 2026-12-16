@@ -59,12 +59,27 @@ dispatch() {
   return 1
 }
 
+wait_for_run() {
+  local run=$1 failure_message=$2 conclusion
+  if gh run watch "$run" -R "$repo" --exit-status >/dev/null; then
+    return 0
+  fi
+  if ! conclusion=$(gh run view "$run" -R "$repo" --json status,conclusion \
+    -q 'select(.status == "completed") | .conclusion') || [ -z "$conclusion" ]; then
+    echo "rc: could not confirm run $run completed; stopping before any further dispatch" >&2
+    return 1
+  fi
+  if [ "$conclusion" != success ]; then
+    echo "$failure_message" >&2
+  fi
+}
+
 parity_inputs=()
 if [ -n "${PARITY_REUSE:-}" ]; then parity_inputs+=(-f reuse_golangci="$PARITY_REUSE"); fi
 if [ -n "${PARITY_REUSE_AUDIT_PCT:-}" ]; then parity_inputs+=(-f parity_reuse_audit_pct="$PARITY_REUSE_AUDIT_PCT"); fi
 parity=$(dispatch vxaccept.yml -f vxc_tag="$tag" -f repos="${REPOS:-}" -f exclude="${EXCLUDE:-}" "${parity_inputs[@]}")
 echo "rc: parity https://github.com/$repo/actions/runs/$parity (waiting)"
-gh run watch "$parity" -R "$repo" --exit-status >/dev/null || echo "rc: parity run $parity did not succeed; the bench compares with what it recorded" >&2
+wait_for_run "$parity" "rc: parity run $parity did not succeed; the bench compares with what it recorded"
 
 benches=()
 bench_inputs=()
@@ -75,9 +90,7 @@ for preset in "" ${PRESETS:-}; do
     -f parity_run_id="$parity" -f config_preset="$preset" -f reuse_golangci="${REUSE_GOLANGCI:-true}" "${bench_inputs[@]}")
   echo "rc: bench ${preset:-own config} https://github.com/$repo/actions/runs/$b"
   benches+=("$b")
-done
-for b in "${benches[@]}"; do
-  gh run watch "$b" -R "$repo" --exit-status >/dev/null || echo "rc: bench run $b did not succeed" >&2
+  wait_for_run "$b" "rc: bench run $b did not succeed"
 done
 
 if [ "${RC_LAND:-1}" != 0 ]; then

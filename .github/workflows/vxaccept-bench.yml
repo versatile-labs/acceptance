@@ -35,6 +35,8 @@ on:
         description: 'Trace scripts in job logs'
         type: boolean
         default: false
+concurrency: {group: heavy-ci, cancel-in-progress: false}
+
 permissions:
   contents: read
   actions: read

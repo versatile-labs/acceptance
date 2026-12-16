@@ -30,7 +30,7 @@ def concurrency_options(value, block):
 
 class WorkflowConcurrency(unittest.TestCase):
     def test_heavy_workflows_share_workflow_level_concurrency(self):
-        for name in ("vxaccept.yml", "vxaccept-bench.yml", "vxtest-bench.yml"):
+        for name in ("vxaccept.yml", "vxaccept-bench.yml", "vxtest-bench.yml", "bench-preflight-check.yml"):
             with self.subTest(workflow=name):
                 workflow = (WORKFLOWS / name).read_text()
                 settings = [concurrency_options(value, block)

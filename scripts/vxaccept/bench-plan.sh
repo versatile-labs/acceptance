@@ -86,7 +86,9 @@ if [ -z "$preset" ]; then
   parity=(--parity-dir "$PARITY_DIR" --tag "${TAG:-}")
 fi
 
-python3 "$here/bench_parity.py" "${parity[@]}" --sentinels "${SENTINELS-gohugoio/hugo,spf13/cobra}" \
+sentinels=(--sentinels "${SENTINELS-gohugoio/hugo,spf13/cobra}")
+[ "${BENCH_PLAN_PREFLIGHT:-}" != 1 ] || sentinels=()
+python3 "$here/bench_parity.py" "${parity[@]}" "${sentinels[@]}" \
   --prefilter "${PREFILTER_PARITY:-true}" <<<"$candidates" |
 jq -c --argjson runs "$runs" --arg preset "$preset" --argjson reuse "$([ "$reuse" = 1 ] && echo true || echo false)" '
   .sentinels as $aa

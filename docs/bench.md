@@ -42,6 +42,14 @@ The `vxbench-plan` artifact contains `plan.json` and, for own-config runs, the e
 - **Results:** `vxbench-results` holds `bench-summary.json`, `bench-report.md` (also written to the step summary), `all-records.json`, `paired-golangci.json` for reruns and, when golangci-lint came from stored lines, `bench-stored.json`.
 - **Native fingerprint.** Benchmark records store the runner fingerprint in `native`, with an empty string when unavailable. When at least one golangci-lint side was reused, the report's `native shadow` line counts reused sides with at least three stored jobs matching the live fingerprint. It also totals selected stored lines with a missing or empty fingerprint across reused sides. These counts are informational.
 
+## Preflight export equivalence
+
+Dispatch `bench-preflight-check.yml` with `vxc_tag` and the same `repos`, `exclude`, `parity_run_id` and `prefilter_parity` inputs as the own-config bench. Each planned repository gets one job. The job runs the offline Go preflight with and without `-export` on the pinned tree, using separate build caches, then compares the frozen workload and edit file byte for byte.
+
+The job uploads one JSON line with the exit codes, workload hashes, edit paths and Go list wall times. The workflow summary counts equal repositories and lists differences, failures by mode and missing results. Removing `-export` waits for a run with 100% of planned repositories equal. Both modes must succeed for a repository to count as equal. Run it once per plan shape the bench uses: own-config, own-config with `prefilter_parity` off, and each `config_preset`.
+
+Equal outputs are necessary, not sufficient. Without `-export` the preflight no longer compiles the tree, so a repository that does not build offline fails in its timed runs instead of in the preflight, and the timed cold runs start with less of the toolchain and module sources in the page cache. The change that drops `-export` keeps a compile gate and measures cold wall time against stored lines before it lands.
+
 ## Staticcheck-only preset (`config_preset: staticcheck`)
 
 Replaces every repository's own configuration with `scripts/vxaccept/presets/staticcheck.golangci.yml` (`version: "2"`, `linters.default: none`, only `staticcheck`, default checks), passed by absolute path to golangci-lint and vxc, so every repository (v1 configurations included) gets the same workload. The run adds standalone `staticcheck` as a third side of every pair job (`scripts/vxaccept/staticcheck.sh` builds the `honnef.co/go/tools` version embedded in golangci-lint 2.15.0, v0.8.2 = staticcheck 2026.2.2, with Go 1.27.3) and an `aa-staticcheck` A/A control. Its position in the job rotates by wave (last, first, middle) so it is not always measured on the warmest or the coldest runner; the golangci-lint/vxc order is unchanged.

@@ -132,6 +132,43 @@ if [ -d "$WORK_ROOT/../pre-cache" ]; then echo present; else echo absent; fi >> 
         (tools / "fixture-time").rename(tools / "real-time")
         self.executable(tools / "fixture-time", 'cache-state\nexec real-time "$@"')
 
+    def test_preflight_check_recreates_tree_and_runs_both_modes_after_compile_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env, pin, accept = self.fixture(root)
+            (accept / "repos.jsonl").write_text(json.dumps({"repo": "fixture/test", "commit": pin}))
+            tools = Path(env["TOOLS"])
+            (tools / "go").rename(tools / "fixture-go")
+            self.executable(tools / "go", """
+if [ "$1" = list ]; then
+  [ "$GOPROXY" = off ] && [ "$GOTOOLCHAIN" = local ] || exit 90
+  [ ! -e "$GOCACHE/preflight" ] && [ ! -e extra.go ] || exit 91
+  printf '%s\\n' "$GOCACHE" >>"$CACHE_LOG"
+  touch "$GOCACHE/preflight"
+  case "$3" in
+    -export) touch extra.go; exit 2;;
+    -export=false) ;;
+    *) exit 92;;
+  esac
+fi
+exec fixture-go "$@"
+""")
+            cache_log = root / "cache-log"
+            env.update(WORK_ROOT=str(root / "work"), CACHE_LOG=str(cache_log), VXBENCH_TIME="/missing")
+            check = BENCH.with_name("bench_preflight.py")
+            result = subprocess.run([sys.executable, check, "check", "fixture/test"], env=env,
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            row = json.loads(result.stdout)
+            self.assertFalse(row["equal"])
+            self.assertEqual(row["export"]["goListExitCode"], 2)
+            self.assertEqual(row["no-export"]["goListExitCode"], 0)
+            self.assertEqual(row["no-export"]["editFile"], "main.go")
+            self.assertTrue(all(row[mode]["wallSeconds"] >= 0 for mode in ("export", "no-export")))
+            caches = cache_log.read_text().splitlines()
+            self.assertEqual(len(caches), 2)
+            self.assertEqual(len(set(caches)), 2)
+
     def store_timings(self, root, live):
         timings = root / "baselines/golangci-lint-test/go/test/timings"
         timings.mkdir(parents=True)

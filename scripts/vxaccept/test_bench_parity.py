@@ -124,6 +124,14 @@ class BenchParity(unittest.TestCase):
             self.assertNotEqual(failure.returncode, 0)
             self.assertIn("x/a is outside", failure.stderr)
 
+    def test_preflight_plans_one_job_per_repo_and_preserves_parity_filtering(self):
+        plan = self.planned(include="^x/(ok|type|pin)$", exclude="^x/pin$", BENCH_PLAN_PREFLIGHT="1")
+        self.assertEqual([r["repo"] for r in plan["repos"]], ["x/ok"])
+        self.assertEqual([r["repo"] for r in plan["excluded"]], ["x/type"])
+        self.assertEqual(plan["sentinels"], [])
+        jobs = [job for chunk in plan["wave"].values() for job in chunk["include"]]
+        self.assertEqual([(job["r"], job["k"]) for job in jobs], [("x/ok", "tools")])
+
     def test_preset_never_fetches_or_filters_parity(self):
         plan = self.planned(preset="revive", TOOLS=str(self.tools), PARITY_RUN_ID="invalid", SENTINELS="x/old,x/fail")
         self.assertEqual(plan["count"], len(self.repos))

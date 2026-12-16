@@ -1,0 +1,47 @@
+scripts/vxaccept/bench_stored.py
+  s_a88451738d7b58::t_e45ae021ec571a 331-333,335
+  s_a88451738d7b58::t_0d17cc3ee97ed4 49,54,70-76,175-176,330,334,336,338-340,352
+scripts/vxaccept/bench.sh
+  s_a88451738d7b58::t_0d17cc3ee97ed4 113-121,371-372,696,750
+scripts/vxaccept/baseline_lookup.py
+  s_a88451738d7b58::t_e45ae021ec571a 111,129
+  s_a88451738d7b58::t_0d17cc3ee97ed4 112-115,134-135
+scripts/vxaccept/test_bench_stored.py
+  s_a88451738d7b58::t_21d643d519ca18 58,66,74,93-95,97-114
+  s_a88451738d7b58::t_f3e76ec020d61c 63-64,96
+  s_b3a548d4bdddb7::t_fb051de9f7ee63 115
+scripts/vxaccept/test_baseline.py
+  s_a88451738d7b58::t_21d643d519ca18 77-84,193-202
+  s_b3a548d4bdddb7::t_e0154b39746c23 203
+docs/baselines.md
+  s_a88451738d7b58::t_e45ae021ec571a 49
+  s_a88451738d7b58::t_0d17cc3ee97ed4 50
+scripts/vxaccept/test_bench_delegation.py
+  s_a88451738d7b58::t_f3e76ec020d61c 121-124
+  s_a88451738d7b58::t_21d643d519ca18 200-201
+  s_a88451738d7b58::t_043571cbbf6577 120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6fb88288edfdc2cf897d8f208c4c1eac5e601b66",
+  "prompts": {},
+  "sessions": {
+    "s_a88451738d7b58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ccb-3eea-7a23-aa89-84bdeab35f70",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    },
+    "s_b3a548d4bdddb7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4ac1e08f-3b55-4d8e-a979-3da606d5a747",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}

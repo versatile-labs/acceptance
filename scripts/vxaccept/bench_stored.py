@@ -46,12 +46,12 @@ def valid_wall(r, phase):
     return isinstance(wall, (float, int)) and math.isfinite(wall) and wall > 0
 
 
-def reference(root, rec, lines=None):
+def reference(root, rec, lines=None, *, selected=None):
     rows = [r for r in stored_lines(root, rec["repo"])
             if (lines is None or look.line_id(r) in lines) and all(valid_wall(r, p) for p in PHASES)]
     tools = look.toolchain(rec)
     res = look.lookup(rows, "golangci", rec.get("preset"), rec["machine"], look.workload(rec),
-                      MIN_JOBS, tools, distinct_jobs=True)
+                      MIN_JOBS, tools, distinct_jobs=True, selected=selected)
     res.update(repo=rec["repo"], toolchain=tools)
     if not res["enough"]:
         return res
@@ -67,7 +67,13 @@ def reference(root, rec, lines=None):
 
 def check(args):
     rec = json.loads(Path(args.record).read_text())
-    res = reference(args.root, rec)
+    selected = [] if args.native is not None else None
+    res = reference(args.root, rec, selected=selected)
+    if res["enough"] and selected is not None:
+        res["nativeShadow"] = {
+            "matchingJobs": sum(bool(args.native) and r.get("native") == args.native for r in selected),
+            "missingNativeLines": sum(not r.get("native") for r in selected),
+        }
     print(json.dumps(res, sort_keys=True))
     return 0 if res["enough"] else 3
 
@@ -166,6 +172,8 @@ def check_live_waves(agg, records, runs, stored, p_entry, preset):
 def confirm(args):
     ref = json.loads(Path(args.reference).read_text())
     out = {k: ref.get(k) for k in REFERENCE_KEYS}
+    if "nativeShadow" in ref:
+        out["nativeShadow"] = ref["nativeShadow"]
     out.update(jobId=args.job_id, run=args.run)
     try:
         vx = json.loads(Path(args.vxc_record).read_text())
@@ -319,12 +327,17 @@ def report(args):
         rows.append(row)
     out = {"schema": "vxaccept-bench/stored/2", "errorRun": ERROR_RUN, "worstErrorPct": WORST_ERROR_PCT, "repos": rows}
     Path(args.out, "bench-stored.json").write_text(json.dumps(out, indent=2, sort_keys=True) + "\n")
-    lines = markdown(rows, agg.MIN_RUNS)
+    sides = [side for items in refs.values() for side in items]
+    shadows = (side.get("nativeShadow") for side in sides)
+    matching_jobs = (shadow.get("matchingJobs") for shadow in shadows if isinstance(shadow, dict))
+    native_matches = sum(type(n) is int and n >= MIN_JOBS for n in matching_jobs)
+    native_summary = f"native shadow: {native_matches} of {len(sides)} reused sides have >={MIN_JOBS} stored jobs with the live native"
+    lines = markdown(rows, agg.MIN_RUNS) if rows else []
+    lines.extend(["", native_summary])
     md = "\n".join(lines) + "\n"
-    if rows:
-        for target in filter(None, (Path(args.out, "bench-report.md"), os.environ.get("GITHUB_STEP_SUMMARY"))):
-            with open(target, "a", encoding="utf-8") as f:
-                f.write(md)
+    for target in filter(None, (Path(args.out, "bench-report.md"), os.environ.get("GITHUB_STEP_SUMMARY"))):
+        with open(target, "a", encoding="utf-8") as f:
+            f.write(md)
     print(f"bench-stored: {len(rows)} repositories against stored references, "
           f"{sum(1 for r in rows if r['problems'])} with a problem")
     return 0
@@ -336,6 +349,7 @@ def main(argv=None):
     c = sub.add_parser("check")
     c.add_argument("root", help="the acceptance checkout holding baselines/")
     c.add_argument("--record", required=True, help="prepared workload, machine and toolchain from bench.sh")
+    c.add_argument("--native", help="live native fingerprint for shadow counts")
     f = sub.add_parser("confirm")
     f.add_argument("root")
     f.add_argument("reference", help="the output of check")

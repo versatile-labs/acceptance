@@ -46,6 +46,8 @@ GitHub-hosted runners cannot be pinned to a CPU. The imported data has seven CPU
 
 The image version and the exact kernel are recorded but are not part of the machine key: the image changes weekly, and the data does not yet show whether that moves timings (two comparable cases). The sentinels below answer it over time.
 
+Bench records capture the runner's native fingerprint in shadow mode, outside the machine key. The report tracks how often reused sides have at least three jobs with the live fingerprint to measure how often an image change would make a reference unusable.
+
 ## What may become reference data
 
 A line is imported only from a run whose aggregate checked it, and only when it passed: schema `vxaccept-bench/record/3`, no `findingsProblems`, `workloadProblem`, `releaseProblem` or `peerTraceProblems`, and not itself a stored reference. A run cancelled before its aggregate is checked by running the same aggregate locally over its job artifacts (`reaggregate.sh`); on run 47586773509, which has both, the local records are identical to the workflow's. A run whose vxaccept tag has no parity summary cannot be checked and is not imported. A parity run whose golangci-lint binary is not recorded is refused, because it cannot be shown to be the stored binary.

@@ -108,7 +108,11 @@ def line_id(r):
             "job": r.get("jobId"), "wave": r.get("run"), "tool": r.get("tool"), "repo": r.get("repo")}
 
 
-def lookup(rows, tool, preset, machine, want=None, minimum=3, tools=None, *, distinct_jobs=False):
+def without_native(row):
+    return {key: value for key, value in row.items() if key != "native"}
+
+
+def lookup(rows, tool, preset, machine, want=None, minimum=3, tools=None, *, distinct_jobs=False, selected=None):
     key = machine_key(machine)
     rows = [r for r in rows if usable(r, tool, preset) and machine_key(r.get("machine") or {}) == key]
     if want is not None:
@@ -122,11 +126,13 @@ def lookup(rows, tool, preset, machine, want=None, minimum=3, tools=None, *, dis
             if not line["run"] or not line["job"] or not line["wave"]:
                 continue
             job = (line["run"], line["attempt"], line["job"])
-            if job in jobs and jobs[job] != r:
+            if job in jobs and (jobs[job] is None or without_native(jobs[job]) != without_native(r)):
                 jobs[job] = None
             else:
                 jobs[job] = r
         rows = [r for r in jobs.values() if r is not None]
+    if selected is not None:
+        selected.extend(rows)
     works = {json.dumps(workload(r), sort_keys=True) for r in rows}
     out = {"machine": key, "tool": tool, "preset": preset or "", "n": len(rows), "enough": False,
            "runs": sorted({r.get("runUrl") for r in rows if r.get("runUrl")})}

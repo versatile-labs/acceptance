@@ -74,6 +74,14 @@ class Import(unittest.TestCase):
         self.bench([record("golangci", 1, 10.0, machine=dict(EPYC, kernel="7.0.0-1018-aws"))])
         self.assertEqual(json.loads((self.base / "timings/7.jsonl").read_text())["machine"]["cloud"], "aws")
 
+    def test_import_preserves_optional_native_fingerprint(self):
+        native = "a" * 64
+        _, refused = self.bench([record("golangci", 1, 10.0, native=native), record("golangci", 2, 11.0)])
+        self.assertEqual(refused, [])
+        rows = look.read_lines(self.base, "spf13/cobra")
+        self.assertEqual(rows[0]["native"], native)
+        self.assertNotIn("native", rows[1])
+
     def test_a_different_golangci_binary_of_the_same_version_is_refused(self):
         self.bench([record("golangci", 1, 10.0)])
         with self.assertRaises(imp.ImportError_):
@@ -181,6 +189,17 @@ class Lookup(unittest.TestCase):
     def test_fewer_than_the_minimum_is_not_enough(self):
         path = self.write([record("golangci", 1, 10.0), record("golangci", 2, 10.5)])
         self.assertFalse(look.lookup(path, "golangci", "", EPYC)["enough"])
+
+    def test_native_does_not_change_lookup_even_for_duplicate_jobs(self):
+        rows = [record("golangci", i, 10.0 + i, job=i) for i in range(1, 4)]
+        rows.append(rows[0])
+        with_native = [dict(r, native=str(i) * 64) for i, r in enumerate(rows)]
+        for distinct in (False, True):
+            with self.subTest(distinct_jobs=distinct):
+                before = look.lookup(rows, "golangci", "", EPYC, distinct_jobs=distinct)
+                after = look.lookup(with_native, "golangci", "", EPYC, distinct_jobs=distinct)
+                self.assertTrue(before["enough"])
+                self.assertEqual(json.dumps(before, sort_keys=True), json.dumps(after, sort_keys=True))
 
     def test_lines_of_other_methods_flagged_or_reused_are_left_out(self):
         path = self.write([record("golangci", 1, 10.0, schema="old"), record("golangci", 2, 10.0, workloadProblem="x"),

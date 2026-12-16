@@ -117,6 +117,11 @@ esac
 
     def track_pre_cache(self, tools):
         self.executable(tools / "python3", f"""
+if [ "${{1##*/}}" = native.py ]; then
+  echo hit >> "$LOG.native"
+  printf '%064d\\n' 1
+  exit 0
+fi
 if [ "${{2:-}}" = check ]; then touch "$XDG_CACHE_HOME/lookup"; fi
 exec "{sys.executable}" "$@"
 """)
@@ -192,6 +197,8 @@ done
                     self.assertEqual(len(set(cold)), 4 * count)
                     records = [json.loads(p.read_text()) for p in out.glob("*/record.json")]
                     self.assertEqual(len(records), count)
+                    self.assertEqual({r["native"] for r in records}, {"0" * 63 + "1"})
+                    self.assertEqual(log.with_suffix(".native").read_text().splitlines(), ["hit"])
                     self.assertTrue(all(r["noop"]["status"] == "ok" for r in records))
                     self.assertEqual(len({r["prep"]["workloadSha256"] for r in records}), 1)
                     self.assertFalse((work / "pre-cache").exists())

@@ -210,6 +210,17 @@ class Lookup(unittest.TestCase):
         path = self.write([record("golangci", 1, 10.0), record("golangci", 2, 10.5)])
         self.assertFalse(look.lookup(path, "golangci", "", EPYC)["enough"])
 
+    def test_read_run_lines_only_loads_numeric_runs_before_cutoff(self):
+        base = Path(self.tmp.name)
+        timings = base / "timings"
+        timings.mkdir()
+        row = record("golangci", 1, 10.0)
+        (timings / "9.jsonl").write_text(json.dumps(row))
+        (timings / "10.jsonl").write_text(json.dumps(row))
+        for run in ("11", "12", "unknown"):
+            (timings / f"{run}.jsonl").write_text(f'{{"repo": "{row["repo"]}"')
+        self.assertEqual(list(look.read_run_lines(base, row["repo"], before_run=11)), [(9, row), (10, row)])
+
     def test_cli_lookup_uses_only_the_selected_preflight_kind(self):
         base = Path(self.tmp.name)
         timings = base / "timings"

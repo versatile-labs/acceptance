@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import zlib
 
@@ -10,10 +11,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "vxaccept"))
 from baseline_lookup import this_machine
 from native import fingerprint
 
+HARNESS_FILES = ("cell.sh", "cgrun.sh", "plan.sh", "records.py")
+
 
 def set_hash(values):
     data = json.dumps(sorted(values), separators=(",", ":")).encode()
     return hashlib.sha256(data).hexdigest()
+
+
+def harness_hash(directory=Path(__file__).resolve().parent):
+    return set_hash((name, hashlib.sha256((directory / name).read_bytes()).hexdigest())
+                    for name in HARNESS_FILES)
 
 
 def test_hashes(path):
@@ -34,7 +42,7 @@ def test_hashes(path):
                 packages.add(package)
                 action = event.get("Action")
                 if action in ("pass", "fail") or (not test and action == "skip"):
-                    outcomes.add((package, test, action))
+                    outcomes.add((package, re.sub(r"\d{6,}", "N", test), action))
     except (OSError, EOFError, zlib.error):
         return None, None
     return set_hash(packages), set_hash(outcomes)
@@ -48,7 +56,8 @@ def records(out, go_version):
         "commit": meta["pin"],
         "rep": meta["rep"],
         "goVersion": go_version,
-        "harness": os.getenv("GITHUB_SHA") or None,
+        "harness": harness_hash(),
+        "acceptanceCommit": os.getenv("GITHUB_SHA") or None,
         "machine": this_machine(),
         "native": fingerprint(),
         "imageOS": os.getenv("ImageOS", ""),

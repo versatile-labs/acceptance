@@ -76,3 +76,11 @@ Same mechanism as the staticcheck preset: `scripts/vxaccept/presets/<preset>.gol
 `vxtest-bench.yml` compares `vxtest` with `go test` on Ubuntu 26.04. Each repository and repetition measures full-cold, PR-cold, PR-warm and rerun scenarios. PR-warm primes the tool's cache at the parent commit. The benchmark reports wall time, CPU time, memory and parity from the live runs.
 
 Each measurement job adds a `timings.jsonl` artifact file with one line per tool. The aggregate publishes those lines to `data/vxtest-<run id>` for landing. See [vxtest timing records](baselines.md#vxtest-timing-records) for the stored fields and layout.
+
+The aggregate adds a **go test reuse shadow** section to `report.md` and writes the per-repetition comparisons to `go-test-shadow.json`. Both tools still run live, and the wall, CPU, memory and parity tables still use those live measurements.
+
+The shadow counts a repository phase as reusable when every planned Go repetition has a reference from at least three matching jobs across at least two earlier runs. A skipped or missing repetition prevents full coverage. The report shows reusable phases and repetition coverage for full-cold, PR-cold, PR-warm and rerun, with PR-warm preparation on its own row.
+
+For each scenario, the report uses all referenced repetitions to show the median, p10 and p90 of the live-to-stored wall ratio, the share within ±5%, and median CPU and memory ratios. It counts missing hashes, live-versus-stored hash mismatches and disagreements among stored jobs separately for package and outcome hashes. A referenced repetition can contribute to more than one hash count.
+
+For each existing win/tie/loss row with full repetition coverage, the shadow replaces the live Go wall median with the median of the repetition-level reference medians. It applies the same verdict thresholds and reports how many rows flip. The report also lists common reasons a reference could not be formed. The JSON has the reasons, matching job and run counts, metric comparisons and verdict changes for individual rows and repetitions.

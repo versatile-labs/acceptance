@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from records import main, records, set_hash, test_hashes
+from records import HARNESS_FILES, harness_hash, main, records, set_hash, test_hashes
 from baseline_lookup import machine_key
 
 
@@ -61,7 +61,8 @@ class TimingRecords(unittest.TestCase):
             self.assertEqual(row["schema"], "vxtest-bench/record/1")
             self.assertEqual((row["repo"], row["commit"], row["rep"], row["tool"]), ("spf13/cobra", "pinned", 2, tool))
             self.assertEqual(row["goVersion"], "go1.27.3")
-            self.assertEqual(row["harness"], "acceptance-sha")
+            self.assertEqual(row["harness"], harness_hash())
+            self.assertEqual(row["acceptanceCommit"], "acceptance-sha")
             self.assertEqual(row["native"], "native")
             self.assertEqual((row["imageOS"], row["imageVersion"], row["runAttempt"]), ("ubuntu26", "20261216.1", "2"))
             self.assertEqual(machine_key(row["machine"]),
@@ -71,7 +72,7 @@ class TimingRecords(unittest.TestCase):
         self.assertEqual((cold["cg_peak_kb"], cold["rss_kb"], cold["memsrc"]), (0, 1024, "none"))
         self.assertNotIn("vxTest", cold)
         self.assertEqual(cold["packageSetSha256"], set_hash({"pkg-a", "pkg-b"}))
-        self.assertEqual(cold["testSetSha256"], set_hash({("pkg-a", "TestPass123456", "pass")}))
+        self.assertEqual(cold["testSetSha256"], set_hash({("pkg-a", "TestPassN", "pass")}))
         prep = go["phases"]["pr-warm-prep"]
         self.assertEqual((prep["commit"], prep["goTest"], prep["testSetSha256"]), ("parent", normal, set_hash(set())))
         self.assertEqual(vx["phases"]["pr-warm-prep"]["vxTest"], vx_all)
@@ -84,12 +85,37 @@ class TimingRecords(unittest.TestCase):
         self.assertEqual(vx["vxcCommit"], "vxc-sha")
         self.assertEqual(vx["phases"]["rerun"], {"status": "skipped", "reason": "job budget"})
 
-    def test_harness_is_null_without_github_sha(self):
+    def test_harness_is_independent_of_github_sha(self):
         meta = {"repo": "spf13/cobra", "pin": "pinned", "rep": 2}
         (self.out / "meta.json").write_text(json.dumps(meta))
         (self.out / "cells.jsonl").touch()
         with patch("records.this_machine"), patch("records.fingerprint"), patch.dict("os.environ", clear=True):
-            self.assertEqual([row["harness"] for row in records(self.out, "go1.27.3")], [None, None])
+            local, _ = records(self.out, "go1.27.3")
+            with patch.dict("os.environ", {"GITHUB_SHA": "new-acceptance-tip"}):
+                ci, _ = records(self.out, "go1.27.3")
+        self.assertEqual(local["harness"], ci["harness"])
+        self.assertIsNone(local["acceptanceCommit"])
+        self.assertEqual(ci["acceptanceCommit"], "new-acceptance-tip")
+
+    def test_harness_tracks_each_measurement_file(self):
+        for name in HARNESS_FILES:
+            (self.out / name).write_text(name)
+        original = harness_hash(self.out)
+        self.assertEqual(len(original), 64)
+        for name in ("cell.sh", "cgrun.sh", "plan.sh", "records.py"):
+            with self.subTest(name=name):
+                (self.out / name).write_text("changed")
+                self.assertNotEqual(harness_hash(self.out), original)
+                (self.out / name).write_text(name)
+        (self.out / "data.json").write_text("new measurements")
+        self.assertEqual(harness_hash(self.out), original)
+
+    def test_hashes_normalize_long_numeric_test_tokens(self):
+        event = {"Package": "pkg", "Test": "TestA/123456/key9999999/12345", "Action": "pass"}
+        first = test_hashes(self.raw("first", [event]))
+        self.assertEqual(first[1], set_hash({("pkg", "TestA/N/keyN/12345", "pass")}))
+        self.assertEqual(first, test_hashes(self.raw("second", [dict(event, Test="TestA/987654/key123456/12345")])))
+        self.assertNotEqual(first, test_hashes(self.raw("third", [dict(event, Test="TestA/987654/key123456/54321")])))
 
     def test_hashes_ignore_order_and_duplicates_and_distinguish_outcomes(self):
         first = {"Package": "pkg", "Test": "TestA", "Action": "pass"}

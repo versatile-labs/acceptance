@@ -1,0 +1,35 @@
+scripts/vxtest-bench/records.py
+  s_c4aef70e70fb19::t_cecfbd859ba929 31-32,35-36,43,51,72-76,82-83
+scripts/vxaccept/baseline_import.py
+  s_c4aef70e70fb19::t_dbf6edd6d3365e 113-114
+  s_c4aef70e70fb19::t_cecfbd859ba929 108,173-174,184-185
+docs/baselines.md
+  s_c4aef70e70fb19::t_dbf6edd6d3365e 157,159-161
+scripts/vxaccept/test_baseline.py
+  s_c4aef70e70fb19::t_dbf6edd6d3365e 73-85
+.github/workflows/vxtest-bench.yml
+  s_c4aef70e70fb19::t_cecfbd859ba929 35,125
+scripts/vxtest-bench/cell.sh
+  s_c4aef70e70fb19::t_cecfbd859ba929 101-103,150
+scripts/vxaccept/test_data_land.py
+  s_c4aef70e70fb19::t_dbf6edd6d3365e 187-195
+scripts/vxtest-bench/test_records.py
+  s_c4aef70e70fb19::t_9a52d510e10721 8,30-34,36-39,42-44,54-55,58,64,71-72,77,79-81,87-93,105-123
+  s_c4aef70e70fb19::t_144b50a5a06a8b 124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "15d4ad9531fef8cde34ffc6bce273dca8d8dd929",
+  "prompts": {},
+  "sessions": {
+    "s_c4aef70e70fb19": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27efe-5361-74f0-a052-255eda58179f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}

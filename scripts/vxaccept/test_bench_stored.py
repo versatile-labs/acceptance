@@ -55,14 +55,15 @@ class StoredReuse(unittest.TestCase):
             code = bs.main([str(a) for a in argv])
         return code, buf.getvalue()
 
-    def check(self, machine=None, sha="g" * 64, **changes):
+    def check(self, machine=None, sha="g" * 64, *, native=None, **changes):
         rec = measured(record("vxc", 1, 2, machine=machine or EPYC, golangciSha256=sha))
         rec.update(changes)
         path = self.root / "prepared.json"
         path.write_text(json.dumps(rec))
-        return self.run_cli("check", self.root, "--record", path)
+        shadow = [] if native is None else ["--native", native]
+        return self.run_cli("check", self.root, "--record", path, *shadow)
 
-    def job(self, wave=1, machine=EPYC, wall=2.0, workload="w", preset=None, **kw):
+    def job(self, wave=1, machine=EPYC, wall=2.0, workload="w", preset=None, native=None, **kw):
         out = self.root / f"job{wave}"
         (out / "vxc-main").mkdir(parents=True)
         r = dict(measured(record("vxc", wave, wall, machine=machine), **kw), jobId=f"job-{wave}")
@@ -70,7 +71,7 @@ class StoredReuse(unittest.TestCase):
         r["preset"] = preset
         (out / "vxc-main" / "record.json").write_text(json.dumps(r))
         ref = self.root / f"ref{wave}.json"
-        ref.write_text(self.check(machine=machine, prep=r["prep"], preset=preset)[1])
+        ref.write_text(self.check(machine=machine, prep=r["prep"], preset=preset, native=native)[1])
         self.run_cli("confirm", self.root, ref, out / "vxc-main" / "record.json", out)
         self.jobs.append(r)
         return out
@@ -88,6 +89,40 @@ class StoredReuse(unittest.TestCase):
         self.assertEqual(json.loads(out)["n"], 3)
         self.assertEqual(self.check(machine=XEON)[0], 3)
         self.assertEqual(self.check(sha="h" * 64)[0], 3)
+
+    def test_native_shadow_counts_selected_jobs_without_affecting_reuse(self):
+        live = "a" * 64
+        rows = [measured(record("golangci", i, 10, job=i)) for i in range(1, 8)]
+        rows.extend([dict(rows[0]), measured(record("golangci", 8, 10, machine=XEON, job=8))])
+        path = self.base / "111.jsonl"
+        path.unlink()
+        self.store(rows)
+        before = self.check()
+        for row, native in zip(rows, [live, live, live, None, "", "b" * 64, "b" * 64, live, live], strict=True):
+            if native is not None:
+                row["native"] = native
+        path.unlink()
+        self.store(rows)
+        self.assertEqual(self.check(), before)
+        for wave, native, matching in ((1, live, 3), (2, "", 0)):
+            out = self.job(wave, native=native)
+            pointer = json.loads((out / "golangci-stored/stored.json").read_text())
+            self.assertEqual(pointer["status"], "ok")
+            self.assertEqual(pointer["nativeShadow"], {"matchingJobs": matching, "missingNativeLines": 2})
+        self.assertEqual(self.report()["waves"], 2)
+        report = (self.root / "bench-report.md").read_text().splitlines()
+        self.assertEqual([line for line in report if line.startswith("native shadow:")], [
+            "native shadow: 1 of 2 reused sides have >=3 stored jobs with the live native; "
+            "4 stored lines have no native",
+        ])
+
+    def test_report_omits_native_shadow_when_no_side_was_reused(self):
+        (self.root / "all-records.json").write_text("[]")
+        report = self.root / "bench-report.md"
+        report.write_text("# report\n")
+        code, _ = self.run_cli("report", self.root, self.root, "--plan", self.plan, "--root", self.root)
+        self.assertEqual(code, 0)
+        self.assertEqual(report.read_text(), "# report\n")
 
     def test_check_selects_the_full_prepared_workload(self):
         other = measured(record("golangci", 4, 42, commit="other"))

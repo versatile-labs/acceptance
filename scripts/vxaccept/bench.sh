@@ -110,6 +110,15 @@ fi
 
 export PATH="$tools:$PATH"
 
+if [ -n "$seed" ] && [ -f "$seed/native" ]; then
+  native_fingerprint=$(cat "$seed/native") || native_fingerprint=""
+else
+  native_fingerprint=$(python3 "$here/native.py") || native_fingerprint=""
+  if [ -n "$seed" ]; then
+    printf '%s\n' "$native_fingerprint" >"$seed/native" || true
+  fi
+fi
+
 # Record machine info before doing anything heavy.
 cpu_model=$(lscpu 2>/dev/null | sed -n 's/^Model name: *//p' | head -1)
 if [ -z "$cpu_model" ]; then
@@ -359,7 +368,8 @@ if [ -n "${VXBENCH_REFERENCE:-}" ]; then
       prep: {$configSha256, $workloadSha256, $editFile, $editSha256},
       machine: {$cpuModel, $vcpus, $ramMiB, $kernel, $goMaxProcsEnv}}' >"$work_root/prepared.json" \
     || prep_fail "could not write the prepared workload"
-  if python3 "$here/bench_stored.py" check "${BENCH_BASELINES:-$here/../..}" --record "$work_root/prepared.json" >"$work_root/reference.json"; then
+  if python3 "$here/bench_stored.py" check "${BENCH_BASELINES:-$here/../..}" --record "$work_root/prepared.json" \
+       --native "$native_fingerprint" >"$work_root/reference.json"; then
     mv "$work_root/reference.json" "$VXBENCH_REFERENCE" || prep_fail "could not save the stored reference"
     echo "bench: $repo using $(jq -r '.n' "$VXBENCH_REFERENCE") stored golangci-lint jobs on $cpu_model"
     if [ "$tool" = golangci ]; then exit 0; fi
@@ -683,6 +693,7 @@ jq -n \
   --arg os "$os_pretty" \
   --arg imageOS "${ImageOS:-}" \
   --arg imageVersion "${ImageVersion:-}" \
+  --arg native "$native_fingerprint" \
   --arg kernel "$kernel" \
   --argjson cloneWallS "$clone_wall" \
   --argjson modExit "$mod_exit" \
@@ -736,6 +747,7 @@ jq -n \
       imageVersion: $imageVersion,
       kernel: $kernel
     },
+    native: $native,
     memSource: $memSource,
     vxlintDelegated: (if $tool == "vxc" then any([$cold[0], $edit[0], $noop[0]][]; .delegated == true) else null end),
     offline: {goproxy: "off", gotoolchain: $gotoolchain},

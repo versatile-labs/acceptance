@@ -3,15 +3,12 @@ import argparse, glob, json, os, statistics
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import shadow
-
 ap = argparse.ArgumentParser()
 ap.add_argument("--records", required=True)
 ap.add_argument("--plan", required=True)
 ap.add_argument("--out", required=True)
 ap.add_argument("--run-url", default="")
-ap.add_argument("--run-id", type=int, default=os.getenv("GITHUB_RUN_ID"))
+ap.add_argument("--run-id", default=os.getenv("GITHUB_RUN_ID"))
 ap.add_argument("--baseline-root", type=Path, default=Path(__file__).resolve().parents[2])
 ap.add_argument("--meta", default="")
 ap.add_argument("--build", default="{}")
@@ -147,11 +144,21 @@ if not nm:
 for r in nm:
     md.append(f"- {r['repo']} {r['scenario']}: {'; '.join(r['skipped']) or 'no result'}")
 try:
-    reuse = shadow.build_shadow(Path(a.records), a.baseline_root, a.run_id, planned)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import shadow
+
+    run_id = int(a.run_id) if a.run_id else None
+    repetitions = {repo: set() for repo in planned}
+    for job in plan["matrix"]["include"]:
+        repetitions[job["r"]].add(job["rep"])
+    reuse = shadow.build_shadow(Path(a.records), a.baseline_root, run_id, repetitions, rows, verdict)
     shadow_md = shadow.markdown(reuse)
 except Exception as exc:
     reuse = {"error": f"{type(exc).__name__}: {exc}"}
     shadow_md = ["", "## go test reuse shadow", "", f"Shadow failed: {reuse['error']}. Measurements are unaffected."]
+try:
+    Path(a.out, "go-test-shadow.json").write_text(json.dumps(reuse, indent=2, sort_keys=True) + "\n")
+except Exception as exc:
+    shadow_md += ["", f"Could not write go-test-shadow.json: {exc}"]
 open(os.path.join(a.out, "report.md"), "w").write("\n".join(md + shadow_md) + "\n")
-Path(a.out, "go-test-shadow.json").write_text(json.dumps(reuse, indent=2, sort_keys=True) + "\n")
 print("\n".join(md[:14]))

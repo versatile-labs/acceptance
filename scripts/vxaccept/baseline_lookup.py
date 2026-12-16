@@ -95,11 +95,15 @@ def read_lines(baseline, repo):
     return [row for _, row in read_run_lines(baseline, repo)]
 
 
+def earlier_timing_files(baseline, before_run):
+    files = Path(baseline, "timings").glob("*.jsonl")
+    return sorted((int(f.stem), f) for f in files if f.stem.isdecimal() and int(f.stem) < before_run)
+
+
 def read_run_lines(baseline, repo, *, before_run=None):
-    for f in sorted(Path(baseline, "timings").glob("*.jsonl")):
-        run = f.stem
-        if before_run is not None and (not run.isdecimal() or int(run) >= before_run):
-            continue
+    files = (earlier_timing_files(baseline, before_run) if before_run is not None else
+             ((f.stem, f) for f in sorted(Path(baseline, "timings").glob("*.jsonl"))))
+    for run, f in files:
         for line in f.read_text().splitlines():
             if line.strip() and f'"{repo}"' in line:
                 r = json.loads(line)

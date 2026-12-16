@@ -216,9 +216,10 @@ class Lookup(unittest.TestCase):
         timings.mkdir()
         row = record("golangci", 1, 10.0)
         (timings / "9.jsonl").write_text(json.dumps(row))
-        for run in ("10", "11", "unknown"):
+        (timings / "10.jsonl").write_text(json.dumps(row))
+        for run in ("11", "12", "unknown"):
             (timings / f"{run}.jsonl").write_text(f'{{"repo": "{row["repo"]}"')
-        self.assertEqual(list(look.read_run_lines(base, row["repo"], before_run=10)), [("9", row)])
+        self.assertEqual(list(look.read_run_lines(base, row["repo"], before_run=11)), [(9, row), (10, row)])
 
     def test_cli_lookup_uses_only_the_selected_preflight_kind(self):
         base = Path(self.tmp.name)

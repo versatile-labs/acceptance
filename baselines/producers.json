@@ -5,5 +5,12 @@
     "source": "Local reproducible rebuild verified against the released binary's build info",
     "tag": "vxaccept-9ccb1ec9",
     "vxcCommit": "9ccb1ec9131f90345e34758da9918834b5f75885"
+  },
+  "9cb225550471b25f5f5367a3a06be7b3971d2bbca420fd8371109325639b91eb": {
+    "go": "go1.27.3",
+    "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043",
+    "source": "release META.json and SHA256SUMS",
+    "tag": "vxaccept-ce102a48",
+    "vxcCommit": "ce102a4803e21ce84e25982f17ecbdbabb78c7bd"
   }
 }

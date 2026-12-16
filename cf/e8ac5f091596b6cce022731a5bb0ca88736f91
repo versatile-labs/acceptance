@@ -1,0 +1,428 @@
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/1Panel-dev__1Panel.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/1Panel-dev__1Panel.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/99designs__aws-vault.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/99designs__aws-vault.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/AlistGo__alist.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/AlistGo__alist.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/FiloSottile__mkcert.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/FiloSottile__mkcert.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/IceWhaleTech__CasaOS.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/IceWhaleTech__CasaOS.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/JuliusBrussee__caveman.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/JuliusBrussee__caveman.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/MHSanaei__3x-ui.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/MHSanaei__3x-ui.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/QuantumNous__new-api.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/QuantumNous__new-api.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/SagerNet__sing-box.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/SagerNet__sing-box.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/Tencent__WeKnora.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/Tencent__WeKnora.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/The-Vibe-Company__quivr.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/The-Vibe-Company__quivr.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/TheAlgorithms__Go.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/TheAlgorithms__Go.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/Wei-Shaw__sub2api.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/Wei-Shaw__sub2api.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/XIU2__CloudflareSpeedTest.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/XIU2__CloudflareSpeedTest.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/XTLS__Xray-core.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/XTLS__Xray-core.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/abiosoft__colima.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/abiosoft__colima.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/alibaba__open-code-review.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/alibaba__open-code-review.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/aquasecurity__trivy.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/aquasecurity__trivy.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/authelia__authelia.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/authelia__authelia.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/avelino__awesome-go.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/avelino__awesome-go.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/beego__beego.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/beego__beego.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/binwiederhier__ntfy.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/binwiederhier__ntfy.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/caddyserver__caddy.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/caddyserver__caddy.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/charmbracelet__bubbletea.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/charmbracelet__bubbletea.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/chubin__wttr.in.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/chubin__wttr.in.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/cli__cli.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/cli__cli.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/cockroachdb__cockroach.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/cockroachdb__cockroach.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/danielmiessler__Fabric.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/danielmiessler__Fabric.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/derailed__k9s.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/derailed__k9s.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/docker__compose.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/docker__compose.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/ehang-io__nps.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/ehang-io__nps.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/etcd-io__etcd.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/etcd-io__etcd.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/ethereum__go-ethereum.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/ethereum__go-ethereum.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/evanw__esbuild.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/evanw__esbuild.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/fatedier__frp.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/fatedier__frp.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/gin-gonic__gin.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/gin-gonic__gin.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/github__github-mcp-server.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/github__github-mcp-server.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/gitleaks__gitleaks.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/gitleaks__gitleaks.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/glanceapp__glance.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/glanceapp__glance.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/go-gitea__gitea.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/go-gitea__gitea.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/go-gorm__gorm.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/go-gorm__gorm.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/go-playground__validator.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/go-playground__validator.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/gofiber__fiber.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/gofiber__fiber.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/gogs__gogs.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/gogs__gogs.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/goharbor__harbor.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/goharbor__harbor.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/gohugoio__hugo.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/gohugoio__hugo.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/grafana__k6.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/grafana__k6.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/halfrost__LeetCode-Go.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/halfrost__LeetCode-Go.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/harness__harness.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/harness__harness.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/hashicorp__consul.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/hashicorp__consul.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/hashicorp__terraform.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/hashicorp__terraform.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/hashicorp__vault.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/hashicorp__vault.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/helm__helm.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/helm__helm.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/iawia002__lux.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/iawia002__lux.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/infiniflow__ragflow.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/infiniflow__ragflow.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/istio__istio.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/istio__istio.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/jesseduffield__lazydocker.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/jesseduffield__lazydocker.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/jesseduffield__lazygit.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/jesseduffield__lazygit.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/juanfont__headscale.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/juanfont__headscale.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/junegunn__fzf.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/junegunn__fzf.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/k3s-io__k3s.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/k3s-io__k3s.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/kubernetes__kubernetes.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/kubernetes__kubernetes.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/kubernetes__minikube.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/kubernetes__minikube.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/labstack__echo.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/labstack__echo.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/micro-editor__micro.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/micro-editor__micro.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/milvus-io__milvus.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/milvus-io__milvus.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/moby__moby.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/moby__moby.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/mudler__LocalAI.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/mudler__LocalAI.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/multica-ai__multica.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/multica-ai__multica.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/nektos__act.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/nektos__act.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/netbirdio__netbird.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/netbirdio__netbird.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/netdata__netdata.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/netdata__netdata.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/ollama__ollama.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/ollama__ollama.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/opentofu__opentofu.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/opentofu__opentofu.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/photoprism__photoprism.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/photoprism__photoprism.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/pingcap__tidb.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/pingcap__tidb.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/podman-container-tools__podman.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/podman-container-tools__podman.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/projectdiscovery__nuclei.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/projectdiscovery__nuclei.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/prometheus__prometheus.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/prometheus__prometheus.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/rclone__rclone.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/rclone__rclone.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/restic__restic.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/restic__restic.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/robertkrimen__otto.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/robertkrimen__otto.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/router-for-me__CLIProxyAPI.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/router-for-me__CLIProxyAPI.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/schollz__croc.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/schollz__croc.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/seaweedfs__seaweedfs.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/seaweedfs__seaweedfs.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/segmentio__kafka-go.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/segmentio__kafka-go.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/sipeed__picoclaw.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/sipeed__picoclaw.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/spf13__cobra.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/spf13__cobra.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/spf13__viper.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/spf13__viper.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/syncthing__syncthing.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/syncthing__syncthing.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/tailscale__tailscale.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/tailscale__tailscale.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/traefik__traefik.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/traefik__traefik.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/usememos__memos.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/usememos__memos.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/v2fly__v2ray-core.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/v2fly__v2ray-core.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/v2ray__v2ray-core.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/v2ray__v2ray-core.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/vxcontrol__pentagi.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/vxcontrol__pentagi.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/wagoodman__dive.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/wagoodman__dive.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/wailsapp__wails.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/wailsapp__wails.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/yetone__magpie.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/yetone__magpie.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/zeromicro__go-zero.json.gz
+  h_6abdbb260968d1 2-3
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/findings/zeromicro__go-zero.provenance.json
+  h_6abdbb260968d1 2-4,6-7
+baselines/producers.json
+  h_6abdbb260968d1 8-14
+results/HISTORY.md
+  h_6abdbb260968d1 22
+results/vxc-ce102a48/go1.27.3/top100-2026-11-28/RESULT.json
+  h_6abdbb260968d1 1-5
+results/vxc-ce102a48/go1.27.3/top100-2026-11-28/runs/49683707931/findings-conflicts.jsonl
+  h_6abdbb260968d1 1-5
+results/vxc-ce102a48/go1.27.3/top100-2026-11-28/runs/49683707931/parity-comparisons.jsonl
+  h_6abdbb260968d1 1-200
+results/vxc-ce102a48/go1.27.3/top100-2026-11-28/runs/49683707931/parity-report.md
+  h_6abdbb260968d1 1-1594
+results/vxc-ce102a48/go1.27.3/top100-2026-11-28/runs/49683707931/parity.jsonl
+  h_6abdbb260968d1 1-100
+results/vxc-ce102a48/go1.27.3/top100-2026-11-28/runs/49683707931/reuse-shadow.json
+  h_6abdbb260968d1 1-917
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cfe8ac5f091596b6cce022731a5bb0ca88736f91",
+  "prompts": {},
+  "humans": {
+    "h_6abdbb260968d1": {
+      "author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}

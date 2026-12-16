@@ -1,0 +1,28 @@
+scripts/vxaccept/data-branch.sh
+  s_3255ca957958f1::t_d1041840ec3aed 5-6,29,35,37-49
+scripts/vxaccept/test_data_land.py
+  s_3255ca957958f1::t_d1041840ec3aed 119-120,127-128,184-207,212
+scripts/vxaccept/test_data_branch.py
+  s_3255ca957958f1::t_71df90d7b52c84 48,93
+  s_3255ca957958f1::t_d132aa5927650f 1-47,49-92,94-118
+scripts/vxaccept/data_land.py
+  s_3255ca957958f1::t_d1041840ec3aed 126-128
+docs/baselines.md
+  s_3255ca957958f1::t_d1041840ec3aed 153-154,164
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "15575c4bbdf38b0e52645646eda3359de397b1cb",
+  "prompts": {},
+  "sessions": {
+    "s_3255ca957958f1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27c41-b7f8-7de3-bad5-014ebc679c07",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}

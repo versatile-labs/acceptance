@@ -150,6 +150,8 @@ It asks GitHub to compare the measured commit with the tag and refuses unless th
 
 The aggregate jobs of `vxaccept.yml` and `vxaccept-bench.yml` run `scripts/vxaccept/data-branch.sh`. It imports the run and pushes one commit by `github-actions[bot]` to `data/parity-<run id>` or `data/bench-<run id>`. Reruns append `-<attempt>`. A refused import leaves a warning and the run stays green. The job log lists [refused lines](#what-may-become-reference-data).
 
+If the push from the run’s head fails and current `origin/main` contains that head, the script cherry-picks the data commit and retries the same branch. It regenerates `results/HISTORY.md` if that file is the only conflict. A commit failure, blocked retry, or failed retry fails the job.
+
 Actions cannot open pull requests in this repository. From a local acceptance checkout with Git LFS installed and `gh` authenticated, preview pending branches or land selected runs with the same script that `rc.sh` uses.
 
 ```sh
@@ -159,7 +161,7 @@ scripts/vxaccept/data-land.sh <parity run id> <bench run id>
 
 The fetch and push URLs for `origin` must point to `versatile-labs/acceptance` on GitHub. Omit the IDs to consider all remote data branches. A requested ID with no branch fails. For each kind and run ID, only the highest attempt with a branch is eligible. The script reports older attempts as superseded and keeps their branches even if it refuses the latest attempt. A merged landing pull request for a newer attempt keeps older attempts superseded after the newer branch is deleted.
 
-The script checks the completed workflow, the attempt’s head commit, both bot email addresses, the run URL and the changed paths and modes. It skips a branch if its head is already on `origin/main` or its landing pull request has merged.
+The script checks the completed workflow, both bot email addresses, the run URL and the changed paths and modes, and requires a single parent on `origin/main` at or descended from the attempt’s head commit. It skips a branch if its head is already on `origin/main` or its landing pull request has merged.
 
 Each eligible attempt starts from a fresh `origin/main` in a temporary worktree. The importer, its dependencies and the checks run from that worktree. The script merges the source branch and regenerates `results/HISTORY.md` if that is the only conflict. For other conflicts it can re-import artifacts only for a single-attempt run. Missing artifacts, a refused import or a mismatch in the original measurements or provenance stops publication and keeps the source branch. A dry run previews the result without committing or publishing.
 

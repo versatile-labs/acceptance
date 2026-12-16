@@ -116,15 +116,16 @@ class Check(unittest.TestCase):
                  "--author", f"github-actions[bot] <{author}>")
         return self.git("rev-parse", "HEAD")
 
-    def branch(self, name, files, *, attempts=1, parent=None, workflow=None, extra=False, status="completed", **kwargs):
+    def branch(self, name, files, *, attempts=1, parent=None, head_sha=None, workflow=None, extra=False,
+               status="completed", **kwargs):
         kind, run, *suffix = name.split("-")
         attempt = int(suffix[0]) if suffix else 1
         workflow = workflow or ("vxaccept.yml" if kind == "parity" else "vxaccept-bench.yml")
         info = {"id": int(run), "path": f".github/workflows/{workflow}", "status": status, "run_attempt": attempts}
         (self.root / run).write_text(json.dumps(info))
         (self.root / f"{run}-attempts-{attempt}").write_text(json.dumps(
-            dict(info, head_sha=parent or self.base, run_attempt=attempt)))
-        self.git("switch", "-q", "--detach", self.base)
+            dict(info, head_sha=head_sha or self.base, run_attempt=attempt)))
+        self.git("switch", "-q", "--detach", parent or self.base)
         if extra:
             self.commit({"results/HISTORY.md": "extra"})
         kwargs.setdefault("message", f"data: {kind} run {run}\n\nImported from {URL}/{run}")
@@ -180,11 +181,35 @@ class Check(unittest.TestCase):
         for run in ("21", "22"):
             self.assertIn(f"/actions/runs/{run}", history)
 
+    def test_parent_on_main_after_attempt_head_lands(self):
+        parent = self.commit({".github/workflows/vxaccept.yml": "updated"})
+        self.git("push", "origin", "main")
+        head = self.branch("bench-77", {RESULT: "{}"}, parent=parent)
+        self.land("77")
+        self.assertEqual(self.refs(), ["main"])
+        self.git("merge-base", "--is-ancestor", head, "origin/main")
+        self.assertEqual(self.git("show", f"origin/main:{RESULT}"), "{}")
+
+    def test_parent_on_side_branch_is_refused(self):
+        self.git("switch", "-q", "--detach", self.base)
+        parent = self.commit({"side": "side"})
+        self.branch("bench-77", {RESULT: "{}"}, parent=parent)
+        self.assert_refused("parent on origin/main")
+
+    def test_parent_on_main_outside_attempt_history_is_refused(self):
+        self.git("switch", "-q", "--detach", self.base)
+        head_sha = self.commit({"side": "attempt"})
+        self.git("switch", "-q", "main")
+        parent = self.commit({"main": "updated"})
+        self.git("push", "origin", "main")
+        self.branch("bench-77", {RESULT: "{}"}, parent=parent, head_sha=head_sha)
+        self.assert_refused("descended from the attempt head_sha")
+
     def test_invalid_provenance_and_paths_are_refused_before_publication(self):
         self.branch("bench-1", {"scripts/bad": "unsafe"})
         self.branch("bench-2", {RESULT: "{}"}, author="wrong@example.com")
         self.branch("bench-3", {RESULT: "{}"}, committer="wrong@example.com")
-        self.branch("bench-4", {RESULT: "{}"}, parent="0" * 40)
+        self.branch("bench-4", {RESULT: "{}"}, head_sha="0" * 40)
         self.branch("bench-5", {RESULT: "{}"}, message=f"{URL}/55")
         self.branch("bench-6", {"baselines/producers.json": None})
         self.branch("bench-7", {RESULT: Path("/tmp")})
@@ -200,6 +225,8 @@ class Check(unittest.TestCase):
         output = self.land(success=False)
         for i in range(1, 16):
             self.assertIn(f"refusing data/bench-{i}:", output)
+        self.assertIn("refusing data/bench-4: expected one parent on origin/main", output)
+        self.assertNotIn("fatal:", output)
         for reason in ("unexpected path scripts/bad", "author", "committer", "parent", "URL", "deletion",
                        "mode", "workflow", "completed"):
             self.assertIn(reason, output)

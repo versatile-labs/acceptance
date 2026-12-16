@@ -123,8 +123,15 @@ def verify(unit, base):
     if attempt["run_attempt"] != unit.attempt or str(attempt["id"]) != unit.run:
         raise ValueError("unexpected run or attempt")
     parent, author, committer, message = git("show", "-s", "--format=%P%x00%ae%x00%ce%x00%B", unit.head).split("\0", 3)
-    if parent != attempt["head_sha"] or not parent or " " in parent or not ancestor(parent, base):
-        raise ValueError("expected one commit with the attempt head_sha as its parent on origin/main")
+    head_sha = attempt["head_sha"]
+    if head_sha != parent:
+        resolved = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", "--end-of-options", f"{head_sha}^{{commit}}"],
+            capture_output=True, text=True)
+        head_sha = resolved.stdout.strip() if resolved.returncode == 0 else ""
+    if (not parent or " " in parent or not head_sha or not ancestor(parent, base)
+            or (head_sha != parent and not ancestor(head_sha, parent))):
+        raise ValueError("expected one parent on origin/main at or descended from the attempt head_sha")
     if author != BOT or committer != BOT:
         raise ValueError(f"unexpected author or committer email ({author}, {committer})")
     if unit.url not in message.split():

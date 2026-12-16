@@ -1,0 +1,27 @@
+.github/workflows/vxaccept.yml
+  s_8125421d799e0d::t_3d9839ed2a70eb 21
+scripts/vxaccept/test_parity_reuse.py
+  s_8125421d799e0d::t_3d9839ed2a70eb 669-672
+README.md
+  s_8125421d799e0d::t_3d9839ed2a70eb 48
+docs/baselines.md
+  s_8125421d799e0d::t_3d9839ed2a70eb 61,67
+docs/vxaccept.md
+  s_8125421d799e0d::t_3d9839ed2a70eb 17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "652ce449d639b2fbb120e8c42c6b0bc42d2578dd",
+  "prompts": {},
+  "sessions": {
+    "s_8125421d799e0d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27cba-abf9-76f2-8753-84fde0fbd35d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}

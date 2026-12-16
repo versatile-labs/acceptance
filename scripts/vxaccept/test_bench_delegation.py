@@ -40,7 +40,8 @@ case "$1 ${2-}" in
   "env -json") printf '%s\\n' '{"GOVERSION":"go1.27.3","GOOS":"linux","GOARCH":"amd64"}';;
   "list -deps")
     if [ "${FIXTURE_MODE:-}" = preflight ] && [ "$VXBENCH_JOB_ORDER" = 2 ]; then exit 1; fi
-    printf '{"ImportPath":"example.com/fixture","Dir":"%s","GoFiles":["main.go"]}\\n' "$PWD";;
+    printf '{"ImportPath":"example.com/fixture","Dir":"%s","GoFiles":["main.go"]}\\n' "$PWD"
+    if [ -n "${FIXTURE_PACKAGE_REPORT:-}" ]; then printf '%s\\n' "$FIXTURE_PACKAGE_REPORT"; fi;;
 esac
 """)
         self.executable(tools / "golangci-lint", 'case "$1" in version|--version) echo "golangci-lint 2.15.0";; esac\n')
@@ -169,6 +170,40 @@ exec fixture-go "$@"
             self.assertEqual(len(caches), 2)
             self.assertEqual(len(set(caches)), 2)
 
+    def test_list_preflight_rejects_package_load_errors_even_when_go_exits_zero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env, pin, accept = self.fixture(root)
+            (accept / "repos.jsonl").write_text(json.dumps({"repo": "fixture/test", "commit": pin}))
+            tools = Path(env["TOOLS"])
+            (tools / "go").rename(tools / "fixture-go")
+            self.executable(tools / "go", """
+if [ "$1" = list ]; then
+  [ "$3" = -export=false ] || exit 90
+  case "$4" in -json=*,Error,DepsErrors,Incomplete) ;; *) exit 91;; esac
+  touch "$LIST_RAN"
+fi
+exec fixture-go "$@"
+""")
+            out = root / "out"
+            for field, value in (("Error", {"Err": "bad package"}),
+                                 ("DepsErrors", [{"Err": "bad dependency"}]), ("Incomplete", True)):
+                with self.subTest(field=field):
+                    report = {"ImportPath": "example.com/broken", field: value}
+                    marker = root / field
+                    result = subprocess.run(["bash", BENCH, "fixture/test", "vxc", "1", "main"],
+                                            env=dict(env, OUT=str(out), WORK_ROOT=str(root / "work"),
+                                                     FIXTURE_PACKAGE_REPORT=json.dumps(report), LIST_RAN=str(marker)),
+                                            capture_output=True, text=True, timeout=30)
+                    self.assertTrue(marker.exists(), result.stdout + result.stderr)
+                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    self.assertIn("Go package preflight failed offline", (out / "setup-error.txt").read_text())
+                    logged = json.loads((out / "go-list.log").read_text())
+                    self.assertEqual(logged["ImportPath"], report["ImportPath"])
+                    self.assertEqual(logged[field], value)
+                    self.assertFalse((out / "workload.json").exists())
+                    self.assertFalse((out / "record.json").exists())
+
     def store_timings(self, root, live):
         timings = root / "baselines/golangci-lint-test/go/test/timings"
         timings.mkdir(parents=True)
@@ -235,6 +270,7 @@ done
                     records = [json.loads(p.read_text()) for p in out.glob("*/record.json")]
                     self.assertEqual(len(records), count)
                     self.assertEqual({r["native"] for r in records}, {"0" * 63 + "1"})
+                    self.assertEqual({r["preflight"] for r in records}, {"list"})
                     self.assertEqual(log.with_suffix(".native").read_text().splitlines(), ["hit"])
                     self.assertTrue(all(r["noop"]["status"] == "ok" for r in records))
                     self.assertEqual(len({r["prep"]["workloadSha256"] for r in records}), 1)
@@ -297,7 +333,8 @@ fi
                 if wave == 1:
                     self.store_timings(root, live)
                 if stored.exists():
-                    self.assertEqual(json.loads(stored.read_text())["status"], "ok")
+                    pointer = json.loads(stored.read_text())
+                    self.assertEqual((pointer["status"], pointer["preflight"]), ("ok", "list"))
                     vx = json.loads((out / "vxc-main/record.json").read_text())
                     self.assertEqual(vx["jobOrder"], 1 if wave == 2 else 2)
 

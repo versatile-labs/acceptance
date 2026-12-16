@@ -63,15 +63,17 @@ class StoredReuse(unittest.TestCase):
         shadow = [] if native is None else ["--native", native]
         return self.run_cli("check", self.root, "--record", path, *shadow)
 
-    def job(self, wave=1, machine=EPYC, wall=2.0, workload="w", preset=None, native=None, **kw):
+    def job(self, wave=1, machine=EPYC, wall=2.0, workload="w", preset=None, native=None, preflight=None, **kw):
         out = self.root / f"job{wave}"
         (out / "vxc-main").mkdir(parents=True)
         r = dict(measured(record("vxc", wave, wall, machine=machine), **kw), jobId=f"job-{wave}")
         r["prep"]["workloadSha256"] = workload
         r["preset"] = preset
+        if preflight is not None:
+            r["preflight"] = preflight
         (out / "vxc-main" / "record.json").write_text(json.dumps(r))
         ref = self.root / f"ref{wave}.json"
-        ref.write_text(self.check(machine=machine, prep=r["prep"], preset=preset, native=native)[1])
+        ref.write_text(self.check(machine=machine, prep=r["prep"], preset=preset, native=native, preflight=preflight)[1])
         self.run_cli("confirm", self.root, ref, out / "vxc-main" / "record.json", out)
         self.jobs.append(r)
         return out
@@ -89,6 +91,26 @@ class StoredReuse(unittest.TestCase):
         self.assertEqual(json.loads(out)["n"], 3)
         self.assertEqual(self.check(machine=XEON)[0], 3)
         self.assertEqual(self.check(sha="h" * 64)[0], 3)
+
+    def test_preflight_kind_controls_check_confirm_and_report(self):
+        rows = [measured(record("golangci", i, 5.0, preflight="list")) for i in (1, 2, 3)]
+        self.store(rows[:2])
+        code, out = self.check(preflight="list")
+        self.assertEqual((code, json.loads(out)["n"]), (3, 2))
+        self.store(rows[2:])
+        for kind, wall in ((None, 11.0), ("list", 5.0)):
+            with self.subTest(preflight=kind):
+                code, out = self.check(preflight=kind)
+                self.assertEqual(code, 0)
+                ref = json.loads(out)
+                self.assertEqual((ref["n"], ref["preflight"], ref["phases"]["cold"]["wallS"]["median"]), (3, kind, wall))
+        pointer_path = self.job(preflight="list") / "golangci-stored/stored.json"
+        pointer = json.loads(pointer_path.read_text())
+        self.assertEqual((pointer["status"], pointer["preflight"]), ("ok", "list"))
+        self.assertEqual(self.report()["waves"], 1)
+        del pointer["preflight"]
+        pointer_path.write_text(json.dumps(pointer))
+        self.assertIn("wave 1: vxc preflight differs from the stored lines", self.report()["problems"])
 
     def test_native_shadow_counts_selected_jobs_without_affecting_reuse(self):
         live = "a" * 64

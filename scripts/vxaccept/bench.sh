@@ -324,9 +324,9 @@ if [ "$config" != none ]; then
   esac
   config_sha=$(sha256sum "$config_file" | cut -d' ' -f1)
 fi
-export_flag=-export
-[ "$tool" != preflight-no-export ] || export_flag=-export=false
-go_list=(-deps "$export_flag" '-json=ImportPath,Dir,DepOnly,ForTest,Module,GoFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles,SwigFiles,SwigCXXFiles,SysoFiles,TestGoFiles,XTestGoFiles,EmbedFiles,TestEmbedFiles,XTestEmbedFiles,Imports,ImportMap')
+export_flag=-export=false
+[ "$tool" != preflight-export ] || export_flag=-export
+go_list=(-deps "$export_flag" '-json=ImportPath,Dir,DepOnly,ForTest,Module,GoFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles,SwigFiles,SwigCXXFiles,SysoFiles,TestGoFiles,XTestGoFiles,EmbedFiles,TestEmbedFiles,XTestEmbedFiles,Imports,ImportMap,Error,DepsErrors,Incomplete')
 [ "$test_packages" = false ] || go_list+=(-test)
 [ -z "$build_tags" ] || go_list+=("-tags=$build_tags")
 (cd "$workdir" && go env -json GOVERSION GOOS GOARCH CGO_ENABLED GOFLAGS GOEXPERIMENT) >"$work_root/go-env.raw.json" \
@@ -345,11 +345,19 @@ else
   list_packages || list_exit=$?
 fi
 [ "$list_exit" = 0 ] || prep_fail "Go package preflight failed offline (go-list.log)"
+package_errors=$(jq -c 'select(.Error or (.DepsErrors | length > 0) or .Incomplete) |
+  {ImportPath, Error, DepsErrors, Incomplete}' "$work_root/packages.json" 2>>"$out/go-list.log") \
+  || prep_fail "could not read Go package preflight output (go-list.log)"
+if [ -n "$package_errors" ]; then
+  printf '%s\n' "$package_errors" >>"$out/go-list.log"
+  prep_fail "Go package preflight failed offline (go-list.log)"
+fi
 python3 -IB "$here/bench-workload.py" "$workdir" "$work_root/packages.json" "$work_root/go-env.json" \
   "$out/workload.json" "$work_root/edit-file" "$config_sha" "$test_packages" "${assets_proof[@]}" \
   || prep_fail "could not freeze the compiled workload or choose an edit file"
 [ -z "$(git -C "$tree" status --porcelain)" ] || prep_fail "package preflight modified the pinned source tree"
 [ "$preflight_check" = false ] || exit 0
+preflight=list
 workload_sha=$(sha256sum "$out/workload.json" | cut -d' ' -f1)
 edit_file=$(cat "$work_root/edit-file")
 
@@ -377,11 +385,11 @@ if [ -n "${VXBENCH_REFERENCE:-}" ]; then
   planned_edit=$( { cat "$workdir/$edit_file" && printf '%s' "$edit"; } | sha256sum | cut -d' ' -f1) \
     || prep_fail "could not fingerprint the planned edit"
   jq -n --arg repo "$repo" --arg preset "$preset" --arg commit "$commit" --arg dir "$subdir" \
-    --arg config "$config" --arg configVersion "$config_ver" --argjson env "$env_json" \
+    --arg config "$config" --arg configVersion "$config_ver" --argjson env "$env_json" --arg preflight "$preflight" \
     --arg configSha256 "$config_sha" --arg workloadSha256 "$workload_sha" --arg editFile "$edit_file" --arg editSha256 "$planned_edit" \
     --arg goVersion "$effective_go" --arg runnerGoVersion "$runner_go" --arg golangciSha256 "$golangci_sha" --arg memSource "$mem_source" \
     --arg cpuModel "$cpu_model" --argjson vcpus "$vcpus" --argjson ramMiB "$ram_mib" --arg kernel "$kernel" --argjson goMaxProcsEnv "$gomaxprocs" \
-    '{$repo, $preset, $commit, $dir, $config, $configVersion, $env, $goVersion, $runnerGoVersion, $golangciSha256, $memSource,
+    '{$repo, $preset, $commit, $dir, $config, $configVersion, $env, $preflight, $goVersion, $runnerGoVersion, $golangciSha256, $memSource,
       prep: {$configSha256, $workloadSha256, $editFile, $editSha256},
       machine: {$cpuModel, $vcpus, $ramMiB, $kernel, $goMaxProcsEnv}}' >"$work_root/prepared.json" \
     || prep_fail "could not write the prepared workload"
@@ -711,6 +719,7 @@ jq -n \
   --arg imageOS "${ImageOS:-}" \
   --arg imageVersion "${ImageVersion:-}" \
   --arg native "$native_fingerprint" \
+  --arg preflight "$preflight" \
   --arg kernel "$kernel" \
   --argjson cloneWallS "$clone_wall" \
   --argjson modExit "$mod_exit" \
@@ -765,6 +774,7 @@ jq -n \
       kernel: $kernel
     },
     native: $native,
+    preflight: $preflight,
     memSource: $memSource,
     vxlintDelegated: (if $tool == "vxc" then any([$cold[0], $edit[0], $noop[0]][]; .delegated == true) else null end),
     offline: {goproxy: "off", gotoolchain: $gotoolchain},

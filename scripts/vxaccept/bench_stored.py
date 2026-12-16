@@ -31,7 +31,7 @@ PHASES = look.PHASES
 MIN_JOBS = 3
 ERROR_RUN = 48100731112
 WORST_ERROR_PCT = {"cold": 28.97, "edit": 32.26, "noop": 36.85}
-REFERENCE_KEYS = ("repo", "tool", "preset", "machine", "workload", "toolchain", "lines", "identities")
+REFERENCE_KEYS = ("repo", "tool", "preset", "machine", "workload", "toolchain", "preflight", "lines", "identities")
 
 
 def stored_lines(root, repo):
@@ -50,9 +50,10 @@ def reference(root, rec, lines=None, *, selected=None):
     rows = [r for r in stored_lines(root, rec["repo"])
             if (lines is None or look.line_id(r) in lines) and all(valid_wall(r, p) for p in PHASES)]
     tools = look.toolchain(rec)
+    preflight = rec.get("preflight")
     res = look.lookup(rows, "golangci", rec.get("preset"), rec["machine"], look.workload(rec),
-                      MIN_JOBS, tools, distinct_jobs=True, selected=selected)
-    res.update(repo=rec["repo"], toolchain=tools)
+                      MIN_JOBS, tools, preflight=preflight, distinct_jobs=True, selected=selected)
+    res.update(repo=rec["repo"], toolchain=tools, preflight=preflight)
     if not res["enough"]:
         return res
     for p in PHASES:
@@ -88,6 +89,8 @@ def verify_reference(root, rec, pointer, *, original_lines_only=False):
         problems.append("vxc ran on another machine than the stored lines")
     if look.toolchain(rec) != pointer.get("toolchain"):
         problems.append("Go, golangci-lint binary or memory accounting differs between vxc and the stored lines")
+    if rec.get("preflight") != pointer.get("preflight"):
+        problems.append("vxc preflight differs from the stored lines")
     if problems:
         return None, problems
     ref = reference(root, rec, pointer["lines"] if original_lines_only else None)
@@ -231,7 +234,7 @@ def markdown(rows, minimum):
     errors = ", ".join(f"{p} {e:g}%" for p, e in WORST_ERROR_PCT.items())
     lines = ["", "## vxc against stored golangci-lint lines (not same-job pairs)", "",
              "Each ratio divides the stored golangci-lint wall median by live vxc wall time. "
-             f"Each wave uses at least {MIN_JOBS} distinct jobs matching its machine, workload and toolchain. "
+             f"Each wave uses at least {MIN_JOBS} distinct jobs matching its machine, workload, toolchain and preflight. "
              f"Repository medians require at least {minimum} valid stored waves. All planned waves must pass "
              "with the same workload and diagnostics. A non-comparable aggregate verdict excludes the median.", "",
              f"Calibration compared 53 jobs from run {ERROR_RUN} with stored data excluding that run. "

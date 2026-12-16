@@ -112,9 +112,10 @@ def without_native(row):
     return {key: value for key, value in row.items() if key != "native"}
 
 
-def lookup(rows, tool, preset, machine, want=None, minimum=3, tools=None, *, distinct_jobs=False, selected=None):
+def lookup(rows, tool, preset, machine, want=None, minimum=3, tools=None, *, preflight=None, distinct_jobs=False, selected=None):
     key = machine_key(machine)
-    rows = [r for r in rows if usable(r, tool, preset) and machine_key(r.get("machine") or {}) == key]
+    rows = [r for r in rows if usable(r, tool, preset) and r.get("preflight") == preflight
+            and machine_key(r.get("machine") or {}) == key]
     if want is not None:
         rows = [r for r in rows if workload(r) == want]
     if tools is not None:
@@ -169,16 +170,19 @@ def main(argv=None):
     ap.add_argument("--preset", default="", help="empty for the repository's own config, or staticcheck, govet, revive")
     ap.add_argument("--machine", type=Path, help="a JSON file with a record's machine object; default: this machine")
     ap.add_argument("--workload", type=Path, help="a JSON file with commit, config, configSha256, workloadSha256, editSha256")
-    ap.add_argument("--record", type=Path, help="a measured record.json: take machine, workload and toolchain from it")
+    ap.add_argument("--record", type=Path, help="a measured record.json: match its machine, workload, toolchain and preflight")
     ap.add_argument("--min", type=int, default=3, help="same-machine lines needed to use the baseline (default 3)")
     args = ap.parse_args(argv)
     machine = json.loads(args.machine.read_text()) if args.machine else this_machine()
     want = json.loads(args.workload.read_text()) if args.workload else None
     tools = None
+    preflight = None
     if args.record:
         rec = json.loads(args.record.read_text())
         machine, want, tools = rec.get("machine") or {}, workload(rec), toolchain(rec)
-    res = lookup(read_lines(args.baseline, args.repo), args.tool, args.preset, machine, want, args.min, tools)
+        preflight = rec.get("preflight")
+    res = lookup(read_lines(args.baseline, args.repo), args.tool, args.preset, machine, want, args.min, tools,
+                 preflight=preflight)
     print(json.dumps(res, indent=2, sort_keys=True))
     return 0 if res["enough"] and "problem" not in res else 3
 

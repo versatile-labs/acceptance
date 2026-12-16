@@ -22,7 +22,7 @@ class Workload(unittest.TestCase):
         self.assertEqual(x, "<GOCACHE>/01/0123456789-d")
         self.assertNotEqual(x, module.canonical_path(str(b / "01/another-d"), [("GOCACHE", b)]))
 
-    def freeze_fixture(self, root, content):
+    def freeze_fixture(self, root, content, **fields):
         root.mkdir()
         subprocess.run(["git", "init", "-q"], cwd=root, check=True)
         (root / "main.go").write_text("package example\n")
@@ -31,11 +31,18 @@ class Workload(unittest.TestCase):
         (root / "dist").mkdir()
         (root / "dist" / "index.html").write_bytes(content)
         package_file = root / "package-graph.json"
-        package_file.write_text(json.dumps({"Dir": str(root), "ImportPath": "example.test/module",
-                                           "GoFiles": ["main.go"], "EmbedFiles": ["dist/index.html"]}))
+        package_file.write_text(json.dumps(dict(Dir=str(root), ImportPath="example.test/module",
+                                               GoFiles=["main.go"], EmbedFiles=["dist/index.html"], **fields)))
         env_file = root / "go-env.json"
         env_file.write_text("{}")
         return module.freeze(root, package_file, env_file, "same-config", False)
+
+    def test_preflight_status_fields_leave_workload_and_edit_unchanged(self):
+        with TemporaryDirectory() as td:
+            root = Path(td)
+            plain = self.freeze_fixture(root / "plain", b"same asset")
+            checked = self.freeze_fixture(root / "checked", b"same asset", Error=None, DepsErrors=[], Incomplete=False)
+            self.assertEqual(plain, checked)
 
     def test_ignored_embed_bytes_are_part_of_the_frozen_workload(self):
         with TemporaryDirectory() as td:

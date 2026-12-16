@@ -82,6 +82,13 @@ class Import(unittest.TestCase):
         self.assertEqual(rows[0]["native"], native)
         self.assertNotIn("native", rows[1])
 
+    def test_import_preserves_preflight_kind(self):
+        _, refused = self.bench([record("golangci", 1, 10.0, preflight="list"), record("golangci", 2, 11.0)])
+        self.assertEqual(refused, [])
+        rows = look.read_lines(self.base, "spf13/cobra")
+        self.assertEqual(rows[0]["preflight"], "list")
+        self.assertNotIn("preflight", rows[1])
+
     def test_a_different_golangci_binary_of_the_same_version_is_refused(self):
         self.bench([record("golangci", 1, 10.0)])
         with self.assertRaises(imp.ImportError_):
@@ -189,6 +196,23 @@ class Lookup(unittest.TestCase):
     def test_fewer_than_the_minimum_is_not_enough(self):
         path = self.write([record("golangci", 1, 10.0), record("golangci", 2, 10.5)])
         self.assertFalse(look.lookup(path, "golangci", "", EPYC)["enough"])
+
+    def test_record_lookup_uses_only_its_preflight_kind(self):
+        base = Path(self.tmp.name)
+        timings = base / "timings"
+        timings.mkdir()
+        old = record("golangci", 1, 12.0)
+        new = record("golangci", 1, 5.0, preflight="list")
+        (timings / "1.jsonl").write_text("".join(json.dumps(r) + "\n" for r in (old, new)))
+        live = base / "record.json"
+        for row in (old, new):
+            with self.subTest(preflight=row.get("preflight")):
+                live.write_text(json.dumps(row))
+                result = subprocess.run(["python3", look.__file__, base, row["repo"], "--record", live, "--min", "1"],
+                                        check=True, capture_output=True, text=True)
+                match = json.loads(result.stdout)
+                self.assertEqual(match["n"], 1)
+                self.assertEqual(match["phases"]["cold"]["wallS"]["median"], row["cold"]["wallS"])
 
     def test_native_does_not_change_lookup_even_for_duplicate_jobs(self):
         rows = [record("golangci", i, 10.0 + i, job=i) for i in range(1, 4)]

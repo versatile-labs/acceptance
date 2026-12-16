@@ -110,8 +110,19 @@ class StoredReuse(unittest.TestCase):
             self.assertEqual(pointer["status"], "ok")
             self.assertEqual(pointer["nativeShadow"], {"matchingJobs": matching, "missingNativeLines": 2})
         self.assertEqual(self.report()["waves"], 2)
-        report = (self.root / "bench-report.md").read_text()
-        self.assertEqual(report.count("native shadow: 1 of 2 reused sides have >=3 stored jobs with the live native"), 1)
+        report = (self.root / "bench-report.md").read_text().splitlines()
+        self.assertEqual([line for line in report if line.startswith("native shadow:")], [
+            "native shadow: 1 of 2 reused sides have >=3 stored jobs with the live native; "
+            "4 stored lines have no native",
+        ])
+
+    def test_report_omits_native_shadow_when_no_side_was_reused(self):
+        (self.root / "all-records.json").write_text("[]")
+        report = self.root / "bench-report.md"
+        report.write_text("# report\n")
+        code, _ = self.run_cli("report", self.root, self.root, "--plan", self.plan, "--root", self.root)
+        self.assertEqual(code, 0)
+        self.assertEqual(report.read_text(), "# report\n")
 
     def test_check_selects_the_full_prepared_workload(self):
         other = measured(record("golangci", 4, 42, commit="other"))

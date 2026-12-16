@@ -328,16 +328,22 @@ def report(args):
     out = {"schema": "vxaccept-bench/stored/2", "errorRun": ERROR_RUN, "worstErrorPct": WORST_ERROR_PCT, "repos": rows}
     Path(args.out, "bench-stored.json").write_text(json.dumps(out, indent=2, sort_keys=True) + "\n")
     sides = [side for items in refs.values() for side in items]
-    shadows = (side.get("nativeShadow") for side in sides)
-    matching_jobs = (shadow.get("matchingJobs") for shadow in shadows if isinstance(shadow, dict))
-    native_matches = sum(type(n) is int and n >= MIN_JOBS for n in matching_jobs)
-    native_summary = f"native shadow: {native_matches} of {len(sides)} reused sides have >={MIN_JOBS} stored jobs with the live native"
-    lines = markdown(rows, agg.MIN_RUNS) if rows else []
-    lines.extend(["", native_summary])
-    md = "\n".join(lines) + "\n"
-    for target in filter(None, (Path(args.out, "bench-report.md"), os.environ.get("GITHUB_STEP_SUMMARY"))):
-        with open(target, "a", encoding="utf-8") as f:
-            f.write(md)
+    if sides:
+        shadows = [side["nativeShadow"] for side in sides if isinstance(side.get("nativeShadow"), dict)]
+        matching_jobs = (shadow.get("matchingJobs") for shadow in shadows)
+        missing_lines = (shadow.get("missingNativeLines") for shadow in shadows)
+        native_matches = sum(type(n) is int and n >= MIN_JOBS for n in matching_jobs)
+        native_missing = sum(n for n in missing_lines if type(n) is int)
+        lines = markdown(rows, agg.MIN_RUNS)
+        lines.extend([
+            "",
+            f"native shadow: {native_matches} of {len(sides)} reused sides have >={MIN_JOBS} stored jobs "
+            f"with the live native; {native_missing} stored lines have no native",
+        ])
+        md = "\n".join(lines) + "\n"
+        for target in filter(None, (Path(args.out, "bench-report.md"), os.environ.get("GITHUB_STEP_SUMMARY"))):
+            with open(target, "a", encoding="utf-8") as f:
+                f.write(md)
     print(f"bench-stored: {len(rows)} repositories against stored references, "
           f"{sum(1 for r in rows if r['problems'])} with a problem")
     return 0

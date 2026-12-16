@@ -1,0 +1,26 @@
+scripts/vxaccept/test_workflow_concurrency.py
+  s_e23ba78b34f52b::t_44a425b046229a 9-30,36-40,47-48,50-52
+scripts/vxaccept/test_bench_dispatch.py
+  s_e23ba78b34f52b::t_53f8d69fa2d945 44,136-150
+  s_e23ba78b34f52b::t_9d4fa0a5088ea3 151
+scripts/vxaccept/rc.sh
+  s_e23ba78b34f52b::t_53f8d69fa2d945 72-75
+docs/baselines.md
+  s_e23ba78b34f52b::t_53f8d69fa2d945 139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e668c6d81fbb369fdf317fc2f7a912fe08f313b9",
+  "prompts": {},
+  "sessions": {
+    "s_e23ba78b34f52b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27c9e-51a5-70a2-8e99-7075b3e265cb",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}

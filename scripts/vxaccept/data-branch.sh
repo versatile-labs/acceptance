@@ -7,20 +7,22 @@
 # A commit failure or failed retry fails the job. A rerun of the workflow pushes data/<kind>-<run id>-<attempt>.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-kind=${1:?usage: $0 bench|parity <dir> [report]}
-dir=${2:?usage: $0 bench|parity <dir> [report]}
+kind=${1:?usage: $0 bench|parity|vxtest <dir> [report]}
+dir=${2:?usage: $0 bench|parity|vxtest <dir> [report]}
 run=${GITHUB_RUN_ID:?GITHUB_RUN_ID}
 summary=${GITHUB_STEP_SUMMARY:-/dev/stdout}
+paths=(baselines results repo-sets)
 case "$kind" in
   bench) args=(--bench-dir "$dir") ;;
   parity) args=(--parity-dir "$dir" --parity-report "${3:?parity needs the report path}") ;;
+  vxtest) args=(--vxtest-dir "$dir"); paths=(baselines/go-test) ;;
   *) echo "data-branch: unknown kind $kind" >&2; exit 2 ;;
 esac
 if ! python3 "$here/baseline_import.py" "${args[@]}" --run-id "$run"; then
   echo "::warning::data-branch: the import refused this run; nothing was committed (see the message above)"
   exit 0
 fi
-if [ -z "$(git status --porcelain -- baselines results repo-sets)" ]; then
+if [ -z "$(git status --porcelain -- "${paths[@]}")" ]; then
   echo "data-branch: nothing new to commit" | tee -a "$summary"
   exit 0
 fi
@@ -33,7 +35,7 @@ commit_data() {
     git config user.name "github-actions[bot]" &&
     git config user.email "41898282+github-actions[bot]@users.noreply.github.com" &&
     git switch -q -c "$branch" &&
-    git add baselines results repo-sets &&
+    git add -- "${paths[@]}" &&
     git commit -q -m "data: $kind run $run" -m "Imported by scripts/vxaccept/data-branch.sh from ${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-versatile-labs/acceptance}/actions/runs/$run"
 }
 resolve_history() (

@@ -17,6 +17,10 @@ cells=$out/cells.jsonl
 export GOTOOLCHAIN=local GOFLAGS= GOMAXPROCS= CGO_ENABLED=1
 export GOMODCACHE=$work/modcache
 sflag=(); [ "$short" = 1 ] && sflag=(-short)
+test_args=("${sflag[@]}" -json)
+full_args=(-count=1 "${test_args[@]}")
+go_test=(go test "${test_args[@]}" ./...)
+go_full=(go test "${full_args[@]}" ./...)
 
 log() { echo "[$(( $(date +%s) - t0 ))s] $*"; }
 note() { jq -nc --arg s "$1" --arg t "$2" --arg m "$3" --argjson rep "$rep" --arg repo "$repo" \
@@ -109,8 +113,8 @@ if (( rep % 2 )); then tools=(go vx); else tools=(vx go); fi
 for t in "${tools[@]}"; do
   if over; then note full-cold "$t" "job budget"; else
     co "$commit"; fresh "$t"
-    if [ "$t" = go ]; then measure full-cold go t -- go test -count=1 "${sflag[@]}" -json ./...
-    else measure full-cold vx t -- "$vx" --trace "$out/raw/trace-full-cold.json" --all -- -count=1 "${sflag[@]}" -json; fi
+    if [ "$t" = go ]; then measure full-cold go t -- "${go_full[@]}"
+    else measure full-cold vx t -- "$vx" --trace "$out/raw/trace-full-cold.json" --all -- "${full_args[@]}"; fi
   fi
 done
 
@@ -123,24 +127,27 @@ else
   for t in "${tools[@]}"; do
     if over; then note pr-cold "$t" "job budget"; else
       co "$child"; fresh "$t"
-      if [ "$t" = go ]; then measure pr-cold go t -- go test "${sflag[@]}" -json ./...
-      else measure pr-cold vx t -- "$vx" --trace "$out/raw/trace-pr-cold.json" --since "$parent" -- "${sflag[@]}" -json; fi
+      if [ "$t" = go ]; then measure pr-cold go t -- "${go_test[@]}"
+      else measure pr-cold vx t -- "$vx" --trace "$out/raw/trace-pr-cold.json" --since "$parent" -- "${test_args[@]}"; fi
     fi
   done
   for t in "${tools[@]}"; do
     if over; then note pr-warm "$t" "job budget"; note rerun "$t" "job budget"; continue; fi
     co "$parent"; fresh "$t"
-    if [ "$t" = go ]; then measure pr-warm go p -- go test "${sflag[@]}" -json ./...
-    else measure pr-warm vx p -- "$vx" --all -- "${sflag[@]}" -json; fi
+    if [ "$t" = go ]; then measure pr-warm go p -- "${go_test[@]}"
+    else measure pr-warm vx p -- "$vx" --all -- "${test_args[@]}"; fi
     co "$child"
-    if [ "$t" = go ]; then measure pr-warm go t -- go test "${sflag[@]}" -json ./...
-    else measure pr-warm vx t -- "$vx" --trace "$out/raw/trace-pr-warm.json" --since "$parent" -- "${sflag[@]}" -json; fi
+    if [ "$t" = go ]; then measure pr-warm go t -- "${go_test[@]}"
+    else measure pr-warm vx t -- "$vx" --trace "$out/raw/trace-pr-warm.json" --since "$parent" -- "${test_args[@]}"; fi
     if over; then note rerun "$t" "job budget"; continue; fi
-    if [ "$t" = go ]; then measure rerun go t -- go test "${sflag[@]}" -json ./...
-    else measure rerun vx t -- "$vx" --trace "$out/raw/trace-rerun.json" --all -- "${sflag[@]}" -json; fi
+    if [ "$t" = go ]; then measure rerun go t -- "${go_test[@]}"
+    else measure rerun vx t -- "$vx" --trace "$out/raw/trace-rerun.json" --all -- "${test_args[@]}"; fi
   done
 fi
 
 python3 -I "$here/parity.py" "$out" || echo "parity script failed" >&2
+python3 -E -s "$here/records.py" "$out" "$(go env GOVERSION)" \
+  "$(jq -nc --args '$ARGS.positional' -- "${go_full[@]}")" \
+  "$(jq -nc --args '$ARGS.positional' -- "${go_test[@]}")" || echo "::warning::vxtest timing records could not be written" >&2
 log done
 exit 0

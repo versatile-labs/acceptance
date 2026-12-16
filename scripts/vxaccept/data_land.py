@@ -17,7 +17,7 @@ GH_REPO = "versatile-labs/acceptance"
 IMPORTER = "scripts/vxaccept/baseline_import.py"
 MISSING_ARTIFACTS = 3
 BOT = "41898282+github-actions[bot]@users.noreply.github.com"
-WORKFLOWS = {"bench": "vxaccept-bench.yml", "parity": "vxaccept.yml"}
+WORKFLOWS = {"bench": "vxaccept-bench.yml", "parity": "vxaccept.yml", "vxtest": "vxtest-bench.yml"}
 HISTORY = "results/HISTORY.md"
 
 
@@ -82,6 +82,9 @@ def fetch_main():
 
 
 def allowed(unit, path):
+    if unit.kind == "vxtest" or path.startswith("baselines/go-test/"):
+        return unit.kind == "vxtest" and re.fullmatch(
+            rf"baselines/go-test/go[0-9]+\.[0-9]+(?:\.[0-9]+)?/vxtest-bench/timings/{unit.run}\.jsonl", path)
     return (path == HISTORY
             or re.fullmatch(r"repo-sets/[^/]+\.jsonl", path)
             or re.fullmatch(rf"results/(?:[^/]+/)*(?:RESULT\.json|runs/{unit.run}/.+)", path)
@@ -329,8 +332,8 @@ def main():
     groups = {}
     for entry in branches.splitlines():
         head, branch = entry.split(" ", 1)
-        match = re.fullmatch(r"data/(bench|parity)-([0-9]+)(?:-([0-9]+))?", branch)
-        if not match:
+        match = re.fullmatch(r"data/([a-z]+)-([0-9]+)(?:-([0-9]+))?", branch)
+        if not match or match[1] not in WORKFLOWS:
             if not requested:
                 print(f"data-land: refusing {branch}: unexpected branch name", file=sys.stderr)
                 failed = True

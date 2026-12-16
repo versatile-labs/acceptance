@@ -1,0 +1,23 @@
+scripts/vxaccept/test_bench_stored.py
+  s_7d9425c3a54ceb::t_933eaf7b70ce25 113-125
+docs/bench.md
+  s_7d9425c3a54ceb::t_933eaf7b70ce25 43
+scripts/vxaccept/bench_stored.py
+  s_7d9425c3a54ceb::t_933eaf7b70ce25 331-346
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "618e543ecd854f1fd54ee02294bff135b57bde77",
+  "prompts": {},
+  "sessions": {
+    "s_7d9425c3a54ceb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ce9-9e50-70c2-903d-b095d1134a41",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}

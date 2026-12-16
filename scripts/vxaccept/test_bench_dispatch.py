@@ -41,7 +41,7 @@ case "$1 $2" in
     [ "$3" != "${WATCH_FAIL:-}" ] ;;
   "run view")
     case "${WATCH_STATUS:-}" in
-      completed) echo failure ;;
+      completed) echo "${WATCH_CONCLUSION:-failure}" ;;
       pending) exit 0 ;;
       *) exit 2 ;;
     esac ;;
@@ -132,6 +132,22 @@ esac
         output = self.invoke("rc.sh", "HEAD", RC_LAND="0", PRESETS="govet",
                              WATCH_FAIL="2", WATCH_STATUS="completed")
         self.assertIn("scripts/vxaccept/data-land.sh 1 2 3", output)
+
+    def test_rc_stops_after_cancelled_run(self):
+        script = self.rc_fixture()
+        for run in ("1", "2"):
+            with self.subTest(run=run):
+                self.log.write_text("")
+                result = subprocess.run(
+                    [script, "HEAD"],
+                    env=dict(self.env, PRESETS="govet revive", WATCH_FAIL=run,
+                             WATCH_STATUS="completed", WATCH_CONCLUSION="cancelled"),
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"run {run} was cancelled; stopping before any further dispatch", result.stderr)
+                self.assertEqual(len(self.log.read_text().splitlines()), int(run))
+                self.assertFalse((self.root / "land").exists())
 
     def test_rc_rejects_invalid_parity_percent_before_dispatch(self):
         for value in ("-1", "101", "0.5", "bad"):

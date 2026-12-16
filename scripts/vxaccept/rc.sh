@@ -69,6 +69,10 @@ wait_for_run() {
     echo "rc: could not confirm run $run completed; stopping before any further dispatch" >&2
     return 1
   fi
+  if [ "$conclusion" = cancelled ]; then
+    echo "rc: run $run was cancelled; stopping before any further dispatch" >&2
+    return 1
+  fi
   if [ "$conclusion" != success ]; then
     echo "$failure_message" >&2
   fi

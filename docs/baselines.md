@@ -136,7 +136,7 @@ Set `PARITY_REUSE` and `PARITY_REUSE_AUDIT_PCT` to override the parity workflow 
 
 The script builds or reuses the `vxaccept-<shortsha>` release and waits for `vxaccept.yml` to finish. It dispatches `vxaccept-bench.yml` against that parity run. Set `PRESETS="staticcheck govet revive"` to add the preset benches. After all benches finish, `rc.sh` calls `data-land.sh` for the parity and bench run IDs and prints the promotion command. With automatic landing enabled, each run must match the dispatched workflow on `main` and have a creation timestamp later than dispatch. A concurrent dispatch of the same workflow can still match. Set `RC_LAND=0` to skip landing. Update the vxc docs and release notes, tag the release, then promote the result from an up-to-date checkout of `main`.
 
-`vxaccept`, `vxaccept-bench`, and `vxtest-bench` share the `heavy-ci` concurrency group, so GitHub runs one at a time and replaces any older pending run when a new one queues. Wait for the previous run to start or finish before dispatching manually, or use `rc.sh` to wait for completion before each successive dispatch.
+`vxaccept`, `vxaccept-bench`, and `vxtest-bench` share the `heavy-ci` concurrency group, so GitHub runs one at a time and replaces any older pending run when a new one queues. This includes benches dispatched by `scripts/vxaccept/rerun.sh`. Wait for the previous run to start or finish before dispatching manually or running `rerun.sh`. Within one invocation, `rc.sh` waits for completion before each successive dispatch and stops if a run is cancelled.
 
 ## From a measured commit to a release
 

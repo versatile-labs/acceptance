@@ -1,0 +1,40 @@
+.github/workflows/_bench-preflight-chunk.yml
+  s_fe0fee8a9ceb5c::t_0742f78ec83531 1-47
+scripts/vxaccept/test_bench_preflight.py
+  s_fe0fee8a9ceb5c::t_3a808f142e11cd 1-81
+scripts/vxaccept/test_workflow_concurrency.py
+  s_fe0fee8a9ceb5c::t_0742f78ec83531 33
+.github/workflows/bench-preflight-check.yml
+  s_fe0fee8a9ceb5c::t_0742f78ec83531 1-99
+scripts/vxaccept/bench.sh
+  s_fe0fee8a9ceb5c::t_0f0a6463e8860c 110-123,126-148,150-168
+  s_fe0fee8a9ceb5c::t_b5665bb195879d 38-42,51,107,109,169,327-329,336-347,351-352
+scripts/vxaccept/bench-plan.sh
+  s_fe0fee8a9ceb5c::t_534dda79507531 89-91
+scripts/vxaccept/bench_parity.py
+  s_fe0fee8a9ceb5c::t_534dda79507531 75-76,114
+docs/bench.md
+  s_fe0fee8a9ceb5c::t_0742f78ec83531 45-50
+scripts/vxaccept/bench_preflight.py
+  s_fe0fee8a9ceb5c::t_81c75ec643c989 1-133
+scripts/vxaccept/test_bench_parity.py
+  s_fe0fee8a9ceb5c::t_3a808f142e11cd 127-134
+scripts/vxaccept/test_bench_delegation.py
+  s_fe0fee8a9ceb5c::t_e95e26cf02f917 135-171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "aeda26a16024c8d33a956063c54b2150ae440f07",
+  "prompts": {},
+  "sessions": {
+    "s_fe0fee8a9ceb5c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27cfd-e56b-79f3-8ee9-3f90953951b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}

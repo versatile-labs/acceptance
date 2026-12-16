@@ -76,3 +76,7 @@ Same mechanism as the staticcheck preset: `scripts/vxaccept/presets/<preset>.gol
 `vxtest-bench.yml` compares `vxtest` with `go test` on Ubuntu 26.04. Each repository and repetition measures full-cold, PR-cold, PR-warm and rerun scenarios. PR-warm primes the tool's cache at the parent commit. The benchmark reports wall time, CPU time, memory and parity from the live runs.
 
 Each measurement job adds a `timings.jsonl` artifact file with one line per tool. The aggregate publishes those lines to `data/vxtest-<run id>` for landing. See [vxtest timing records](baselines.md#vxtest-timing-records) for the stored fields and layout.
+
+The aggregate adds a **go test reuse shadow** section to `report.md` and writes the per-repetition comparisons to `go-test-shadow.json`. Both tools still run live, and the wall, CPU, memory and parity tables still use those live measurements.
+
+The shadow counts a repository phase as reusable when every measured Go repetition for that phase has at least three matching earlier jobs. The count includes measured PR-warm preparation and omits skipped phases. An outcome-hash mismatch counts once per repository phase if any compared repetition disagrees with a stored package or test outcome hash. The headline wall ratio is the median of the reusable phases' median repetition ratios. Each repetition ratio divides live Go time by the stored median.

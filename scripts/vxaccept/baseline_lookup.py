@@ -92,14 +92,19 @@ def spread(values):
 
 def read_lines(baseline, repo):
     """Every stored line of one repository in a baseline folder (timings/<run id>.jsonl)."""
-    rows = []
+    return [row for _, row in read_run_lines(baseline, repo)]
+
+
+def read_run_lines(baseline, repo, *, before_run=None):
     for f in sorted(Path(baseline, "timings").glob("*.jsonl")):
+        run = f.stem
+        if before_run is not None and (not run.isdecimal() or int(run) >= before_run):
+            continue
         for line in f.read_text().splitlines():
             if line.strip() and f'"{repo}"' in line:
                 r = json.loads(line)
                 if r.get("repo") == repo:
-                    rows.append(r)
-    return rows
+                    yield run, r
 
 
 def line_id(r):

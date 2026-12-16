@@ -128,6 +128,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/heads/main
+          path: shadow-baselines
+          sparse-checkout: baselines/go-test
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: vxtbench-*
@@ -146,6 +152,7 @@ jobs:
         run: |
           build=$(jq -nc --arg vxc_sha "$VXC_SHA" --arg vxc_ref "$VXC_REF" --arg vxtest_version "$VXTEST_VERSION" --arg go_version "$GO_VERSION" --arg runner_image "${ImageOS:-unknown} ${ImageVersion:-}" --arg repos "$IN_REPOS" --arg exclude "$IN_EXCLUDE" --arg reps "$IN_REPS" --arg short "$IN_SHORT" '$ARGS.named')
           python3 -I scripts/vxtest-bench/aggregate.py --records records --plan records/vxtbench-plan/plan.json --out run-out --build "$build" \
+            --run-id "$GITHUB_RUN_ID" --baseline-root shadow-baselines \
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           cat run-out/report.md >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4

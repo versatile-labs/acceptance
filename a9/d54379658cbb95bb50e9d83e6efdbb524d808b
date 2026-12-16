@@ -1,0 +1,50 @@
+docs/baselines.md
+  s_758815feb149fc::t_b5a2a68a8f504d 31
+  s_758815feb149fc::t_fed5e219ba7b0c 183
+  s_758815feb149fc::t_431646c9e2a538 17-18,155-160,163,171,177,203
+.github/workflows/vxtest-bench.yml
+  s_758815feb149fc::t_c07427ef2a9d39 85,110,126-127,136,157-159
+  s_758815feb149fc::t_4321751347569f 148,150,155
+scripts/vxaccept/data-branch.sh
+  s_758815feb149fc::t_6cd0e71c03095f 10-11
+  s_758815feb149fc::t_30a2218804b427 14,18,25,38
+scripts/vxaccept/baseline_import.py
+  s_758815feb149fc::t_b7b04b35e2d102 2,20-21,168-183,437-441,603,606,610-611,614-615,617,621,623-626,628-629,632-635
+  s_758815feb149fc::t_38163288a124e8 630-631
+scripts/vxaccept/test_data_land.py
+  s_758815feb149fc::t_29f9d8e6807129 178-179
+  s_758815feb149fc::t_a187a4ddb6a575 21,124-125,171-177,183-202
+  s_758815feb149fc::t_ac5f38efa9666f 180-182
+  s_758815feb149fc::t_99e013ea0c6a28 203
+scripts/vxaccept/test_data_branch.py
+  s_758815feb149fc::t_72587a540bb449 118
+  s_758815feb149fc::t_cad9e5a1748d10 116-117,119-135
+scripts/vxtest-bench/cell.sh
+  s_758815feb149fc::t_366094935563df 20-23,116-117,130-131,137-138,140-141,143-144,149-151
+scripts/vxtest-bench/records.py
+  s_758815feb149fc::t_852741e268f105 7,37,68
+  s_758815feb149fc::t_60a6705e25bfc7 1-6,8-36,38-67,69-84
+scripts/vxtest-bench/test_records.py
+  s_758815feb149fc::t_2f06224d0965b5 1-8,10-87
+  s_758815feb149fc::t_7d3d71b08610ac 9
+scripts/vxaccept/data_land.py
+  s_758815feb149fc::t_2c3460b3aa43b2 20,85-87,335-336
+docs/bench.md
+  s_758815feb149fc::t_ac30d697c5f094 69-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a9d54379658cbb95bb50e9d83e6efdbb524d808b",
+  "prompts": {},
+  "sessions": {
+    "s_758815feb149fc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e6e-69d3-78c0-b8ff-407a0f0fd041",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}

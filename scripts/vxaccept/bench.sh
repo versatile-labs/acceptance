@@ -35,8 +35,11 @@ set -uo pipefail
 [ -n "${DEBUG:-}" ] && set -x
 
 repo=${1:?usage: $0 <owner/name> <golangci|vxc|staticcheck|govet|revive> <run_num> <main|aa>}
-tool=${2:?tool must be golangci, vxc, staticcheck, govet or revive}
-run_num=${3:?run number}
+tool=${2:?expected a benchmark tool or preflight-export/preflight-no-export}
+preflight_check=false
+case "$tool" in preflight-export|preflight-no-export) preflight_check=true ;; esac
+run_num=${3:-}
+[ "$preflight_check" = true ] || : "${run_num:?run number}"
 slot=${4:-main}
 
 preset=${BENCH_PRESET:-}
@@ -45,7 +48,7 @@ case "$preset" in
   *) echo "bench: unknown BENCH_PRESET: $preset" >&2; exit 2 ;;
 esac
 case "$tool" in
-  golangci|vxc) ;;
+  golangci|vxc|preflight-export|preflight-no-export) ;;
   staticcheck|govet|revive) [ "$preset" = "$tool" ] || { echo "bench: $tool needs BENCH_PRESET=$tool" >&2; exit 2; } ;;
   *) echo "bench: unknown tool: $tool" >&2; exit 2 ;;
 esac
@@ -82,14 +85,6 @@ work_root=$(cd "$work_root" && pwd) || exit 1
 tools=$(cd "$tools" && pwd) || exit 1
 root=$tools/root/vxc
 
-gnu_time=${VXBENCH_TIME:-/usr/bin/time}
-if [ "$gnu_time" = /usr/bin/time ] && [ ! -x "$gnu_time" ]; then
-  echo "bench: installing GNU time"
-  sudo apt-get update -qq && sudo apt-get install -y -qq time
-fi
-[[ "$gnu_time" = /* && -x "$gnu_time" ]] || { echo "bench: GNU time not available at $gnu_time" >&2; exit 1; }
-
-vxc_commit=$(jq -r .commit "$tools/META.json")
 line=$(jq -c --arg r "$repo" 'select(.repo == $r)' "$root/accept/repos.jsonl")
 [ -n "$line" ] || { echo "bench: $repo not found in accept/repos.jsonl of $tag" >&2; exit 1; }
 
@@ -109,60 +104,69 @@ if [ -n "$preset" ]; then
 fi
 
 export PATH="$tools:$PATH"
-
-if [ -n "$seed" ] && [ -f "$seed/native" ]; then
-  native_fingerprint=$(cat "$seed/native") || native_fingerprint=""
-else
-  native_fingerprint=$(python3 "$here/native.py") || native_fingerprint=""
-  if [ -n "$seed" ]; then
-    printf '%s\n' "$native_fingerprint" >"$seed/native" || true
-  fi
-fi
-
-# Record machine info before doing anything heavy.
-cpu_model=$(lscpu 2>/dev/null | sed -n 's/^Model name: *//p' | head -1)
-if [ -z "$cpu_model" ]; then
-  cpu_model=$(awk -F': *' '/^model name/ { print $2; exit }' /proc/cpuinfo 2>/dev/null || echo "unknown")
-fi
 vcpus=$(nproc)
-if [ "$vcpus" != "$expected_vcpus" ]; then
-  echo "::warning::bench: nproc=$vcpus, expected $expected_vcpus: this job is recorded and excluded from the medians"
-fi
-ram_mib=$(awk '/^MemTotal:/ { printf "%d", $2/1024 }' /proc/meminfo)
-os_pretty=$(. /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-unknown}" || echo "unknown")
-kernel=$(uname -r)
-runner_go=$(GOTOOLCHAIN=local go version) || exit 1
-golangci_ver=$("$tools/golangci-lint" version 2>&1 | head -1)
-vxlint_sha=$(sha256sum "$tools/vxlint" | cut -d' ' -f1)
-golangci_sha=$(sha256sum "$tools/golangci-lint" | cut -d' ' -f1)
-peer_ver=""
-peer_sha=""
-case "$tool" in
-  staticcheck|revive)
-    peer_ver=$("$tools/$tool" -version 2>&1 | head -1)
-    peer_sha=$(sha256sum "$tools/$tool" | cut -d' ' -f1)
-    ;;
-esac
 
-{
-  echo "== vxaccept-bench $repo tool=$tool run=$run_num slot=$slot"
-  echo "release:        $tag"
-  echo "vxc commit:     $vxc_commit"
-  echo "repository:     $repo @ $commit${subdir:+ (dir $subdir)}"
-  echo "config:         $config (version $config_ver)"
-  echo "repo env:       $env_json"
-  echo "runner label:   $runner_label"
-  echo "job:            ${job_id:-none} (${job_kind:-single}, order $job_order, position $job_position)"
-  echo "os:             $os_pretty | image: ${ImageOS:-?} ${ImageVersion:-?} | kernel: $kernel"
-  echo "cpu:            $vcpus x $cpu_model"
-  echo "ram:            ${ram_mib} MiB"
-  echo "go (runner):    $runner_go"
-  echo "golangci-lint:  $golangci_ver (sha256 $golangci_sha)"
-  echo "vxlint sha256:  $vxlint_sha"
-  [ -z "$peer_ver" ] || echo "standalone peer: $tool: $peer_ver (sha256 $peer_sha)"
-  [ -z "$preset" ] || echo "config preset:  $preset ($preset_file)"
-  df -h / "$work_root" | uniq
-} 2>&1 | tee "$out/header.txt"
+if [ "$preflight_check" = false ]; then
+  gnu_time=${VXBENCH_TIME:-/usr/bin/time}
+  if [ "$gnu_time" = /usr/bin/time ] && [ ! -x "$gnu_time" ]; then
+    echo "bench: installing GNU time"
+    sudo apt-get update -qq && sudo apt-get install -y -qq time
+  fi
+  [[ "$gnu_time" = /* && -x "$gnu_time" ]] || { echo "bench: GNU time not available at $gnu_time" >&2; exit 1; }
+  vxc_commit=$(jq -r .commit "$tools/META.json")
+  if [ -n "$seed" ] && [ -f "$seed/native" ]; then
+    native_fingerprint=$(cat "$seed/native") || native_fingerprint=""
+  else
+    native_fingerprint=$(python3 "$here/native.py") || native_fingerprint=""
+    if [ -n "$seed" ]; then
+      printf '%s\n' "$native_fingerprint" >"$seed/native" || true
+    fi
+  fi
+
+  # Record machine info before doing anything heavy.
+  cpu_model=$(lscpu 2>/dev/null | sed -n 's/^Model name: *//p' | head -1)
+  if [ -z "$cpu_model" ]; then
+    cpu_model=$(awk -F': *' '/^model name/ { print $2; exit }' /proc/cpuinfo 2>/dev/null || echo "unknown")
+  fi
+  if [ "$vcpus" != "$expected_vcpus" ]; then
+    echo "::warning::bench: nproc=$vcpus, expected $expected_vcpus: this job is recorded and excluded from the medians"
+  fi
+  ram_mib=$(awk '/^MemTotal:/ { printf "%d", $2/1024 }' /proc/meminfo)
+  os_pretty=$(. /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-unknown}" || echo "unknown")
+  kernel=$(uname -r)
+  runner_go=$(GOTOOLCHAIN=local go version) || exit 1
+  golangci_ver=$("$tools/golangci-lint" version 2>&1 | head -1)
+  vxlint_sha=$(sha256sum "$tools/vxlint" | cut -d' ' -f1)
+  golangci_sha=$(sha256sum "$tools/golangci-lint" | cut -d' ' -f1)
+  peer_ver=""
+  peer_sha=""
+  case "$tool" in
+    staticcheck|revive)
+      peer_ver=$("$tools/$tool" -version 2>&1 | head -1)
+      peer_sha=$(sha256sum "$tools/$tool" | cut -d' ' -f1)
+      ;;
+  esac
+
+  {
+    echo "== vxaccept-bench $repo tool=$tool run=$run_num slot=$slot"
+    echo "release:        $tag"
+    echo "vxc commit:     $vxc_commit"
+    echo "repository:     $repo @ $commit${subdir:+ (dir $subdir)}"
+    echo "config:         $config (version $config_ver)"
+    echo "repo env:       $env_json"
+    echo "runner label:   $runner_label"
+    echo "job:            ${job_id:-none} (${job_kind:-single}, order $job_order, position $job_position)"
+    echo "os:             $os_pretty | image: ${ImageOS:-?} ${ImageVersion:-?} | kernel: $kernel"
+    echo "cpu:            $vcpus x $cpu_model"
+    echo "ram:            ${ram_mib} MiB"
+    echo "go (runner):    $runner_go"
+    echo "golangci-lint:  $golangci_ver (sha256 $golangci_sha)"
+    echo "vxlint sha256:  $vxlint_sha"
+    [ -z "$peer_ver" ] || echo "standalone peer: $tool: $peer_ver (sha256 $peer_sha)"
+    [ -z "$preset" ] || echo "config preset:  $preset ($preset_file)"
+    df -h / "$work_root" | uniq
+  } 2>&1 | tee "$out/header.txt"
+fi
 
 # Clone at pinned commit (outside timing). With a seed, the first run of a job clones
 # once and every run measures its own pristine copy.
@@ -320,21 +324,34 @@ if [ "$config" != none ]; then
   esac
   config_sha=$(sha256sum "$config_file" | cut -d' ' -f1)
 fi
-go_list=(-deps -export '-json=ImportPath,Dir,DepOnly,ForTest,Module,GoFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles,SwigFiles,SwigCXXFiles,SysoFiles,TestGoFiles,XTestGoFiles,EmbedFiles,TestEmbedFiles,XTestEmbedFiles,Imports,ImportMap')
+export_flag=-export
+[ "$tool" != preflight-no-export ] || export_flag=-export=false
+go_list=(-deps "$export_flag" '-json=ImportPath,Dir,DepOnly,ForTest,Module,GoFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles,SwigFiles,SwigCXXFiles,SysoFiles,TestGoFiles,XTestGoFiles,EmbedFiles,TestEmbedFiles,XTestEmbedFiles,Imports,ImportMap')
 [ "$test_packages" = false ] || go_list+=(-test)
 [ -z "$build_tags" ] || go_list+=("-tags=$build_tags")
 (cd "$workdir" && go env -json GOVERSION GOOS GOARCH CGO_ENABLED GOFLAGS GOEXPERIMENT) >"$work_root/go-env.raw.json" \
   || prep_fail "could not capture the effective Go environment"
 jq --arg compiler "$offline_compiler" '. + {compiler: $compiler}' "$work_root/go-env.raw.json" >"$work_root/go-env.json" \
   || prep_fail "could not capture the offline Go compiler identity"
-(cd "$workdir" && go list "${go_list[@]}" ./...) >"$work_root/packages.json" 2>"$out/go-list.log" \
-  || prep_fail "Go package preflight failed offline (go-list.log)"
+list_packages() {
+  (cd "$workdir" && go list "${go_list[@]}" ./...) >"$work_root/packages.json" 2>"$out/go-list.log"
+}
+list_exit=0
+if [ "$preflight_check" = true ]; then
+  LC_NUMERIC=C TIMEFORMAT=%R
+  { time list_packages || list_exit=$?; } 2>"$out/go-list.seconds"
+  printf '%s\n' "$list_exit" >"$out/go-list.exit" || exit 1
+else
+  list_packages || list_exit=$?
+fi
+[ "$list_exit" = 0 ] || prep_fail "Go package preflight failed offline (go-list.log)"
 python3 -IB "$here/bench-workload.py" "$workdir" "$work_root/packages.json" "$work_root/go-env.json" \
   "$out/workload.json" "$work_root/edit-file" "$config_sha" "$test_packages" "${assets_proof[@]}" \
   || prep_fail "could not freeze the compiled workload or choose an edit file"
+[ -z "$(git -C "$tree" status --porcelain)" ] || prep_fail "package preflight modified the pinned source tree"
+[ "$preflight_check" = false ] || exit 0
 workload_sha=$(sha256sum "$out/workload.json" | cut -d' ' -f1)
 edit_file=$(cat "$work_root/edit-file")
-[ -z "$(git -C "$tree" status --porcelain)" ] || prep_fail "package preflight modified the pinned source tree"
 
 scope=()
 mem_source=none

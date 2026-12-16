@@ -1,0 +1,99 @@
+name: bench-preflight-check
+on:
+  workflow_dispatch:
+    inputs:
+      vxc_tag:
+        description: 'Release vxaccept-<shortsha> holding the acceptance repository pins'
+        required: true
+      repos:
+        description: 'Regex over owner/name (empty = all eligible)'
+        default: ''
+      exclude:
+        description: 'Regex over owner/name to leave out (empty = none)'
+        default: ''
+      parity_run_id:
+        description: 'Optional vxaccept.yml run ID (empty = choose best coverage for vxc_tag)'
+        default: ''
+      prefilter_parity:
+        description: 'Skip repositories that cannot qualify against own-config parity'
+        type: boolean
+        default: true
+
+concurrency: {group: heavy-ci, cancel-in-progress: false}
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    outputs:
+      c1: ${{ steps.plan.outputs.c1 }}
+      c2: ${{ steps.plan.outputs.c2 }}
+      c3: ${{ steps.plan.outputs.c3 }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Plan repositories
+        id: plan
+        env:
+          TAG: ${{ inputs.vxc_tag }}
+          TOOLS: ${{ runner.temp }}/tools
+          PARITY_DIR: parity
+          GH_TOKEN: ${{ github.token }}
+          PARITY_RUN_ID: ${{ inputs.parity_run_id }}
+          PREFILTER_PARITY: ${{ inputs.prefilter_parity }}
+          FILTER: ${{ inputs.repos }}
+          EXCLUDE: ${{ inputs.exclude }}
+          BENCH_PLAN_PREFLIGHT: '1'
+        run: |
+          scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$TOOLS" accept
+          scripts/vxaccept/bench-plan.sh "$TOOLS/root/vxc" "$FILTER" "$EXCLUDE" >plan.json
+          for c in c1 c2 c3; do
+            echo "${c}=$(jq -c ".wave.${c}" plan.json)" >>"$GITHUB_OUTPUT"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vxpreflight-plan
+          path: |
+            plan.json
+            parity/summary.json
+          retention-days: 30
+
+  chunk_1:
+    needs: plan
+    if: needs.plan.outputs.c1 != '{"include":[]}'
+    uses: ./.github/workflows/_bench-preflight-chunk.yml
+    with:
+      vxc_tag: ${{ inputs.vxc_tag }}
+      matrix: ${{ needs.plan.outputs.c1 }}
+
+  chunk_2:
+    needs: [plan, chunk_1]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.c2 != '{"include":[]}' }}
+    uses: ./.github/workflows/_bench-preflight-chunk.yml
+    with:
+      vxc_tag: ${{ inputs.vxc_tag }}
+      matrix: ${{ needs.plan.outputs.c2 }}
+
+  chunk_3:
+    needs: [plan, chunk_2]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.c3 != '{"include":[]}' }}
+    uses: ./.github/workflows/_bench-preflight-chunk.yml
+    with:
+      vxc_tag: ${{ inputs.vxc_tag }}
+      matrix: ${{ needs.plan.outputs.c3 }}
+
+  aggregate:
+    needs: [plan, chunk_1, chunk_2, chunk_3]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: vxpreflight-*
+          path: records
+      - name: Summarize preflights
+        run: python3 scripts/vxaccept/bench_preflight.py summary records/vxpreflight-plan/plan.json records >>"$GITHUB_STEP_SUMMARY"

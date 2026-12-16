@@ -1,0 +1,47 @@
+name: bench-preflight-chunk
+on:
+  workflow_call:
+    inputs:
+      vxc_tag:
+        required: true
+        type: string
+      matrix:
+        required: true
+        type: string
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Preflight ${{ matrix.r }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 15
+      matrix: ${{ fromJSON(inputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk
+        if: matrix.b
+        run: scripts/free-disk.sh
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: Compare preflights
+        env:
+          TAG: ${{ inputs.vxc_tag }}
+          TOOLS: ${{ runner.temp }}/tools
+          WORK_ROOT: ${{ runner.temp }}/vxpreflight-work
+          BENCH_REPO: ${{ matrix.r }}
+        run: |
+          scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$TOOLS" accept
+          python3 scripts/vxaccept/bench_preflight.py check "$BENCH_REPO" >preflight.jsonl
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && success() }}
+        with:
+          name: vxpreflight-repo-${{ matrix.s }}
+          path: preflight.jsonl
+          if-no-files-found: error
+          retention-days: 30

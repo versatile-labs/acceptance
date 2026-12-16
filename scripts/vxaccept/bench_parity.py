@@ -72,8 +72,8 @@ def parity_reason(entry, repo):
 
 
 def qualify(repos, sentinels, parity_dir, prefilter, tag):
-    names = [name.strip() for name in sentinels.split(",")]
-    if len(set(names)) < MIN_AA_REPOS:
+    names = [] if sentinels is None else [name.strip() for name in sentinels.split(",")]
+    if sentinels is not None and len(set(names)) < MIN_AA_REPOS:
         raise ValueError(f"choose at least {MIN_AA_REPOS} distinct A/A sentinels")
     if len(names) != len(set(names)) or any(not name for name in names):
         raise ValueError("sentinels must be distinct, nonempty owner/name values")
@@ -111,7 +111,7 @@ def qualify(repos, sentinels, parity_dir, prefilter, tag):
 
 def main():
     parser = argparse.ArgumentParser(prog="bench-plan")
-    parser.add_argument("--sentinels", required=True)
+    parser.add_argument("--sentinels")
     parser.add_argument("--parity-dir", type=Path)
     parser.add_argument("--tag")
     parser.add_argument("--prefilter", choices=("true", "false"), default="true")

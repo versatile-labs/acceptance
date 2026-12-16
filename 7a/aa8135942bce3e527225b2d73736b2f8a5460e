@@ -1,0 +1,29 @@
+scripts/vxaccept/test_baseline.py
+  s_4ffd530e6578df::t_fd7df1bb49cf57 200,208-222,224
+scripts/vxaccept/bench.sh
+  s_4ffd530e6578df::t_d168a735095ff8 328-332,364-365,393,727
+scripts/vxaccept/test_bench_delegation.py
+  s_4ffd530e6578df::t_fd7df1bb49cf57 95-97,117,161-162,215-216,231,271-275,284
+scripts/vxaccept/baseline_lookup.py
+  s_4ffd530e6578df::t_d168a735095ff8 174,180
+docs/baselines.md
+  s_4ffd530e6578df::t_d168a735095ff8 51,191
+docs/bench.md
+  s_4ffd530e6578df::t_d168a735095ff8 47,49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7aaa8135942bce3e527225b2d73736b2f8a5460e",
+  "prompts": {},
+  "sessions": {
+    "s_4ffd530e6578df": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27efe-5361-7b63-ac3f-fcfa7f5142c6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,38 @@
+scripts/vxaccept/bench_stored.py
+  s_391c3b61e23a77::t_d98e2463d4dbac 34,53,55-56,92-93,237
+scripts/vxaccept/test_baseline.py
+  s_391c3b61e23a77::t_15f3ebdc96b949 85-91,200-215
+  s_391c3b61e23a77::t_c295671997ddbf 216
+scripts/vxaccept/bench.sh
+  s_391c3b61e23a77::t_d98e2463d4dbac 327-329,348-354,360,388,392,722,777
+scripts/vxaccept/test_bench_delegation.py
+  s_391c3b61e23a77::t_07100b26af3256 43-44,173-206,273,336-337
+scripts/vxaccept/baseline_lookup.py
+  s_391c3b61e23a77::t_d98e2463d4dbac 115,117-118,173,179,183-185
+docs/bench.md
+  s_391c3b61e23a77::t_d94ad9d2943241 33,45,47-49,51-53,55
+scripts/vxaccept/test_bench_stored.py
+  s_391c3b61e23a77::t_15f3ebdc96b949 66,72-73,76,95-113
+  s_391c3b61e23a77::t_983a2efc7c19c1 114
+docs/baselines.md
+  s_391c3b61e23a77::t_d94ad9d2943241 51-52,111,113,191
+scripts/vxaccept/test_bench_workload.py
+  s_391c3b61e23a77::t_07100b26af3256 25,34-35,40-45
+  s_391c3b61e23a77::t_bf792f53d2e803 46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3951e2b0a5a97dd10e8e78f69b883f2ff123e40b",
+  "prompts": {},
+  "sessions": {
+    "s_391c3b61e23a77": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d8a-878a-7b83-bd43-5c22e20c1540",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}

@@ -154,9 +154,11 @@ It asks GitHub to compare the measured commit with the tag and refuses unless th
 
 ## vxtest timing records
 
-The `vxtest-bench` cohort uses the pins selected for each run from `accept/repos.jsonl`. Each line identifies the repository pin, repetition, tool, Go version, image version and the machine fields read by `machine_key`. It also carries the native fingerprint from `native.py`. The vxtest side records the vxc commit that built it.
+The `vxtest-bench` cohort uses the pins selected for each run from `accept/repos.jsonl`. Each line identifies the repository pin, repetition, tool, Go version, image version and the machine fields read by `machine_key`. It also carries the native fingerprint from `native.py`. The `harness` field is the acceptance commit from `GITHUB_SHA`, or null outside CI. The vxtest side records the vxc commit that built it.
 
-Each measured phase includes its checkout commit, the corresponding `go test` command as an argument array, wall and CPU seconds, exit status, and hashes of the package and test outcome sets observed in that side's Go JSON stream. The package set includes packages with any test event. The outcome set contains exact package, test and pass or fail triples. Both hashes use SHA-256 over sorted, compact JSON arrays. A missing or unreadable stream yields null hashes. The record includes the parent checkout for PR-warm preparation, the selection base for vxtest PR phases and reasons for skipped phases. The workflow report uses the live measurements and existing parity checks.
+Each measured phase includes its checkout commit, wall and CPU seconds, exit status, and hashes of the package and outcome sets observed in that side's Go JSON stream. The Go side stores its command in `goTest`, and the vxtest side stores its command in `vxTest`. Both are argument arrays. The phase also stores `cg_peak_kb`, `rss_kb` and `memsrc` (`cgroup` or `none`). The report uses the cgroup peak when available and falls back to RSS.
+
+The package set includes packages from valid events. The outcome set contains package, test and action triples for test passes and failures. Package-level passes, failures and skips use an empty test name. Both hashes use SHA-256 over sorted, compact JSON arrays. A missing or unreadable stream yields null hashes. The record includes the parent checkout for PR-warm preparation, the selection base for vxtest PR phases and reasons for skipped phases. The workflow report uses the live measurements and existing parity checks.
 
 ## How the runs record themselves
 

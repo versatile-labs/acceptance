@@ -105,12 +105,13 @@ def rejection(r):
     return None
 
 
-def write_lines(path, rows):
+def write_lines(path, rows, *, key=None):
     """Writes one run's lines; a run already imported is left as it is."""
     if path.exists():
         return 0
     path.parent.mkdir(parents=True, exist_ok=True)
-    rows = sorted(rows, key=lambda r: (r.get("repo") or "", str(r.get("run")), str(r.get("jobId")), r.get("tool") or "", str(r.get("slot"))))
+    rows = sorted(rows, key=key or (lambda r: (r.get("repo") or "", str(r.get("run")), str(r.get("jobId")),
+                                              r.get("tool") or "", str(r.get("slot")))))
     path.write_text("".join(json.dumps(r, sort_keys=True, separators=(",", ":")) + "\n" for r in rows))
     return len(rows)
 
@@ -169,6 +170,8 @@ def import_vxtest_dir(root, directory, run_id):
     groups = {}
     for artifact in sorted(directory.glob(VXTEST_TIMINGS)):
         for line in artifact.read_text().splitlines():
+            if not line.strip():
+                continue
             try:
                 row = json.loads(line)
                 if row["schema"] != "vxtest-bench/record/1" or row["tool"] not in ("go", "vx"):
@@ -178,7 +181,8 @@ def import_vxtest_dir(root, directory, run_id):
                 raise ImportError_(f"{artifact}: {exc}") from exc
             path = root / "baselines" / "go-test" / go / "vxtest-bench" / "timings" / f"{run_id}.jsonl"
             groups.setdefault(path, []).append(row)
-    return sum(write_lines(path, rows) for path, rows in groups.items())
+    return sum(write_lines(path, rows, key=lambda r: (r.get("repo") or "", r.get("rep", 0), r["tool"]))
+               for path, rows in groups.items())
 
 
 @cache

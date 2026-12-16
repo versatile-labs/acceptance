@@ -184,6 +184,15 @@ class Check(unittest.TestCase):
                 self.assertIn(f"unexpected path {path}", self.land(str(run), success=False))
         self.assertNotIn("pr create", self.log.read_text())
 
+    def test_bench_and_parity_refuse_go_test_paths(self):
+        for kind, run in (("bench", 77), ("parity", 78)):
+            with self.subTest(kind=kind):
+                timing = VXTEST_TIMING.replace("/77.jsonl", f"/{run}.jsonl")
+                self.branch(f"{kind}-{run}", {timing: "{}"})
+                self.assertIn(f"unexpected path {timing}", self.land(str(run), success=False))
+        self.assertEqual(self.refs(), ["data/bench-77", "data/parity-78", "main"])
+        self.assertNotIn("pr create", self.log.read_text())
+
     def test_vxtest_refuses_a_parent_off_main(self):
         self.git("switch", "-q", "--detach", self.base)
         parent = self.commit({"side": "side"})

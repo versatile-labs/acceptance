@@ -28,18 +28,19 @@ def test_hashes(path):
                 except ValueError:
                     continue
                 package = event.get("Package")
-                if not package:
+                test = event.get("Test", "")
+                if not isinstance(package, str) or not package or not isinstance(test, str):
                     continue
                 packages.add(package)
-                test, action = event.get("Test"), event.get("Action")
-                if test and action in ("pass", "fail"):
+                action = event.get("Action")
+                if action in ("pass", "fail") or (not test and action == "skip"):
                     outcomes.add((package, test, action))
     except (OSError, EOFError, zlib.error):
         return None, None
     return set_hash(packages), set_hash(outcomes)
 
 
-def records(out, go_version, go_full, go_test):
+def records(out, go_version):
     meta = json.loads((out / "meta.json").read_text())
     common = {
         "schema": "vxtest-bench/record/1",
@@ -47,6 +48,7 @@ def records(out, go_version, go_full, go_test):
         "commit": meta["pin"],
         "rep": meta["rep"],
         "goVersion": go_version,
+        "harness": os.getenv("GITHUB_SHA") or None,
         "machine": this_machine(),
         "native": fingerprint(),
         "imageOS": os.getenv("ImageOS", ""),
@@ -67,16 +69,18 @@ def records(out, go_version, go_full, go_test):
             continue
         commit = {"full-cold": meta["pin"], "pr-warm-prep": meta["parent"]}.get(name, meta["child"])
         packages, outcomes = test_hashes(out / "raw" / f"{scenario}-{tool}.{tag}.out.gz")
-        phase.update(commit=commit, goTest=go_full if scenario == "full-cold" else go_test,
-                     wallS=cell["wall"], cpuS=cell["cpu"], rc=cell["rc"], timeout=cell["timeout"],
-                     oom=cell["oom"], packageSetSha256=packages, testSetSha256=outcomes)
+        phase.update(commit=commit, wallS=cell["wall"], cpuS=cell["cpu"], rc=cell["rc"],
+                     timeout=cell["timeout"], oom=cell["oom"], cg_peak_kb=cell["cg_peak_kb"],
+                     rss_kb=cell["rss_kb"], memsrc=cell["memsrc"],
+                     packageSetSha256=packages, testSetSha256=outcomes)
+        phase["goTest" if tool == "go" else "vxTest"] = cell["argv"]
         if tool == "vx" and tag == "t" and scenario in ("pr-cold", "pr-warm"):
             phase["since"] = meta["parent"]
     return sides.values()
 
 
-def main(out, go_version, go_full, go_test):
-    rows = records(Path(out), go_version, json.loads(go_full), json.loads(go_test))
+def main(out, go_version):
+    rows = records(Path(out), go_version)
     (Path(out) / "timings.jsonl").write_text("".join(json.dumps(row, sort_keys=True) + "\n" for row in rows))
 
 

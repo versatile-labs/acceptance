@@ -98,8 +98,9 @@ measure() {
   local oom=0; grep -q '^oom_kill [1-9]' "$ev" 2>/dev/null && oom=1
   jq -nc --arg sc "$sc" --arg tool "$tool" --arg tag "$tag" --arg repo "$repo" --argjson rep "$rep" --argjson rc "$rc" \
     --argjson wall "${wall:-0}" --argjson user "${user:-0}" --argjson sys "${sys:-0}" --argjson rss "${rss:-0}" --argjson cg "$cg" --argjson oom "$oom" \
-    --arg tail "$(tail -n 4 "$base.$tag.err" | cut -c1-400)" \
-    '{repo:$repo,rep:$rep,scenario:$sc,tool:$tool,tag:$tag,status:"ok",rc:$rc,wall:$wall,cpu:($user+$sys),rss_kb:$rss,cg_peak_kb:$cg,oom:($oom==1),timeout:($rc==137 or $rc==124),stderr_tail:$tail}' >>"$cells"
+    --arg memsrc "$memsrc" --arg tail "$(tail -n 4 "$base.$tag.err" | cut -c1-400)" --args \
+    '{repo:$repo,rep:$rep,scenario:$sc,tool:$tool,tag:$tag,status:"ok",rc:$rc,wall:$wall,cpu:($user+$sys),rss_kb:$rss,cg_peak_kb:$cg,memsrc:$memsrc,oom:($oom==1),timeout:($rc==137 or $rc==124),stderr_tail:$tail,argv:$ARGS.positional}' \
+    -- "$@" >>"$cells"
   gzip -f "$base.$tag.out" 2>/dev/null
   log "$sc $tool $tag rc=$rc wall=${wall:-?}"
   return 0
@@ -146,8 +147,6 @@ else
 fi
 
 python3 -I "$here/parity.py" "$out" || echo "parity script failed" >&2
-python3 -E -s "$here/records.py" "$out" "$(go env GOVERSION)" \
-  "$(jq -nc --args '$ARGS.positional' -- "${go_full[@]}")" \
-  "$(jq -nc --args '$ARGS.positional' -- "${go_test[@]}")" || echo "::warning::vxtest timing records could not be written" >&2
+python3 -E -s "$here/records.py" "$out" "$(go env GOVERSION)" || echo "::warning::vxtest timing records could not be written" >&2
 log done
 exit 0

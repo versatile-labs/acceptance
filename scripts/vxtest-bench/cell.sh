@@ -17,6 +17,10 @@ cells=$out/cells.jsonl
 export GOTOOLCHAIN=local GOFLAGS= GOMAXPROCS= CGO_ENABLED=1
 export GOMODCACHE=$work/modcache
 sflag=(); [ "$short" = 1 ] && sflag=(-short)
+test_args=("${sflag[@]}" -json)
+full_args=(-count=1 "${test_args[@]}")
+go_test=(go test "${test_args[@]}" ./...)
+go_full=(go test "${full_args[@]}" ./...)
 
 log() { echo "[$(( $(date +%s) - t0 ))s] $*"; }
 note() { jq -nc --arg s "$1" --arg t "$2" --arg m "$3" --argjson rep "$rep" --arg repo "$repo" \
@@ -94,8 +98,9 @@ measure() {
   local oom=0; grep -q '^oom_kill [1-9]' "$ev" 2>/dev/null && oom=1
   jq -nc --arg sc "$sc" --arg tool "$tool" --arg tag "$tag" --arg repo "$repo" --argjson rep "$rep" --argjson rc "$rc" \
     --argjson wall "${wall:-0}" --argjson user "${user:-0}" --argjson sys "${sys:-0}" --argjson rss "${rss:-0}" --argjson cg "$cg" --argjson oom "$oom" \
-    --arg tail "$(tail -n 4 "$base.$tag.err" | cut -c1-400)" \
-    '{repo:$repo,rep:$rep,scenario:$sc,tool:$tool,tag:$tag,status:"ok",rc:$rc,wall:$wall,cpu:($user+$sys),rss_kb:$rss,cg_peak_kb:$cg,oom:($oom==1),timeout:($rc==137 or $rc==124),stderr_tail:$tail}' >>"$cells"
+    --arg memsrc "$memsrc" --arg tail "$(tail -n 4 "$base.$tag.err" | cut -c1-400)" --args \
+    '{repo:$repo,rep:$rep,scenario:$sc,tool:$tool,tag:$tag,status:"ok",rc:$rc,wall:$wall,cpu:($user+$sys),rss_kb:$rss,cg_peak_kb:$cg,memsrc:$memsrc,oom:($oom==1),timeout:($rc==137 or $rc==124),stderr_tail:$tail,argv:$ARGS.positional}' \
+    -- "$@" >>"$cells"
   gzip -f "$base.$tag.out" 2>/dev/null
   log "$sc $tool $tag rc=$rc wall=${wall:-?}"
   return 0
@@ -109,8 +114,8 @@ if (( rep % 2 )); then tools=(go vx); else tools=(vx go); fi
 for t in "${tools[@]}"; do
   if over; then note full-cold "$t" "job budget"; else
     co "$commit"; fresh "$t"
-    if [ "$t" = go ]; then measure full-cold go t -- go test -count=1 "${sflag[@]}" -json ./...
-    else measure full-cold vx t -- "$vx" --trace "$out/raw/trace-full-cold.json" --all -- -count=1 "${sflag[@]}" -json; fi
+    if [ "$t" = go ]; then measure full-cold go t -- "${go_full[@]}"
+    else measure full-cold vx t -- "$vx" --trace "$out/raw/trace-full-cold.json" --all -- "${full_args[@]}"; fi
   fi
 done
 
@@ -123,24 +128,25 @@ else
   for t in "${tools[@]}"; do
     if over; then note pr-cold "$t" "job budget"; else
       co "$child"; fresh "$t"
-      if [ "$t" = go ]; then measure pr-cold go t -- go test "${sflag[@]}" -json ./...
-      else measure pr-cold vx t -- "$vx" --trace "$out/raw/trace-pr-cold.json" --since "$parent" -- "${sflag[@]}" -json; fi
+      if [ "$t" = go ]; then measure pr-cold go t -- "${go_test[@]}"
+      else measure pr-cold vx t -- "$vx" --trace "$out/raw/trace-pr-cold.json" --since "$parent" -- "${test_args[@]}"; fi
     fi
   done
   for t in "${tools[@]}"; do
     if over; then note pr-warm "$t" "job budget"; note rerun "$t" "job budget"; continue; fi
     co "$parent"; fresh "$t"
-    if [ "$t" = go ]; then measure pr-warm go p -- go test "${sflag[@]}" -json ./...
-    else measure pr-warm vx p -- "$vx" --all -- "${sflag[@]}" -json; fi
+    if [ "$t" = go ]; then measure pr-warm go p -- "${go_test[@]}"
+    else measure pr-warm vx p -- "$vx" --all -- "${test_args[@]}"; fi
     co "$child"
-    if [ "$t" = go ]; then measure pr-warm go t -- go test "${sflag[@]}" -json ./...
-    else measure pr-warm vx t -- "$vx" --trace "$out/raw/trace-pr-warm.json" --since "$parent" -- "${sflag[@]}" -json; fi
+    if [ "$t" = go ]; then measure pr-warm go t -- "${go_test[@]}"
+    else measure pr-warm vx t -- "$vx" --trace "$out/raw/trace-pr-warm.json" --since "$parent" -- "${test_args[@]}"; fi
     if over; then note rerun "$t" "job budget"; continue; fi
-    if [ "$t" = go ]; then measure rerun go t -- go test "${sflag[@]}" -json ./...
-    else measure rerun vx t -- "$vx" --trace "$out/raw/trace-rerun.json" --all -- "${sflag[@]}" -json; fi
+    if [ "$t" = go ]; then measure rerun go t -- "${go_test[@]}"
+    else measure rerun vx t -- "$vx" --trace "$out/raw/trace-rerun.json" --all -- "${test_args[@]}"; fi
   done
 fi
 
 python3 -I "$here/parity.py" "$out" || echo "parity script failed" >&2
+python3 -E -s "$here/records.py" "$out" "$(go env GOVERSION)" || echo "::warning::vxtest timing records could not be written" >&2
 log done
 exit 0

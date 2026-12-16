@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Import vxaccept-bench and vxaccept runs, findings and producer provenance into baselines/ and results/."""
+"""Import benchmark timings, findings and producer provenance into baselines/ and results/."""
 import argparse
 import gzip
 import hashlib
@@ -17,6 +17,8 @@ GH_REPO = "versatile-labs/acceptance"
 MISSING_ARTIFACTS = 3
 METHODS = ("vxaccept-bench/record/3",)
 PROBLEMS = ("findingsProblems", "workloadProblem", "releaseProblem", "peerTraceProblems")
+VXTEST_ARTIFACTS = "vxtbench-r*-*"
+VXTEST_TIMINGS = f"{VXTEST_ARTIFACTS}/timings.jsonl"
 
 
 class ImportError_(Exception):
@@ -103,12 +105,13 @@ def rejection(r):
     return None
 
 
-def write_lines(path, rows):
+def write_lines(path, rows, *, key=None):
     """Writes one run's lines; a run already imported is left as it is."""
     if path.exists():
         return 0
     path.parent.mkdir(parents=True, exist_ok=True)
-    rows = sorted(rows, key=lambda r: (r.get("repo") or "", str(r.get("run")), str(r.get("jobId")), r.get("tool") or "", str(r.get("slot"))))
+    rows = sorted(rows, key=key or (lambda r: (r.get("repo") or "", str(r.get("run")), str(r.get("jobId")),
+                                              r.get("tool") or "", str(r.get("slot")))))
     path.write_text("".join(json.dumps(r, sort_keys=True, separators=(",", ":")) + "\n" for r in rows))
     return len(rows)
 
@@ -161,6 +164,25 @@ def import_bench_records(root, records, run_id, tags, sets):
         ensure_meta(path, meta)
     counts = {str(p.relative_to(root)): write_lines(p, rows) for p, rows in groups.items()}
     return counts, refused
+
+
+def import_vxtest_dir(root, directory, run_id):
+    groups = {}
+    for artifact in sorted(directory.glob(VXTEST_TIMINGS)):
+        for line in artifact.read_text().splitlines():
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+                if row["schema"] != "vxtest-bench/record/1" or row["tool"] not in ("go", "vx"):
+                    raise ValueError("unexpected vxtest record schema or tool")
+                go = go_dir(row["goVersion"])
+            except (KeyError, TypeError, ValueError, ImportError_) as exc:
+                raise ImportError_(f"{artifact}: {exc}") from exc
+            path = root / "baselines" / "go-test" / go / "vxtest-bench" / "timings" / f"{run_id}.jsonl"
+            groups.setdefault(path, []).append(row)
+    return sum(write_lines(path, rows, key=lambda r: (r.get("repo") or "", r.get("rep", 0), r["tool"]))
+               for path, rows in groups.items())
 
 
 @cache
@@ -416,7 +438,11 @@ def download(run_id, cache, pattern):
             if re.search(r"no (?:valid )?artifacts|artifact.*expired|HTTP 410", error, re.I):
                 raise MissingArtifacts(f"run {run_id}: {error}")
             raise ImportError_(f"run {run_id}: download failed: {error}")
-    required = "**/all-records.json" if pattern == "vxbench-results" else "vxaccept-*/*/status.json"
+    required = {
+        "vxbench-results": "**/all-records.json",
+        "vxaccept-*": "vxaccept-*/*/status.json",
+        VXTEST_ARTIFACTS: VXTEST_TIMINGS,
+    }[pattern]
     if not any(dest.glob(required)):
         raise MissingArtifacts(f"run {run_id}: missing {required}")
     return dest
@@ -578,25 +604,39 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--root", type=Path, default=ROOT)
     ap.add_argument("--history-only", action="store_true", help="regenerate results/HISTORY.md from local results")
-    ap.add_argument("--cache", type=Path, help="where run artifacts are downloaded (needed with --bench-run, --parity-run, --repo-set)")
+    ap.add_argument("--cache", type=Path, help="where run artifacts and releases are downloaded")
     ap.add_argument("--bench-run", action="append", default=[], help="vxaccept-bench run id to download and import (repeatable)")
     ap.add_argument("--parity-run", action="append", default=[], help="vxaccept run id to download and import (repeatable)")
+    ap.add_argument("--vxtest-run", help="vxtest-bench run id to download and import")
     ap.add_argument("--bench-dir", type=Path, help="a local folder holding all-records.json and bench-report.md (needs --run-id)")
     ap.add_argument("--parity-dir", type=Path, help="a local folder holding vxaccept-<slug>/<slug>/ cells (needs --run-id)")
     ap.add_argument("--parity-report", type=Path, help="report.md of the local parity run")
-    ap.add_argument("--run-id", help="the run id of --bench-dir or --parity-dir")
+    ap.add_argument("--vxtest-dir", type=Path, help="a local folder holding vxtbench-r*-* job artifacts (needs --run-id)")
+    ap.add_argument("--run-id", help="the run id of a local artifact directory")
     ap.add_argument("--repo-set", nargs=2, metavar=("NAME", "TAG"), help="register repo-sets/NAME.jsonl from the accept/repos.jsonl of release TAG")
     args = ap.parse_args(argv)
+    vxtest = args.vxtest_run or args.vxtest_dir
+    other_imports = args.bench_run or args.parity_run or args.repo_set or args.bench_dir or args.parity_dir
     if args.history_only:
-        if args.bench_run or args.parity_run or args.repo_set or args.bench_dir or args.parity_dir:
+        if other_imports or vxtest:
             ap.error("--history-only cannot be combined with imports")
         history(args.root)
         return 0
-    if (args.bench_run or args.parity_run or args.repo_set) and not args.cache:
+    if (args.bench_run or args.parity_run or args.repo_set or args.vxtest_run) and not args.cache:
         ap.error("--cache is needed to download runs or a release")
-    if (args.bench_dir or args.parity_dir) and not args.run_id:
-        ap.error("--run-id is needed with --bench-dir or --parity-dir")
+    if (args.bench_dir or args.parity_dir or args.vxtest_dir) and not args.run_id:
+        ap.error("--run-id is needed with a local artifact directory")
+    if vxtest and (other_imports or (args.vxtest_run and args.vxtest_dir)):
+        ap.error("import one vxtest run at a time")
     try:
+        if vxtest:
+            run = args.vxtest_run or args.run_id
+            if not re.fullmatch(r"[0-9]+", run):
+                raise ImportError_(f"invalid vxtest run id {run!r}")
+            directory = args.vxtest_dir or download(run, args.cache / "vxtest", VXTEST_ARTIFACTS)
+            written = import_vxtest_dir(args.root, directory, run)
+            print(f"baseline_import: {written} new vxtest lines")
+            return 0
         if args.repo_set:
             args.cache.mkdir(parents=True, exist_ok=True)
             extract_repo_set(args.cache, args.repo_set[1], args.repo_set[0], args.root)

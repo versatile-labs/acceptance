@@ -32,7 +32,7 @@ env:
   DEBUG: ${{ inputs.debug && '1' || '' }}
 jobs:
   plan:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
@@ -82,7 +82,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.count != '0'
     name: ${{ matrix.r }} rep ${{ matrix.rep }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 345
     strategy:
       fail-fast: false
@@ -107,6 +107,7 @@ jobs:
           WORK: ${{ runner.temp }}/vxtbench-work
           SHORT: ${{ inputs.short && '1' || '0' }}
           JOB_BUDGET_MIN: ${{ inputs.job_budget_min }}
+          VXC_SHA: ${{ needs.plan.outputs.sha }}
         run: |
           chmod +x "$VXTEST_BIN"
           scripts/vxtest-bench/cell.sh '${{ matrix.r }}' '${{ matrix.c }}' '${{ matrix.rep }}'
@@ -121,7 +122,9 @@ jobs:
   aggregate:
     needs: [plan, measure]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.count != '0' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -130,6 +133,7 @@ jobs:
           pattern: vxtbench-*
           path: records
       - name: aggregate
+        id: aggregate
         env:
           VXC_SHA: ${{ needs.plan.outputs.sha }}
           VXC_REF: ${{ inputs.vxc_ref }}
@@ -141,12 +145,15 @@ jobs:
           IN_SHORT: ${{ inputs.short }}
         run: |
           build=$(jq -nc --arg vxc_sha "$VXC_SHA" --arg vxc_ref "$VXC_REF" --arg vxtest_version "$VXTEST_VERSION" --arg go_version "$GO_VERSION" --arg runner_image "${ImageOS:-unknown} ${ImageVersion:-}" --arg repos "$IN_REPOS" --arg exclude "$IN_EXCLUDE" --arg reps "$IN_REPS" --arg short "$IN_SHORT" '$ARGS.named')
-          python3 -I scripts/vxtest-bench/aggregate.py --records records --plan records/vxtbench-plan/plan.json --out results --build "$build" \
+          python3 -I scripts/vxtest-bench/aggregate.py --records records --plan records/vxtbench-plan/plan.json --out run-out --build "$build" \
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          cat results/report.md >>"$GITHUB_STEP_SUMMARY"
+          cat run-out/report.md >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: vxtbench-results
-          path: results
+          path: run-out
           retention-days: 30
+      - name: commit the measurements to a data branch
+        if: ${{ !cancelled() && steps.aggregate.outcome == 'success' }}
+        run: scripts/vxaccept/data-branch.sh vxtest records

@@ -70,3 +70,9 @@ Same mechanism as the staticcheck preset: `scripts/vxaccept/presets/<preset>.gol
 - **govet:** the standalone tool is `go vet -json ./...` from the module’s selected offline Go toolchain. The job records that Go version and hashes its `GOTOOLDIR/vet` executable before timing. Results are cached in `GOCACHE`. golangci-lint runs its own pinned `golang.org/x/tools` analyzers, so the two sets of default analyzers can differ; the findings comparison reports it.
 - **revive:** the standalone tool is `revive -formatter json -set_exit_status ./...`, built by `scripts/vxaccept/revive.sh` at the `github.com/mgechev/revive` version embedded in golangci-lint 2.15.0 (v1.17.1) with Go 1.27.3. It has no result cache, so all three phases analyse everything. It skips `vendor/` and generated files by default.
 - **Parity:** as for staticcheck, golangci-lint and vxc must be identical; standalone findings are counted against vxc and reported, not required to match.
+
+## vxtest benchmark
+
+`vxtest-bench.yml` compares `vxtest` with `go test` on Ubuntu 26.04. Each repository and repetition measures full-cold, PR-cold, PR-warm and rerun scenarios. PR-warm primes the tool's cache at the parent commit. The benchmark reports wall time, CPU time, memory and parity from the live runs.
+
+Each measurement job adds a `timings.jsonl` artifact file with one line per tool. The aggregate publishes those lines to `data/vxtest-<run id>` for landing. See [vxtest timing records](baselines.md#vxtest-timing-records) for the stored fields and layout.

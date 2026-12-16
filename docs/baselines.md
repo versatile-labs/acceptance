@@ -14,6 +14,8 @@ baselines/<tool>-<version>/<go>/<repo set>/
   timings/<run id>.jsonl                              the lines of one run (bench records, unchanged, plus machine.cloud and source)
   findings/<owner>__<name>.json.gz                    stored golangci-lint side output of vxaccept (Git LFS)
   findings/<owner>__<name>.provenance.json            source run, harness, native fingerprint, known producer and verifications
+baselines/go-test/<go>/vxtest-bench/timings/<run id>.jsonl
+                                                      one line per repository, repetition and tool side
 results/vxc-<version or short commit>/<go>/<repo set>/
   RESULT.json                                         vxc commit measured, release tag, Go, repo set, the promotion
   runs/<run id>/bench-records.jsonl                   the vxc bench lines of one run
@@ -26,7 +28,7 @@ results/HISTORY.md                                    generated: every result, i
 ```
 
 - `<go>` is the Go the runner installed (`go1.27.3`). A repository whose `go.mod` asks for a newer Go runs it through `GOTOOLCHAIN=auto`; each line records the Go it used.
-- `<repo set>` is a file under `repo-sets/`. `top100-2026-11-28` is the list surveyed on 2026-11-28 (vxc commit `9e1ed8f4`, `accept/repos.jsonl`, 105 repositories); a line is imported only when its repository and commit are in a registered set.
+- vxaccept imports require each repository and commit to appear in a file under `repo-sets/`. `top100-2026-11-28` is the list surveyed on 2026-11-28 (vxc commit `9e1ed8f4`, `accept/repos.jsonl`, 105 repositories).
 - A vxc result is named by its version when the commit is tagged in `versatile-sh/vxc` (`vxc-v0.4.0`), otherwise by its short commit, until it is [promoted](#from-a-measured-commit-to-a-release).
 - Run files are written once. Imports also refresh the newest findings and their provenance, extend the producer map and regenerate `HISTORY.md`. Importing the same data twice leaves the files unchanged.
 - Standalone tools have their own folders: `staticcheck-2026.2.2`, `revive-v1.17.1`, `govet-go1.27.3`.
@@ -152,9 +154,17 @@ scripts/vxaccept/result_promote.py results/vxc-<short commit>/go1.27.3/top100-20
 
 It asks GitHub to compare the measured commit with the tag and refuses unless the tag descends from it and every changed file is under `docs/` or `changes/`, a `*.md`, or a `go.mod`, `go.sum` or `go.work` change whose every line names one of vxc's own modules (the release bumps them; `go.work` builds them from the local folders, so the code is the same). Anything else, a third-party dependency included, is refused, because the numbers would no longer describe the tag. The folder becomes `results/vxc-v0.5.0/…`, `RESULT.json` gains `release` (tag, its commit, the measured commit, the commits and files in between), later imports of that commit go to the release folder, and `HISTORY.md` shows the measured commit. Checked against v0.4.0: from its parent, 2 commits and 24 files, accepted.
 
+## vxtest timing records
+
+The `vxtest-bench` cohort uses the pins selected for each run from `accept/repos.jsonl`. Each line identifies the repository pin, repetition, tool, Go version, image version and the machine fields read by `machine_key`. It also carries the native fingerprint from `native.py`. The `harness` field is the acceptance commit from `GITHUB_SHA`, or null outside CI. The vxtest side records the vxc commit that built it.
+
+Each measured phase includes its checkout commit, wall and CPU seconds, exit status, and hashes of the package and outcome sets observed in that side's Go JSON stream. The Go side stores its command in `goTest`, and the vxtest side stores its command in `vxTest`. Both are argument arrays. The phase also stores `cg_peak_kb`, `rss_kb` and `memsrc` (`cgroup` or `none`). The report uses the cgroup peak when available and falls back to RSS.
+
+The package set includes packages from valid events. The outcome set contains package, test and action triples for test passes and failures. Package-level passes, failures and skips use an empty test name. Both hashes use SHA-256 over sorted, compact JSON arrays. A missing or unreadable stream yields null hashes. The record includes the parent checkout for PR-warm preparation, the selection base for vxtest PR phases and reasons for skipped phases. The workflow report uses the live measurements and existing parity checks.
+
 ## How the runs record themselves
 
-The aggregate jobs of `vxaccept.yml` and `vxaccept-bench.yml` run `scripts/vxaccept/data-branch.sh`. It imports the run and pushes one commit by `github-actions[bot]` to `data/parity-<run id>` or `data/bench-<run id>`. Reruns append `-<attempt>`. A refused import leaves a warning and the run stays green. The job log lists [refused lines](#what-may-become-reference-data).
+The aggregate jobs of `vxaccept.yml`, `vxaccept-bench.yml` and `vxtest-bench.yml` run `scripts/vxaccept/data-branch.sh`. It imports the run and pushes one commit by `github-actions[bot]` to `data/parity-<run id>`, `data/bench-<run id>` or `data/vxtest-<run id>`. Reruns append `-<attempt>`. A refused import leaves a warning and the run stays green. The job log lists [refused lines](#what-may-become-reference-data).
 
 If the push from the run’s head fails and current `origin/main` contains that head, the script cherry-picks the data commit and retries the same branch. It regenerates `results/HISTORY.md` if that file is the only conflict. A commit failure, blocked retry, or failed retry fails the job.
 
@@ -162,18 +172,19 @@ Actions cannot open pull requests in this repository. From a local acceptance ch
 
 ```sh
 scripts/vxaccept/data-land.sh --dry-run
-scripts/vxaccept/data-land.sh <parity run id> <bench run id>
+scripts/vxaccept/data-land.sh <parity run id> <bench run id> <vxtest run id>
 ```
 
 The fetch and push URLs for `origin` must point to `versatile-labs/acceptance` on GitHub. Omit the IDs to consider all remote data branches. A requested ID with no branch fails. For each kind and run ID, only the highest attempt with a branch is eligible. The script reports older attempts as superseded and keeps their branches even if it refuses the latest attempt. A merged landing pull request for a newer attempt keeps older attempts superseded after the newer branch is deleted.
 
 The script checks the completed workflow, both bot email addresses, the run URL and the changed paths and modes, and requires a single parent on `origin/main` at or descended from the attempt’s head commit. It skips a branch if its head is already on `origin/main` or its landing pull request has merged.
+For `data/vxtest-*` branches, the allowed files are the matching run's timing files under `baselines/go-test/`.
 
 Each eligible attempt starts from a fresh `origin/main` in a temporary worktree. The importer, its dependencies and the checks run from that worktree. The script merges the source branch and regenerates `results/HISTORY.md` if that is the only conflict. For other conflicts it can re-import artifacts only for a single-attempt run. Missing artifacts, a refused import or a mismatch in the original measurements or provenance stops publication and keeps the source branch. A dry run previews the result without committing or publishing.
 
 After the import, lookup and parity reuse tests pass, the script publishes `data-land/<kind>-<run id>-<attempt>` and merges its pull request at the tested commit. A retry reuses an existing target and any open pull request only if the tree matches. The script deletes a source branch only after confirming its head is on `origin/main`. It keeps re-imported branches. Your local checkout stays unchanged.
 
-The run outputs are written to `run-out/` (the artifacts `vxaccept-results` and `vxbench-results` keep their content), so they never mix with the committed `results/`.
+The workflows write reports to `run-out/` and upload them as `vxaccept-results`, `vxbench-results` or `vxtbench-results`.
 
 ## golangci-lint binary
 
@@ -193,7 +204,7 @@ The Actions cache evicts entries unused for seven days, cannot be reviewed in a 
 | `scripts/vxaccept/reaggregate.sh <run id> <artifacts> <out> [parity run id]` | Runs the bench aggregate locally over a run's job artifacts, for a run cancelled before its aggregate |
 | `scripts/vxaccept/rc.sh <vxc commit> [tag]` | Runs parity and benchmarks, lands their data unless `RC_LAND=0`, and prints the promotion command |
 | `scripts/vxaccept/result_promote.py <result folder> <tag> [--allow <glob>]` | Renames a result measured at a commit after its release, when only docs, release notes or vxc module versions changed in between |
-| `scripts/vxaccept/data-branch.sh bench <dir>` or `parity <dir> <report>` | Used by the workflows: imports the run and pushes it to a data branch |
+| `scripts/vxaccept/data-branch.sh bench <dir>`, `parity <dir> <report>` or `vxtest <dir>` | Imports the run and pushes it to a data branch |
 | `scripts/vxaccept/data-land.sh [--dry-run] [run-id ...]` | Checks and merges pending data branches, optionally limited to selected runs |
 | `scripts/vxaccept/rerun.sh <baseline folder> <owner/name> [preset] [vxc tag]` | Dispatches `vxaccept-bench.yml` for the target and the A/A sentinels with reuse off, then compares the target's golangci-lint measurements with stored lines from the same machine (`MAX_DEVIATION`, default 0.13) |
 

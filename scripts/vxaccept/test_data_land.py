@@ -18,6 +18,7 @@ BASE = "baselines/golangci-lint-v2.15.0/go1.27.3/top-test"
 RESULT = "results/vxc-12345678/go1.27.3/top-test/RESULT.json"
 META = {"vxcCommit": "1234567890", "go": "go1.27.3", "repoSet": "top-test"}
 TIMING = f"{BASE}/timings/77.jsonl"
+VXTEST_TIMING = "baselines/go-test/go1.27.3/vxtest-bench/timings/77.jsonl"
 FINDINGS = f"{BASE}/findings/spf13__cobra"
 
 
@@ -120,7 +121,8 @@ class Check(unittest.TestCase):
                status="completed", **kwargs):
         kind, run, *suffix = name.split("-")
         attempt = int(suffix[0]) if suffix else 1
-        workflow = workflow or ("vxaccept.yml" if kind == "parity" else "vxaccept-bench.yml")
+        workflow = workflow or {"bench": "vxaccept-bench.yml", "parity": "vxaccept.yml",
+                                "vxtest": "vxtest-bench.yml"}[kind]
         info = {"id": int(run), "path": f".github/workflows/{workflow}", "status": status, "run_attempt": attempts}
         (self.root / run).write_text(json.dumps(info))
         (self.root / f"{run}-attempts-{attempt}").write_text(json.dumps(
@@ -165,6 +167,48 @@ class Check(unittest.TestCase):
         self.assertIn("Checks:", log)
         self.assertIn("--merge --delete-branch --match-head-commit " + self.git("rev-parse", "origin/main"), log)
         self.assertNotIn("run download", log)
+
+    def test_vxtest_lands_with_the_same_provenance_checks(self):
+        row = '{"tool":"go","repo":"spf13/cobra"}'
+        self.branch("vxtest-77", {VXTEST_TIMING: row})
+        self.assertIn("landed data/vxtest-77", self.land("77"))
+        self.assertEqual(self.git("show", f"origin/main:{VXTEST_TIMING}"), row)
+
+    def test_vxtest_refuses_paths_outside_its_run(self):
+        other_paths = ("scripts/bad", RESULT, TIMING, VXTEST_TIMING.replace("/77.jsonl", "/78.jsonl"))
+        for run, path in enumerate(other_paths, 90):
+            timing = VXTEST_TIMING.replace("/77.jsonl", f"/{run}.jsonl")
+            self.branch(f"vxtest-{run}", {timing: "{}", path: "{}"})
+        for run, path in enumerate(other_paths, 90):
+            with self.subTest(path=path):
+                self.assertIn(f"unexpected path {path}", self.land(str(run), success=False))
+        self.assertNotIn("pr create", self.log.read_text())
+
+    def test_bench_and_parity_refuse_go_test_paths(self):
+        for kind, run in (("bench", 77), ("parity", 78)):
+            with self.subTest(kind=kind):
+                timing = VXTEST_TIMING.replace("/77.jsonl", f"/{run}.jsonl")
+                self.branch(f"{kind}-{run}", {timing: "{}"})
+                self.assertIn(f"unexpected path {timing}", self.land(str(run), success=False))
+        self.assertEqual(self.refs(), ["data/bench-77", "data/parity-78", "main"])
+        self.assertNotIn("pr create", self.log.read_text())
+
+    def test_vxtest_refuses_a_parent_off_main(self):
+        self.git("switch", "-q", "--detach", self.base)
+        parent = self.commit({"side": "side"})
+        self.branch("vxtest-77", {VXTEST_TIMING: "{}"}, parent=parent)
+        self.assert_refused("parent on origin/main")
+
+    def test_vxtest_conflict_reimports_and_checks_coverage(self):
+        row = {"schema": "vxtest-bench/record/1", "tool": "go", "repo": "spf13/cobra", "goVersion": "go1.27.3"}
+        self.branch("vxtest-77", {VXTEST_TIMING: json.dumps(row)})
+        self.commit({VXTEST_TIMING: "{}"})
+        self.git("push", "origin", "main")
+        artifact = self.root / "artifacts/vxtbench-r1-spf13__cobra"
+        artifact.mkdir(parents=True)
+        (artifact / "timings.jsonl").write_text(json.dumps(row) + "\n")
+        self.assert_refused("coverage mismatch")
+        self.assertIn("run download 77", self.log.read_text())
 
     def test_fresh_main_for_each_run_and_regenerate_history_conflict(self):
         for run in ("21", "22"):

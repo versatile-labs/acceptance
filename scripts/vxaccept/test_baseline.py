@@ -70,6 +70,19 @@ class Import(unittest.TestCase):
         self.assertEqual(sum(first.values()), 2)
         self.assertEqual(sum(again.values()), 0)
 
+    def test_vxtest_import_skips_blank_lines_and_sorts_repetitions_numerically(self):
+        directory = self.root / "artifacts"
+        rows = [{"schema": "vxtest-bench/record/1", "repo": "spf13/cobra", "goVersion": "go1.27.3",
+                 "rep": rep, "tool": tool} for rep in (2, 10) for tool in ("go", "vx")]
+        for row in rows:
+            artifact = directory / f"vxtbench-r{row['rep']}-spf13__cobra" / "timings.jsonl"
+            artifact.parent.mkdir(parents=True, exist_ok=True)
+            with artifact.open("a") as stream:
+                stream.write("\n" + json.dumps(row) + "\n  \n")
+        self.assertEqual(imp.import_vxtest_dir(self.root, directory, 7), len(rows))
+        timing = self.root / "baselines/go-test/go1.27.3/vxtest-bench/timings/7.jsonl"
+        self.assertEqual([json.loads(line) for line in timing.read_text().splitlines()], rows)
+
     def test_machine_lines_keep_the_cloud(self):
         self.bench([record("golangci", 1, 10.0, machine=dict(EPYC, kernel="7.0.0-1018-aws"))])
         self.assertEqual(json.loads((self.base / "timings/7.jsonl").read_text())["machine"]["cloud"], "aws")

@@ -1,0 +1,1414 @@
+{
+  "ready": true,
+  "repos": [
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "129fc70186c939eb3833244e296f1f20c922ed831cc4703ec7c75a46a002bc77",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "kubernetes/kubernetes",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "reason": "stored not eligible: typecheck finding",
+        "status": "miss"
+      },
+      "reason": "live not eligible: typecheck finding",
+      "repo": "infiniflow/ragflow",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "reason": "quarantined",
+        "status": "miss"
+      },
+      "reason": "quarantined",
+      "repo": "netdata/netdata",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "7f5abb91b148db1b9cfa68128b535bcfb54417974a762de9522b4895069a9b19",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "moby/moby",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "4e394cbc62c82cf95711e30628607f4c62592c212a9cd5d5e6023329b3f25527",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "router-for-me/CLIProxyAPI",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "5fdd7f44ab84d6ccdf74e7b31bb06a3c349b61d70d489d5585df3a3f8b7c8a35",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "go-gitea/gitea",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "0e8006e1d4a679ca34d48902897db175089898a8dea59a43a0298767c66a8817",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "multica-ai/multica",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "reason": "stored not eligible: ci.class is crash",
+        "status": "miss"
+      },
+      "reason": "live not eligible: ci.class is crash",
+      "repo": "mudler/LocalAI",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "reason": "stored not eligible: typecheck finding",
+        "status": "miss"
+      },
+      "reason": "live not eligible: typecheck finding",
+      "repo": "milvus-io/milvus",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "5746fa81f6a6f419d306aaafe438ab0d23e8572d1cea241ef42db434d2939e86",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "Wei-Shaw/sub2api",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "reason": "stored not eligible: typecheck finding",
+        "status": "miss"
+      },
+      "reason": "live not eligible: typecheck finding",
+      "repo": "yetone/magpie",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "reason": "quarantined",
+        "status": "miss"
+      },
+      "reason": "quarantined",
+      "repo": "pingcap/tidb",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "reason": "quarantined",
+        "status": "miss"
+      },
+      "reason": "quarantined",
+      "repo": "photoprism/photoprism",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "32743f3b63c38ac5d6d987101381630f99898fc7914f9598eb59bedd7d73c410",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "tailscale/tailscale",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "reason": "stored not eligible: typecheck finding",
+        "status": "miss"
+      },
+      "reason": "live not eligible: typecheck finding",
+      "repo": "harness/harness",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "reason": "quarantined",
+        "status": "miss"
+      },
+      "reason": "quarantined",
+      "repo": "Tencent/WeKnora",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "7f6e502be507ce787cd8d2c5ba41650456d37577d53dde3be8612192cf55b958",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "hashicorp/vault",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "reason": "stored not eligible: typecheck finding",
+        "status": "miss"
+      },
+      "reason": "live not eligible: typecheck finding",
+      "repo": "seaweedfs/seaweedfs",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "65031f6ccda8f11786116b617538f9830622afcd6cbff9ddea3d95cc985f4cd6",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "k3s-io/k3s",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "reason": "quarantined",
+        "status": "miss"
+      },
+      "reason": "quarantined",
+      "repo": "cockroachdb/cockroach",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "reason": "stored not eligible: typecheck finding",
+        "status": "miss"
+      },
+      "reason": "live not eligible: typecheck finding",
+      "repo": "netbirdio/netbird",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "efb9a3996e485d86370cce221c529bbcfd00714694a084eb37465f0ea165e56a",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "prometheus/prometheus",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "e3bb8a48572cc4fdd473ea2ec25029e52108b70afdd8d088be0010ee8ad1f457",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "rclone/rclone",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "96626dac59789c5d7ec65119edb936272f7d04669cc3893798d53269508bb984",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "charmbracelet/bubbletea",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "42e989f04e151ad5e8a6980672089502da9b3a72bf7cd972ffb4ec29da890602",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "authelia/authelia",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "0c49d8efdd51a2033c6ec4ca6bc0b76c55548e714ec7a76bb5896676d45472bb",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "go-playground/validator",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "9820254be44e0b6824f2e54f4231ab4a505ce42070163ff97185744ddfc9e200",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "jesseduffield/lazydocker",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "fae6339fb5e6fd42a6c08d3529ba1a4cdf544d025b0299358616a0143fdc576f",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "TheAlgorithms/Go",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "02ca1b2f8b753dbf84ac2decc521fe34efbf2313201aaccce723e483586c8c00",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "robertkrimen/otto",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "8c12601bc90e3779062e7c4a7a2c2b8e66bb69369a4c0339a8b163cc5e8d5dab",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "99designs/aws-vault",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "reason": "live not eligible: missing or unidentified inputs",
+        "status": "miss"
+      },
+      "reason": "live not eligible: inputs.unidentified is non-empty",
+      "repo": "segmentio/kafka-go",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "6cc858ce73accae8e3d46ab131a39fb1cebcf8efe1a3a70b93948882fdb06d8f",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "avelino/awesome-go",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "51b742d600f43dab8d4054e41ebeadb35a83a153a7747b49026200e81e803f01",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "ollama/ollama",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "646b8856c8a68e1d57bcfdb54ae0faf22d421635aa1e1b65a53bceb2b9e434df",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "JuliusBrussee/caveman",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "reason": "quarantined",
+        "status": "miss"
+      },
+      "reason": "quarantined",
+      "repo": "fatedier/frp",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "reason": "stored not eligible: typecheck finding",
+        "status": "miss"
+      },
+      "reason": "live not eligible: typecheck finding",
+      "repo": "syncthing/syncthing",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "e9b4d60817ecf8ac58674324526ef330e5700f04ebf5f79fd58c654df35d6eb7",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "gohugoio/hugo",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "de58b2b32701ba47b233a34b83532c0556d65ff63dc86d96aa020e871b1842d3",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "gin-gonic/gin",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "718406415f94a4118a014cf4b962c3f7304bad84279861fea4a9d8b5711f2a32",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "junegunn/fzf",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "c45d9eaed3c7aff8cc7c3c50ff47ba352159a77d6a0370564505fc27147cdaed",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "jesseduffield/lazygit",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "f5cb82bafefe2d2379cea952d7215d82e326ba0b7ceed3a3b83b4eb4d5311f66",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "caddyserver/caddy",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "8d3c3d775f9239bc517c337159b199841403f3dbb8a211dced85a37912e6dbca",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "nektos/act",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "123f2f95656dd0da63b829914c5577d8d160c6030edb2d0ef865f7f6832f0d47",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "traefik/traefik",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "a42f5e70e7cf20cbcc8c8082033e027df4248174c0b469fb90cc746083d49af9",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "usememos/memos",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "c3329431872a14a53ff4b81af07f3d6e2d0e08284c6b44fe93bee0c22670f5f6",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "FiloSottile/mkcert",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "c7dd16a2c69c70fbc4b67e4c281f1af7179de4bd8e2b35b193ff1340c6430464",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "alibaba/open-code-review",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "7ee6b2e5e4f67c0d71c7aae98634ee429182a3e4746c6f5b87c734e81c8bc6be",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "wagoodman/dive",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "932af0f9ef3477131c3467d31cbe8acc0abbdaa5254fb91e93291dfb0912d6ec",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "etcd-io/etcd",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "reason": "stored not eligible: typecheck finding",
+        "status": "miss"
+      },
+      "reason": "live not eligible: typecheck finding",
+      "repo": "QuantumNous/new-api",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "ce0c3e63878ec4bdc92ab2f541aeeda2c699f9fffb74c828c53f48174b85973f",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "ethereum/go-ethereum",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "reason": "stored not eligible: typecheck finding",
+        "status": "miss"
+      },
+      "reason": "live not eligible: typecheck finding",
+      "repo": "MHSanaei/3x-ui",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "reason": "stored not eligible: typecheck finding",
+        "status": "miss"
+      },
+      "reason": "live not eligible: typecheck finding",
+      "repo": "AlistGo/alist",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "34c42ace34ebdb45abf123d5a1551430256f995af71ca9287131d4fe665e1452",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "hashicorp/terraform",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "58350c249eb9842ce9f29466fb87f610411f924a5e42b4af1f536b78e1b60d8c",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "gogs/gogs",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "1f2d10d4f1bc7e646ff64b678c03e33709497caf9f0ad6bbe8e7aee5ed6c0f0b",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "cli/cli",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "58f56d80f8441e7b503f5ab836bd5a5d2378e003141fcc3c37049eae7ad20926",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "v2ray/v2ray-core",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "918deb1542331260a863dbb422c32827366cb0f85b215ecd807f474e407a280d",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "juanfont/headscale",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "446592ab0fa53e4a7e8cbbacc6a6b50adbcd17be2186f08df6797a70aaa540dd",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "spf13/cobra",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "2efe4a4fc63336b420f4f4175840c20100c140f68154f5b350727cfa8cd29da7",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "danielmiessler/Fabric",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "071d8988c96073c22f42d80f043053f8d33dee1de8a3875f7edf7248fc1627dc",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "XTLS/Xray-core",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "a75908402d2b74eb40501ae575ae07e16215c0bbeaf60b3870f9d97aef780133",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "schollz/croc",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "3f455314322df5a1cc669f2b19fb38760acb02cc69f8a7ea11e68f043e97f852",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "gofiber/fiber",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "86447358bc37932d372530fc31596fe8c15bd0929434cb69dd00c1159d56e1fe",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "SagerNet/sing-box",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "ca4dc28a693f8be5443a9833a18d585094fe797a39dac79aecb37310d8fd73c7",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "evanw/esbuild",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "49538d9dd49101030dafb7509ca39b2411e53e71fe4a7c4966a37c32676431b6",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "go-gorm/gorm",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "4abe137ea790a2985d83e623a726c539615f6c12ce825e2e4c345bf03c065dd0",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "aquasecurity/trivy",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "9802cf531b2be0a4bb1e84bc86e10832a41b5106e21d7a7480dd32f606e5bfa8",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "The-Vibe-Company/quivr",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "baf62471517af03e231aa59a8f37b17c7a26958ac983a90b149e3c4edc98dff8",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "docker/compose",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "7cc29fb6cf230b467c590bb14acd03e1a858421676e0cd9c655f1deca4b901d5",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "istio/istio",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "55af1c522c9f6a6aeef1699066de2ff63db7c80070dcf2688f84cc3ed32dded8",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "glanceapp/glance",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "reason": "stored not eligible: typecheck finding",
+        "status": "miss"
+      },
+      "reason": "live not eligible: typecheck finding",
+      "repo": "IceWhaleTech/CasaOS",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "reason": "stored not eligible: typecheck finding",
+        "status": "miss"
+      },
+      "reason": "live not eligible: typecheck finding",
+      "repo": "1Panel-dev/1Panel",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "3fe5b2532d736860c0a2b0f70212c70e548af7d55e3b5f61ea9c2d57edbfff66",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "restic/restic",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "reason": "stored not eligible: typecheck finding",
+        "status": "miss"
+      },
+      "reason": "live not eligible: typecheck finding",
+      "repo": "wailsapp/wails",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "reason": "stored not eligible: typecheck finding",
+        "status": "miss"
+      },
+      "reason": "live not eligible: typecheck finding",
+      "repo": "binwiederhier/ntfy",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "109869ab085910731c80ce29133cd4e63a1d37beb21f957d35487d4cb3a65b41",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "derailed/k9s",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "3db8b977e603f9269495d379258790474050782c9d4f9acc153a3c22eab123c7",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "vxcontrol/pentagi",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "1d5a59fab5f91f07095d9e737e3100b88ee2ae5acec58a5604faa48fb7c61a63",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "v2fly/v2ray-core",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "e8efe8f1db83a36316eba5fd17991410b967ca9669cc70f372d593b047f06f00",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "github/github-mcp-server",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "reason": "quarantined",
+        "status": "miss"
+      },
+      "reason": "quarantined",
+      "repo": "ehang-io/nps",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "478c54ff75efb4c71cd744c14fd0da7efe7b00c7de1d7913808529718ca18a95",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "halfrost/LeetCode-Go",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "cf48c89411ec2b79b4ea631d64ad142cca86e6964c48bb0cade3701c6bcf4d79",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "zeromicro/go-zero",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "reason": "quarantined",
+        "status": "miss"
+      },
+      "reason": "quarantined",
+      "repo": "podman-container-tools/podman",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "e420198cb286e25edad034a05484a5420ca5095bafe92c5b2eb6f2a444ed66c6",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "projectdiscovery/nuclei",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "be38e2cbbd550f176c17207a0cbdf1b52cf2607c3bfc505edaf2930d5cae58cc",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "labstack/echo",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "98debc5a9f39a2fe4eeccc15b24873dd513b588d4daaedd16511b61e0ade4d7f",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "beego/beego",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "036e5577d2d8ecd2d3595eb3f89eb110c2f0d716ec5ce7ca7d3de11abb4fd302",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "grafana/k6",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "reason": "live not eligible: missing or unidentified inputs",
+        "status": "miss"
+      },
+      "reason": "live not eligible: inputs.unidentified is non-empty",
+      "repo": "kubernetes/minikube",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "a460bee80e4900892235d049a4cef93e12ee03dbbe417bbf3dee37e3ba8ddadb",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "iawia002/lux",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "d9ff7a5285b0b7db21817a2fc1a8344e5603dacde56c43d863e959a2fedf634a",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "abiosoft/colima",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "161b7956a31c935bce5a17281da144b5b1702fd1a4a480e89667b0db8c36123f",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "gitleaks/gitleaks",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "7deb04f567a01cd5b1eca4ea1c474a99bebffe54ed3f766404fb5f0a39170983",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "opentofu/opentofu",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "reason": "stored not eligible: typecheck finding",
+        "status": "miss"
+      },
+      "reason": "live not eligible: typecheck finding",
+      "repo": "chubin/wttr.in",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "75c4d7f890ef96888a615eb1729b8dab6467c4c17e92b2410178941f2d790d1e",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "spf13/viper",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "reason": "live not eligible: missing or unidentified inputs",
+        "status": "miss"
+      },
+      "reason": "live not eligible: inputs.unidentified is non-empty",
+      "repo": "helm/helm",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "e0b4ff06b6eda89de6a9d99ae400be43d3437227d7bd515009f96dcf1920ac03",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "XIU2/CloudflareSpeedTest",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "reason": "quarantined",
+        "status": "miss"
+      },
+      "reason": "quarantined",
+      "repo": "sipeed/picoclaw",
+      "status": "miss"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "31570a5ad373a0488c36804edc159e635e1a996dc5c2a448a7f54cb5e71f5ca8",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "hashicorp/consul",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "action": "verify",
+        "reason": "matching producer and inputs",
+        "source": {
+          "fromRun": 49683707931,
+          "key": "64cbf19cfa0c45ddab91f6f4846aea6c092eea47d8c061a5f35cc9beb1c24836",
+          "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043"
+        },
+        "status": "hit"
+      },
+      "repo": "micro-editor/micro",
+      "semanticEqual": true,
+      "status": "would-reuse",
+      "verified": "equal"
+    },
+    {
+      "lookup": {
+        "reason": "stored not eligible: typecheck finding",
+        "status": "miss"
+      },
+      "reason": "live not eligible: typecheck finding",
+      "repo": "goharbor/harbor",
+      "status": "miss"
+    }
+  ],
+  "totals": {
+    "accounted": 100,
+    "audited": 0,
+    "different": 0,
+    "miss": 29,
+    "planned": 100,
+    "repositories": 100,
+    "reused": 0,
+    "verificationErrors": 0,
+    "verified": 71,
+    "wouldReuse": 71
+  }
+}

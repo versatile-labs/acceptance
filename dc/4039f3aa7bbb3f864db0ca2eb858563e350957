@@ -1,0 +1,14 @@
+baselines/go-test/go1.27.3/vxtest-bench/timings/49831305835.jsonl
+  h_6abdbb260968d1 1-150
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dc4039f3aa7bbb3f864db0ca2eb858563e350957",
+  "prompts": {},
+  "humans": {
+    "h_6abdbb260968d1": {
+      "author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}

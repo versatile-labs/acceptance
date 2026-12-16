@@ -123,8 +123,9 @@ def verify(unit, base):
     if attempt["run_attempt"] != unit.attempt or str(attempt["id"]) != unit.run:
         raise ValueError("unexpected run or attempt")
     parent, author, committer, message = git("show", "-s", "--format=%P%x00%ae%x00%ce%x00%B", unit.head).split("\0", 3)
-    if parent != attempt["head_sha"] or not parent or " " in parent or not ancestor(parent, base):
-        raise ValueError("expected one commit with the attempt head_sha as its parent on origin/main")
+    if (not parent or " " in parent or not ancestor(parent, base)
+            or (parent != attempt["head_sha"] and not ancestor(attempt["head_sha"], parent))):
+        raise ValueError("expected one parent on origin/main at or descended from the attempt head_sha")
     if author != BOT or committer != BOT:
         raise ValueError(f"unexpected author or committer email ({author}, {committer})")
     if unit.url not in message.split():

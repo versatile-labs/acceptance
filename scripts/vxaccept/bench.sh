@@ -325,7 +325,11 @@ if [ "$config" != none ]; then
   config_sha=$(sha256sum "$config_file" | cut -d' ' -f1)
 fi
 export_flag=-export=false
-[ "$tool" != preflight-export ] || export_flag=-export
+case "$tool" in
+  preflight-export) export_flag=-export ;;
+  preflight-no-export) ;;
+  *) [ -z "$preset" ] || export_flag=-export ;;
+esac
 go_list=(-deps "$export_flag" '-json=ImportPath,Dir,DepOnly,ForTest,Module,GoFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles,SwigFiles,SwigCXXFiles,SysoFiles,TestGoFiles,XTestGoFiles,EmbedFiles,TestEmbedFiles,XTestEmbedFiles,Imports,ImportMap,Error,DepsErrors,Incomplete')
 [ "$test_packages" = false ] || go_list+=(-test)
 [ -z "$build_tags" ] || go_list+=("-tags=$build_tags")
@@ -357,7 +361,8 @@ python3 -IB "$here/bench-workload.py" "$workdir" "$work_root/packages.json" "$wo
   || prep_fail "could not freeze the compiled workload or choose an edit file"
 [ -z "$(git -C "$tree" status --porcelain)" ] || prep_fail "package preflight modified the pinned source tree"
 [ "$preflight_check" = false ] || exit 0
-preflight=list
+preflight='"list"'
+[ -z "$preset" ] || preflight=null
 workload_sha=$(sha256sum "$out/workload.json" | cut -d' ' -f1)
 edit_file=$(cat "$work_root/edit-file")
 
@@ -385,7 +390,7 @@ if [ -n "${VXBENCH_REFERENCE:-}" ]; then
   planned_edit=$( { cat "$workdir/$edit_file" && printf '%s' "$edit"; } | sha256sum | cut -d' ' -f1) \
     || prep_fail "could not fingerprint the planned edit"
   jq -n --arg repo "$repo" --arg preset "$preset" --arg commit "$commit" --arg dir "$subdir" \
-    --arg config "$config" --arg configVersion "$config_ver" --argjson env "$env_json" --arg preflight "$preflight" \
+    --arg config "$config" --arg configVersion "$config_ver" --argjson env "$env_json" --argjson preflight "$preflight" \
     --arg configSha256 "$config_sha" --arg workloadSha256 "$workload_sha" --arg editFile "$edit_file" --arg editSha256 "$planned_edit" \
     --arg goVersion "$effective_go" --arg runnerGoVersion "$runner_go" --arg golangciSha256 "$golangci_sha" --arg memSource "$mem_source" \
     --arg cpuModel "$cpu_model" --argjson vcpus "$vcpus" --argjson ramMiB "$ram_mib" --arg kernel "$kernel" --argjson goMaxProcsEnv "$gomaxprocs" \
@@ -719,7 +724,7 @@ jq -n \
   --arg imageOS "${ImageOS:-}" \
   --arg imageVersion "${ImageVersion:-}" \
   --arg native "$native_fingerprint" \
-  --arg preflight "$preflight" \
+  --argjson preflight "$preflight" \
   --arg kernel "$kernel" \
   --argjson cloneWallS "$clone_wall" \
   --argjson modExit "$mod_exit" \

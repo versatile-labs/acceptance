@@ -171,12 +171,13 @@ def main(argv=None):
     ap.add_argument("--machine", type=Path, help="a JSON file with a record's machine object; default: this machine")
     ap.add_argument("--workload", type=Path, help="a JSON file with commit, config, configSha256, workloadSha256, editSha256")
     ap.add_argument("--record", type=Path, help="a measured record.json: match its machine, workload, toolchain and preflight")
+    ap.add_argument("--preflight", choices=("list", "legacy"), default="list", help="preflight kind to match without --record (default: list)")
     ap.add_argument("--min", type=int, default=3, help="same-machine lines needed to use the baseline (default 3)")
     args = ap.parse_args(argv)
     machine = json.loads(args.machine.read_text()) if args.machine else this_machine()
     want = json.loads(args.workload.read_text()) if args.workload else None
     tools = None
-    preflight = None
+    preflight = None if args.preflight == "legacy" else args.preflight
     if args.record:
         rec = json.loads(args.record.read_text())
         machine, want, tools = rec.get("machine") or {}, workload(rec), toolchain(rec)

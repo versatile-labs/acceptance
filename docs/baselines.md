@@ -48,7 +48,7 @@ The image version and the exact kernel are recorded but are not part of the mach
 
 Bench records capture the runner's native fingerprint in shadow mode, outside the machine key. The report tracks how often reused sides have at least three jobs with the live fingerprint to measure how often an image change would make a reference unusable.
 
-Timing lookups also require the same preflight kind. New records and their imported lines carry `preflight: "list"`. Lines without that field came from the earlier `go list -deps -export` preflight, which warmed more of the filesystem page cache before the cold run. The first bench after the change measures live to reseed the stored lines. A standalone lookup without `--record` uses the legacy preflight kind.
+Timing lookups require the same preflight kind. Own-config runs record `preflight: "list"` and can only reuse timings of that kind. Preset runs keep `go list -deps -export` as a compile gate and record `preflight: null`, which matches legacy lines that omit the field. Live same-job pairs share the same preflight kind. The first benches after merge measure the cold-time change. Reseeding needs at least three distinct eligible jobs of the new kind per repository, machine key and toolchain, so it can take more than one bench. See [benchmark preflight](bench.md#preflight) for the load and typecheck gates.
 
 ## What may become reference data
 
@@ -188,7 +188,7 @@ The Actions cache evicts entries unused for seven days, cannot be reviewed in a 
 | Command | Does |
 |---|---|
 | `scripts/vxaccept/baseline_import.py --cache <dir> --bench-run <id> --parity-run <id>` | Downloads the runs' artifacts and appends them; idempotent (a run imported twice adds nothing). `--bench-dir`, `--parity-dir` and `--run-id` import a run already on disk. `--repo-set <name> <vxaccept tag>` registers a repository list from a release |
-| `scripts/vxaccept/baseline_lookup.py <baseline folder> <owner/name> [--preset P] [--machine m.json] [--record r.json]` | Median and spread per phase of the same-machine lines. `--record` matches the machine, workload, toolchain and preflight of a measured record. Without `--record`, lookup defaults to this machine and the legacy preflight. Exit 3 when fewer than `--min` (3) lines match. |
+| `scripts/vxaccept/baseline_lookup.py <baseline folder> <owner/name> [--preset P] [--machine m.json] [--record r.json] [--preflight {list,legacy}]` | Median and spread per phase of the same-machine lines. `--record` matches the machine, workload, toolchain and preflight of a measured record. Without `--record`, lookup defaults to this machine and `--preflight list`. Use `--preflight legacy` for `-export` timings. Exit 3 when fewer than `--min` (3) lines match. |
 | `scripts/vxaccept/bench_stored.py check`, `confirm`, `report` | The bench job's reuse of stored golangci-lint lines, and the report section that keeps them apart from same-job pairs |
 | `scripts/vxaccept/reaggregate.sh <run id> <artifacts> <out> [parity run id]` | Runs the bench aggregate locally over a run's job artifacts, for a run cancelled before its aggregate |
 | `scripts/vxaccept/rc.sh <vxc commit> [tag]` | Runs parity and benchmarks, lands their data unless `RC_LAND=0`, and prints the promotion command |

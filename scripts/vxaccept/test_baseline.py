@@ -197,7 +197,7 @@ class Lookup(unittest.TestCase):
         path = self.write([record("golangci", 1, 10.0), record("golangci", 2, 10.5)])
         self.assertFalse(look.lookup(path, "golangci", "", EPYC)["enough"])
 
-    def test_record_lookup_uses_only_its_preflight_kind(self):
+    def test_cli_lookup_uses_only_the_selected_preflight_kind(self):
         base = Path(self.tmp.name)
         timings = base / "timings"
         timings.mkdir()
@@ -205,14 +205,23 @@ class Lookup(unittest.TestCase):
         new = record("golangci", 1, 5.0, preflight="list")
         (timings / "1.jsonl").write_text("".join(json.dumps(r) + "\n" for r in (old, new)))
         live = base / "record.json"
-        for row in (old, new):
-            with self.subTest(preflight=row.get("preflight")):
+        machine = base / "machine.json"
+        machine.write_text(json.dumps(EPYC))
+        command = ["python3", look.__file__, base, old["repo"], "--machine", machine, "--min", "1"]
+
+        def assert_match(options, row):
+            result = subprocess.run(command + options, check=True, capture_output=True, text=True)
+            match = json.loads(result.stdout)
+            self.assertEqual(match["n"], 1)
+            self.assertEqual(match["phases"]["cold"]["wallS"]["median"], row["cold"]["wallS"])
+
+        for options, row in (([], new), (["--preflight", "list"], new), (["--preflight", "legacy"], old)):
+            with self.subTest(options=options):
+                assert_match(options, row)
+        for row, opposite in ((old, "list"), (dict(old, preflight=None), "list"), (new, "legacy")):
+            with self.subTest(record=row):
                 live.write_text(json.dumps(row))
-                result = subprocess.run(["python3", look.__file__, base, row["repo"], "--record", live, "--min", "1"],
-                                        check=True, capture_output=True, text=True)
-                match = json.loads(result.stdout)
-                self.assertEqual(match["n"], 1)
-                self.assertEqual(match["phases"]["cold"]["wallS"]["median"], row["cold"]["wallS"])
+                assert_match(["--record", live, "--preflight", opposite], row)
 
     def test_native_does_not_change_lookup_even_for_duplicate_jobs(self):
         rows = [record("golangci", i, 10.0 + i, job=i) for i in range(1, 4)]

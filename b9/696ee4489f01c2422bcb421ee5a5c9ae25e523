@@ -1,0 +1,20 @@
+baselines/golangci-lint-v2.15.0/go1.27.3/top100-2026-11-28/timings/49808080608.jsonl
+  h_6abdbb260968d1 1-219
+results/HISTORY.md
+  h_6abdbb260968d1 26
+results/vxc-f8b51309/go1.27.3/top100-2026-11-28/runs/49808080608/bench-own-config.md
+  h_6abdbb260968d1 1-366
+results/vxc-f8b51309/go1.27.3/top100-2026-11-28/runs/49808080608/bench-records.jsonl
+  h_6abdbb260968d1 1-219
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b9696ee4489f01c2422bcb421ee5a5c9ae25e523",
+  "prompts": {},
+  "humans": {
+    "h_6abdbb260968d1": {
+      "author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}

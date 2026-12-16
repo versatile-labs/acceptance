@@ -1,7 +1,10 @@
+import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -10,6 +13,8 @@ HERE = Path(__file__).resolve().parent
 BRANCH = "refs/heads/data/bench-77"
 WORKFLOW = ".github/workflows/vxaccept.yml"
 RESULT = "results/measurement"
+HISTORY = "results/HISTORY.md"
+IMPORTER = "scripts/vxaccept/baseline_import.py"
 BOT = "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
 RUN_URL = "https://github.com/versatile-labs/acceptance/actions/runs/77"
 
@@ -25,6 +30,7 @@ class DataBranch(unittest.TestCase):
         self.checkout = root / "checkout"
         self.summary = root / "summary"
         self.env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_ALLOW_PROTOCOL="file",
+                        GIT_EDITOR="false",
                         GITHUB_RUN_ID="77", GITHUB_RUN_ATTEMPT="1", GITHUB_STEP_SUMMARY=str(self.summary),
                         GITHUB_SERVER_URL="https://github.com", GITHUB_REPOSITORY="versatile-labs/acceptance")
         self.git("init", "-q", "-b", "main", cwd=self.seed)
@@ -32,16 +38,27 @@ class DataBranch(unittest.TestCase):
         self.git("config", "user.email", "fixture@example.com", cwd=self.seed)
         self.git("init", "--bare", "-q", "-b", "main", self.remote, cwd=self.seed)
         self.git("remote", "add", "origin", self.remote.as_uri(), cwd=self.seed)
-        self.update_main({WORKFLOW: "run workflow", RESULT: "base", "baselines/shared": "", "repo-sets/shared": ""})
+        self.update_main({"initial": "earlier main commit"})
+        self.update_main({
+            WORKFLOW: "run workflow", RESULT: "base", HISTORY: "base row\n",
+            "baselines/shared": "", "repo-sets/shared": "",
+            ".gitattributes": "*.bin filter=lfs diff=lfs merge=lfs -text\n",
+            IMPORTER: """import json
+import os
+from pathlib import Path
+
+for name, content in json.loads(os.environ["IMPORT_FILES"]).items():
+    path = Path(name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content)
+""",
+        })
         self.git("clone", "-q", "--depth=1", self.remote.as_uri(), self.checkout, cwd=self.seed)
         self.git("switch", "-q", "--detach", "HEAD")
         self.run_head = self.git("rev-parse", "HEAD")
         scripts = self.checkout / "scripts/vxaccept"
-        scripts.mkdir(parents=True)
         self.script = scripts / "data-branch.sh"
         shutil.copy(HERE / self.script.name, self.script)
-        (scripts / "baseline_import.py").write_text(
-            f"from pathlib import Path\nPath({RESULT!r}).write_text('imported')\n")
         self.hook = self.remote / "hooks/pre-receive"
         self.hook.write_text("""#!/bin/sh
 while read -r old new ref; do
@@ -68,18 +85,20 @@ done
         self.git("push", "-q", "origin", "main", cwd=self.seed)
         return self.git("rev-parse", "HEAD", cwd=self.seed)
 
-    def publish(self, status=0):
-        output = subprocess.run([self.script, "bench", "artifacts"], cwd=self.checkout, env=self.env,
-                                capture_output=True, text=True, timeout=30)
-        log = output.stdout + output.stderr
+    def publish(self, status=0, **files):
+        env = dict(self.env, IMPORT_FILES=json.dumps({RESULT: "imported", **files}))
+        output = subprocess.run([self.script, "bench", "artifacts"], cwd=self.checkout, env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30)
+        log = output.stdout
         self.assertEqual(output.returncode, status, log)
         return log
 
-    def assert_published(self, parent):
+    def assert_published(self, parent, *paths):
         remote = ("--git-dir", self.remote)
         self.assertEqual(self.git(*remote, "rev-parse", f"{BRANCH}^"), parent)
         self.assertEqual(self.git(*remote, "show", f"{BRANCH}:{RESULT}"), "imported")
-        self.assertEqual(self.git(*remote, "diff", "--name-only", parent, BRANCH), RESULT)
+        self.assertEqual(self.git(*remote, "diff", "--name-only", parent, BRANCH).splitlines(),
+                         sorted((RESULT, *paths)))
         metadata = self.git(*remote, "show", "-s", "--format=%an <%ae>%n%cn <%ce>%n%B", BRANCH)
         self.assertEqual(metadata, f"{BOT}\n{BOT}\ndata: bench run 77\n\n"
                                    f"Imported by scripts/vxaccept/data-branch.sh from {RUN_URL}")
@@ -96,14 +115,68 @@ done
 
     def test_refused_push_retries_from_current_main(self):
         main = self.update_main({WORKFLOW: "updated workflow"})
-        self.assertIn("workflow change refused", self.publish())
+        log = self.publish()
+        self.assertLess(log.index("workflow change refused"), log.index("first push of data/bench-77 failed"))
         self.assert_published(main)
 
-    def test_cherry_pick_conflict_fails_job(self):
-        self.update_main({WORKFLOW: "updated workflow", RESULT: "changed on main"})
+    def test_retry_regenerates_history_from_main(self):
+        base = "results/vxc-123/go1/test"
+        records = f"{base}/runs/77/bench-records.jsonl"
+        main = self.update_main({
+            WORKFLOW: "updated workflow", HISTORY: "main row\n", IMPORTER: (HERE / "baseline_import.py").read_text(),
+            f"{base}/RESULT.json": '{"vxcCommit":"123", "go":"go1", "repoSet":"test"}',
+        })
+        log = self.publish(**{HISTORY: "imported row\n", records: ""})
+        self.assertIn(f"CONFLICT (content): Merge conflict in {HISTORY}", log)
+        self.assertIn(f"data-branch: regenerating {HISTORY}", log)
+        self.assert_published(main, HISTORY, records)
+        with TemporaryDirectory() as tmp:
+            expected = Path(tmp)
+            shutil.copytree(self.checkout / "results", expected / "results")
+            subprocess.run([sys.executable, self.seed / IMPORTER, "--root", expected, "--history-only"],
+                           env=self.env, check=True)
+            pushed = subprocess.check_output(["git", "--git-dir", self.remote, "show", f"{BRANCH}:{HISTORY}"],
+                                             env=self.env)
+            self.assertEqual(pushed, (expected / HISTORY).read_bytes())
+        self.assertIn(b"/actions/runs/77", pushed)
+
+    def test_refused_push_from_side_branch_does_not_retry(self):
+        (self.checkout / "side").write_text("side branch")
+        self.git("add", "side")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "commit", "-qm", "side branch")
+        side_head = self.git("rev-parse", "HEAD")
+        self.update_main({WORKFLOW: "updated workflow"})
         log = self.publish(status=1)
         self.assertIn("workflow change refused", log)
+        self.assertIn(f"run head {side_head} is not an ancestor of origin/main", log)
+        self.assertIn("::error::", log)
+        self.assert_unpublished()
+
+    def test_retry_skips_main_lfs_downloads_and_uploads_data(self):
+        self.env.pop("GIT_LFS_SKIP_SMUDGE", None)
+        self.git("lfs", "install", "--local", cwd=self.seed)
+        main = self.update_main({WORKFLOW: "updated workflow", "main.bin": "main lfs content"})
+        main_oid = hashlib.sha256(b"main lfs content").hexdigest()
+        lfs_objects = self.remote / "lfs/objects"
+        (lfs_objects / main_oid[:2] / main_oid[2:4] / main_oid).unlink()
+        path = "results/measurement.bin"
+        data_oid = hashlib.sha256(b"imported lfs content").hexdigest()
+        data_object = Path("lfs/objects", data_oid[:2], data_oid[2:4], data_oid)
+        self.hook.write_text(self.hook.read_text().replace('        echo "workflow change refused" >&2',
+                                                          f'        rm -f "{data_object}"\n'
+                                                          '        echo "workflow change refused" >&2'))
+        self.assertIn("workflow change refused", self.publish(**{path: "imported lfs content"}))
+        self.assert_published(main, path)
+        self.assertIn(f"oid sha256:{main_oid}", (self.checkout / "main.bin").read_text())
+        self.assertEqual((self.remote / data_object).read_text(), "imported lfs content")
+
+    def test_cherry_pick_conflict_fails_job(self):
+        self.update_main({WORKFLOW: "updated workflow", RESULT: "changed on main", HISTORY: "main row\n"})
+        log = self.publish(status=1, **{HISTORY: "imported row\n"})
+        self.assertIn("workflow change refused", log)
         self.assertIn(f"CONFLICT (content): Merge conflict in {RESULT}", log)
+        self.assertIn(f"CONFLICT (content): Merge conflict in {HISTORY}", log)
+        self.assertNotIn(f"regenerating {HISTORY}", log)
         self.assertIn("::error::", log)
         self.assert_unpublished()
 

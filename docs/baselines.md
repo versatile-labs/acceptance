@@ -150,7 +150,7 @@ It asks GitHub to compare the measured commit with the tag and refuses unless th
 
 The aggregate jobs of `vxaccept.yml` and `vxaccept-bench.yml` run `scripts/vxaccept/data-branch.sh`. It imports the run and pushes one commit by `github-actions[bot]` to `data/parity-<run id>` or `data/bench-<run id>`. Reruns append `-<attempt>`. A refused import leaves a warning and the run stays green. The job log lists [refused lines](#what-may-become-reference-data).
 
-If the push from the run’s head fails, the script cherry-picks the data commit onto current `origin/main` and retries the same branch, failing the job if the retry fails.
+If the push from the run’s head fails and current `origin/main` contains that head, the script cherry-picks the data commit and retries the same branch. It regenerates `results/HISTORY.md` if that file is the only conflict. A commit failure, blocked retry, or failed retry fails the job.
 
 Actions cannot open pull requests in this repository. From a local acceptance checkout with Git LFS installed and `gh` authenticated, preview pending branches or land selected runs with the same script that `rc.sh` uses.
 

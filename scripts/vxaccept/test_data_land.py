@@ -225,6 +225,8 @@ class Check(unittest.TestCase):
         output = self.land(success=False)
         for i in range(1, 16):
             self.assertIn(f"refusing data/bench-{i}:", output)
+        self.assertIn("refusing data/bench-4: expected one parent on origin/main", output)
+        self.assertNotIn("fatal:", output)
         for reason in ("unexpected path scripts/bad", "author", "committer", "parent", "URL", "deletion",
                        "mode", "workflow", "completed"):
             self.assertIn(reason, output)

@@ -5,6 +5,10 @@ on:
       vxc_tag:
         required: true
         type: string
+      config_preset:
+        required: false
+        type: string
+        default: ''
       matrix:
         required: true
         type: string
@@ -35,6 +39,7 @@ jobs:
           TOOLS: ${{ runner.temp }}/tools
           WORK_ROOT: ${{ runner.temp }}/vxpreflight-work
           BENCH_REPO: ${{ matrix.r }}
+          BENCH_PRESET: ${{ inputs.config_preset }}
         run: |
           scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$TOOLS" accept
           python3 scripts/vxaccept/bench_preflight.py check "$BENCH_REPO" >preflight.jsonl

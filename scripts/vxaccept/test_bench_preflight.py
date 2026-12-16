@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from bench_preflight import compare, summary
+from bench_preflight import compare, optional_file, seconds, summary
 
 
 class PreflightComparison(unittest.TestCase):
@@ -33,6 +33,13 @@ class PreflightComparison(unittest.TestCase):
                 (work / "edit-file").write_bytes(outputs[1])
             (out / "go-list.seconds").write_text(f"{wall}\n")
         return compare(repo, paths, exits)
+
+    def test_wall_time_reads_the_last_line_in_any_decimal_format(self):
+        path = self.root / "go-list.seconds"
+        path.write_text("+ list_packages\n+ cd /work\n0,031\n")
+        self.assertEqual(optional_file(path, seconds), 0.031)
+        path.write_text("")
+        self.assertIsNone(optional_file(path, seconds))
 
     def test_compare_requires_byte_identical_workload_and_edit(self):
         equal = self.record("fixture/equal")
@@ -71,6 +78,7 @@ class PreflightComparison(unittest.TestCase):
             "- Total Go list wall time with `export`: 7.500 s",
             "- Failures with `no-export` (1): `fixture/setup-failed`",
             "- Total Go list wall time with `no-export`: 0.375 s",
+            "- Wall times are informational: `export` runs first, so `no-export` starts warmer.",
         ])
 
     def test_summary_rejects_duplicate_and_unplanned_records(self):

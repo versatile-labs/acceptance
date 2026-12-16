@@ -338,7 +338,7 @@ list_packages() {
 }
 list_exit=0
 if [ "$preflight_check" = true ]; then
-  LC_NUMERIC=C TIMEFORMAT=%R
+  TIMEFORMAT=%R
   { time list_packages || list_exit=$?; } 2>"$out/go-list.seconds"
   printf '%s\n' "$list_exit" >"$out/go-list.exit" || exit 1
 else

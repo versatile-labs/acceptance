@@ -18,6 +18,9 @@ on:
         description: 'Skip repositories that cannot qualify against own-config parity'
         type: boolean
         default: true
+      config_preset:
+        description: 'Empty, staticcheck, govet or revive, as in vxaccept-bench.yml'
+        default: ''
 
 concurrency: {group: heavy-ci, cancel-in-progress: false}
 permissions:
@@ -29,6 +32,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     outputs:
+      count: ${{ steps.plan.outputs.count }}
       c1: ${{ steps.plan.outputs.c1 }}
       c2: ${{ steps.plan.outputs.c2 }}
       c3: ${{ steps.plan.outputs.c3 }}
@@ -45,10 +49,12 @@ jobs:
           PREFILTER_PARITY: ${{ inputs.prefilter_parity }}
           FILTER: ${{ inputs.repos }}
           EXCLUDE: ${{ inputs.exclude }}
+          PRESET: ${{ inputs.config_preset }}
           BENCH_PLAN_PREFLIGHT: '1'
         run: |
           scripts/vxaccept/tools.sh "$GITHUB_REPOSITORY" "$TAG" "$TOOLS" accept
-          scripts/vxaccept/bench-plan.sh "$TOOLS/root/vxc" "$FILTER" "$EXCLUDE" >plan.json
+          scripts/vxaccept/bench-plan.sh "$TOOLS/root/vxc" "$FILTER" "$EXCLUDE" 3 "$PRESET" >plan.json
+          echo "count=$(jq -r '.count' plan.json)" >>"$GITHUB_OUTPUT"
           for c in c1 c2 c3; do
             echo "${c}=$(jq -c ".wave.${c}" plan.json)" >>"$GITHUB_OUTPUT"
           done
@@ -62,10 +68,11 @@ jobs:
 
   chunk_1:
     needs: plan
-    if: needs.plan.outputs.c1 != '{"include":[]}'
+    if: needs.plan.outputs.count != '0' && needs.plan.outputs.c1 != '{"include":[]}'
     uses: ./.github/workflows/_bench-preflight-chunk.yml
     with:
       vxc_tag: ${{ inputs.vxc_tag }}
+      config_preset: ${{ inputs.config_preset }}
       matrix: ${{ needs.plan.outputs.c1 }}
 
   chunk_2:
@@ -74,6 +81,7 @@ jobs:
     uses: ./.github/workflows/_bench-preflight-chunk.yml
     with:
       vxc_tag: ${{ inputs.vxc_tag }}
+      config_preset: ${{ inputs.config_preset }}
       matrix: ${{ needs.plan.outputs.c2 }}
 
   chunk_3:
@@ -82,11 +90,12 @@ jobs:
     uses: ./.github/workflows/_bench-preflight-chunk.yml
     with:
       vxc_tag: ${{ inputs.vxc_tag }}
+      config_preset: ${{ inputs.config_preset }}
       matrix: ${{ needs.plan.outputs.c3 }}
 
   aggregate:
     needs: [plan, chunk_1, chunk_2, chunk_3]
-    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.count != '0' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:

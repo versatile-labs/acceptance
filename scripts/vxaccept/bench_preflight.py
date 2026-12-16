@@ -2,6 +2,7 @@ import argparse
 from hashlib import sha256
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -12,7 +13,12 @@ MODES = ("export", "no-export")
 
 
 def optional_file(path, parse):
-    return parse(path.read_text().strip()) if path.is_file() else None
+    lines = path.read_text().split() if path.is_file() else []
+    return parse(lines[-1]) if lines else None
+
+
+def seconds(text):
+    return float(text.replace(",", "."))
 
 
 def compare(repo, paths, exit_codes):
@@ -28,9 +34,9 @@ def compare(repo, paths, exit_codes):
         records[mode] = {
             "benchExitCode": exit_codes[mode],
             "goListExitCode": optional_file(out / "go-list.exit", int),
-            "wallSeconds": optional_file(out / "go-list.seconds", float),
+            "wallSeconds": optional_file(out / "go-list.seconds", seconds),
             "workloadSha256": sha256(workload).hexdigest() if workload is not None else None,
-            "editFile": edit.decode().removesuffix("\n") if edit is not None else None,
+            "editFile": edit.decode(errors="replace").removesuffix("\n") if edit is not None else None,
         }
         outputs[mode] = (workload, edit)
     equal = (all(succeeded(records[mode]) for mode in MODES)
@@ -61,6 +67,9 @@ def check(repo):
         ).returncode
         if exit_codes[mode] and (log := out / "go-list.log").is_file():
             print(log.read_text(errors="replace"), file=sys.stderr, end="")
+        for path in work.iterdir() if work.is_dir() else ():
+            if path.name not in ("out", "edit-file"):
+                shutil.rmtree(path) if path.is_dir() and not path.is_symlink() else path.unlink()
     return compare(repo, paths, exit_codes)
 
 
@@ -109,6 +118,7 @@ def summary(plan, records):
             f"- Failures with `{mode}` ({len(failures[mode])}): {repo_list(failures[mode])}",
             f"- Total Go list wall time with `{mode}`: {walls[mode]:.3f} s",
         ]
+    lines.append("- Wall times are informational: `export` runs first, so `no-export` starts warmer.")
     return "\n".join(lines)
 
 

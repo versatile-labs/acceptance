@@ -46,7 +46,9 @@ The `vxbench-plan` artifact contains `plan.json` and, for own-config runs, the e
 
 Dispatch `bench-preflight-check.yml` with `vxc_tag` and the same `repos`, `exclude`, `parity_run_id` and `prefilter_parity` inputs as the own-config bench. Each planned repository gets one job. The job runs the offline Go preflight with and without `-export` on the pinned tree, using separate build caches, then compares the frozen workload and edit file byte for byte.
 
-The job uploads one JSON line with the exit codes, workload hashes, edit paths and Go list wall times. The workflow summary counts equal repositories and lists differences, failures by mode and missing results. Removing `-export` waits for a run with 100% of planned repositories equal. Both modes must succeed for a repository to count as equal.
+The job uploads one JSON line with the exit codes, workload hashes, edit paths and Go list wall times. The workflow summary counts equal repositories and lists differences, failures by mode and missing results. Removing `-export` waits for a run with 100% of planned repositories equal. Both modes must succeed for a repository to count as equal. Run it once per plan shape the bench uses: own-config, own-config with `prefilter_parity` off, and each `config_preset`.
+
+Equal outputs are necessary, not sufficient. Without `-export` the preflight no longer compiles the tree, so a repository that does not build offline fails in its timed runs instead of in the preflight, and the timed cold runs start with less of the toolchain and module sources in the page cache. The change that drops `-export` keeps a compile gate and measures cold wall time against stored lines before it lands.
 
 ## Staticcheck-only preset (`config_preset: staticcheck`)
 

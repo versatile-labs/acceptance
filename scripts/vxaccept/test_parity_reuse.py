@@ -666,6 +666,10 @@ esac
             self.assertCountEqual(sums, [f"{hashlib.sha256((dist / name).read_bytes()).hexdigest()}  {name}"
                                          for name in assets])
 
+    def test_workflow_defaults_to_parity_reuse_on(self):
+        workflow = (baseline.ROOT / ".github/workflows/vxaccept.yml").read_text()
+        self.assertRegex(workflow, r"(?m)^      reuse_golangci:\n(?: {8}[^\n]*\n)* {8}default: 'on'$")
+
     def test_shadow_runs_after_aggregation_before_upload_and_import(self):
         workflow = (baseline.ROOT / ".github/workflows/vxaccept.yml").read_text()
         aggregate = workflow.index("run: scripts/vxaccept/aggregate.sh")
@@ -677,7 +681,6 @@ esac
         self.assertIn("!cancelled()", workflow[upload:])
         self.assertIn("- name: golangci-lint reuse\n", workflow)
         self.assertLess(workflow.index("validate parity_reuse_audit_pct"), workflow.index("build golangci-lint"))
-        self.assertIn("default: 'verify'", workflow)
         self.assertIn("PARITY_REUSE: ${{ inputs.reuse_golangci }}", workflow)
         self.assertIn("PARITY_REUSE_AUDIT_PCT: ${{ inputs.parity_reuse_audit_pct }}", workflow)
 

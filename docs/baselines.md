@@ -58,13 +58,13 @@ Eight repositories have produced different golangci-lint findings across runs. S
 
 ## Parity reuse
 
-The `reuse_golangci` input of `vxaccept.yml` defaults to `verify`. **Switch the default to `on` only after a complete `verify` run reports `ready: true` in `reuse-shadow.json`.** The top-level flag requires `accounted == planned`, `verified >= 50`, `different == 0` and `verificationErrors == 0`. Only equal live verifications count toward 50. Audits have a separate count.
+The `reuse_golangci` input of `vxaccept.yml` defaults to `on` after `verify` run `49694977028` reported `ready: true` in [`reuse-shadow.json`](../results/vxc-ce102a48/go1.27.3/top100-2026-11-28/runs/49694977028/reuse-shadow.json). The run accounted for all 100 planned repositories, with 71 equal live verifications, 29 misses, zero differences and zero verification errors. The readiness flag requires `accounted == planned`, `verified >= 50`, `different == 0` and `verificationErrors == 0`. Only equal live verifications count toward 50. Audits have a separate count. Choose `verify` or `off` per dispatch.
 
 | Mode | Action on a matching stored side |
 |---|---|
 | `off` | Skip lookup and run live. The aggregate still checks for possible matches. |
 | `verify` | Run live, compare against the stored side and use the live result for both vxc comparisons. |
-| `on` | Verify live until provenance records a matching verification. Then reuse the side unless selected for a live audit. |
+| `on` | Reuse only sides an earlier live run verified equal with the same producer and native fingerprint. Audit 10% of eligible sides live by default. |
 
 Both vxc sides always run. For `verify` and `on`, the cell runs `ACCEPT_SIDE=golangci vxaccept inputs -root <vxc> <owner/name>` in the side's environment. Lookup checks both `vxaccept` and `META.json` against `SHA256SUMS` and requires the harness hash to match `inputs.harness`. It checks the live key and stored provenance before fetching findings. Misses and older releases without `inputs` run live and record the reason in `sides/golangci.status.json`.
 

@@ -18,7 +18,7 @@ on:
         description: 'Use stored golangci-lint sides, verify matches live, or disable lookup'
         type: choice
         options: ['off', 'verify', 'on']
-        default: 'verify'
+        default: 'on'
       parity_reuse_audit_pct:
         description: 'Percentage of hits to check live when reuse is on (integer 0 to 100)'
         type: number

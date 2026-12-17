@@ -134,6 +134,7 @@ read)
   tar -C "$work" -xf "$SEEDDIR/server.tar"
   cp "$SEEDDIR/raw/go-cold.out.gz" "$out/raw/go-cold.out.gz"
   cp "$SEEDDIR/cells.jsonl" "$out/seed-cells.jsonl"
+  jq -r "select(.scenario==\"go-cold\")|.rc" "$SEEDDIR/cells.jsonl" >"$out/raw/go-cold.rc"
   srv_start "$work/srv"
   vxrun vxr-read vxr
   cmp_parity read-vxr-vs-go go-cold vxr-read

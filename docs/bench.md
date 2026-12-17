@@ -79,7 +79,7 @@ Each measurement job adds a `timings.jsonl` artifact file with one line per tool
 
 The aggregate adds a **go test reuse shadow** section to `report.md` and writes the per-repetition comparisons to `go-test-shadow.json`. Both tools still run live, and the wall, CPU, memory and parity tables still use those live measurements.
 
-The shadow is report-only: stored Go lines never replace a live measurement. In runs 49871741962 and 49909494671 no phase reached a reference, because each job lands on one of six or seven CPU models and each run mixes two runner image versions. The stored lines and the shadow stay so that a fixed runner type can be judged against them later.
+The shadow is report-only: stored Go lines never replace a live measurement. In run 49909494671, the first whose stored predecessor shares its harness hash, no phase reached a reference, because each job lands on one of six or seven CPU models and each run mixes two runner image versions. The stored lines and the shadow stay so that a fixed runner type can be judged against them later.
 
 The shadow counts a repository phase as reusable when every planned Go repetition has a reference from at least three matching jobs across at least two earlier runs. A skipped or missing repetition prevents full coverage. The report shows reusable phases and repetition coverage for full-cold, PR-cold, PR-warm and rerun, with PR-warm preparation on its own row.
 

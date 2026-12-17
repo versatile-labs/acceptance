@@ -1,0 +1,19 @@
+docs/bench.md
+  s_b3a548d4bdddb7::t_3cabbea537e30a 82-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6e02dfb22836049c0ba149c7bda5b8e0c7b6964d",
+  "prompts": {},
+  "sessions": {
+    "s_b3a548d4bdddb7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4ac1e08f-3b55-4d8e-a979-3da606d5a747",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "gtkatakura <gt.katakura@gmail.com>"
+    }
+  }
+}

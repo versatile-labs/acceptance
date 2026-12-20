@@ -30,8 +30,8 @@ def record(tool, run, wall, machine=EPYC, job=1, **extra):
     r = {"schema": "vxaccept-bench/record/3", "tool": tool, "repo": "spf13/cobra", "commit": "abc", "config": ".golangci.yml", "preset": None,
          "slot": "main", "jobKind": "tools", "run": run, "jobId": job, "machine": dict(machine), "prep": dict(PREP),
          "runUrl": "https://example/runs/1", "tag": "vxaccept-12345678", "vxcCommit": "1234567890",
-         "runnerGoVersion": "go version go1.27.3 linux/amd64",
-         "golangciVersion": "golangci-lint has version 2.15.0 built with go1.27.3",
+         "runnerGoVersion": "go version go1.27.5 linux/amd64",
+         "golangciVersion": "golangci-lint has version 2.16.0 built with go1.27.5",
          "golangciSha256": "g" * 64, "vxlintSha256": "v" * 64,
          "cold": dict(phase), "edit": dict(phase, wallS=wall / 10), "noop": dict(phase, wallS=wall / 100)}
     r.update(extra)
@@ -45,7 +45,7 @@ class Import(unittest.TestCase):
         (self.root / "repo-sets").mkdir()
         (self.root / "repo-sets" / "top-test.jsonl").write_text(json.dumps({"repo": "spf13/cobra", "commit": "abc"}) + "\n")
         self.sets = imp.load_repo_sets(self.root)
-        self.base = self.root / "baselines/golangci-lint-v2.15.0/go1.27.3/top-test"
+        self.base = self.root / "baselines/golangci-lint-v2.16.0/go1.27.5/top-test"
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -57,11 +57,11 @@ class Import(unittest.TestCase):
         self.bench([record("golangci", 1, 10.0), record("vxc", 1, 2.0)])
         self.assertTrue((self.base / "timings/7.jsonl").exists())
         self.assertEqual(json.loads((self.base / "BASELINE.json").read_text())["sha256"], "g" * 64)
-        self.assertTrue((self.root / "results/vxc-12345678/go1.27.3/top-test/runs/7/bench-records.jsonl").exists())
+        self.assertTrue((self.root / "results/vxc-12345678/go1.27.5/top-test/runs/7/bench-records.jsonl").exists())
 
     def test_tagged_vxc_commit_is_named_by_its_version(self):
         self.bench([record("vxc", 1, 2.0)], tags={"1234567890": "v0.4.0"})
-        self.assertTrue((self.root / "results/vxc-v0.4.0/go1.27.3/top-test/RESULT.json").exists())
+        self.assertTrue((self.root / "results/vxc-v0.4.0/go1.27.5/top-test/RESULT.json").exists())
 
     def test_importing_the_same_run_twice_adds_nothing(self):
         recs = [record("golangci", 1, 10.0), record("golangci", 2, 11.0, job=2)]
@@ -72,7 +72,7 @@ class Import(unittest.TestCase):
 
     def test_vxtest_import_skips_blank_lines_and_sorts_repetitions_numerically(self):
         directory = self.root / "artifacts"
-        rows = [{"schema": "vxtest-bench/record/1", "repo": "spf13/cobra", "goVersion": "go1.27.3",
+        rows = [{"schema": "vxtest-bench/record/1", "repo": "spf13/cobra", "goVersion": "go1.27.5",
                  "rep": rep, "tool": tool} for rep in (2, 10) for tool in ("go", "vx")]
         for row in rows:
             artifact = directory / f"vxtbench-r{row['rep']}-spf13__cobra" / "timings.jsonl"
@@ -80,7 +80,7 @@ class Import(unittest.TestCase):
             with artifact.open("a") as stream:
                 stream.write("\n" + json.dumps(row) + "\n  \n")
         self.assertEqual(imp.import_vxtest_dir(self.root, directory, 7), len(rows))
-        timing = self.root / "baselines/go-test/go1.27.3/vxtest-bench/timings/7.jsonl"
+        timing = self.root / "baselines/go-test/go1.27.5/vxtest-bench/timings/7.jsonl"
         self.assertEqual([json.loads(line) for line in timing.read_text().splitlines()], rows)
 
     def test_machine_lines_keep_the_cloud(self):
@@ -121,8 +121,8 @@ class Import(unittest.TestCase):
         self.assertEqual(sorted(x["run"] for x in refused), [1, 2, 3])
 
     def test_vet_needs_the_effective_go_version_and_binary_hash(self):
-        runner = "go version go1.27.3 linux/amd64"
-        selected = "go version go1.27.4 linux/amd64"
+        runner = "go version go1.27.5 linux/amd64"
+        selected = "go version go1.27.6 linux/amd64"
         vet = record("govet", 1, 10, goVersion=selected, peerVersion="go vet of " + selected, peerSha256="a" * 64)
         counts, refused = self.bench([vet, dict(vet, goVersion=runner, peerVersion="go vet of " + runner),
                                       dict(vet, peerVersion="go vet of " + runner), dict(vet, goVersion=None),
@@ -130,19 +130,19 @@ class Import(unittest.TestCase):
                                       dict(vet, goVersion="unknown", peerVersion="go vet of unknown")])
         self.assertEqual(len(refused), 6)
         self.assertTrue(all("vet" in x["reason"] for x in refused))
-        self.assertEqual(sorted(counts), [f"baselines/govet-go1.27.{v}/go1.27.3/top-test/timings/7.jsonl" for v in (3, 4)])
+        self.assertEqual(sorted(counts), [f"baselines/govet-go1.27.{v}/go1.27.5/top-test/timings/7.jsonl" for v in (5, 6)])
 
     def cell(self, run, rule, harness, stored=None):
         d = self.root / f"cells/{run}/vxaccept-spf13__cobra/spf13__cobra"
         (d / "out").mkdir(parents=True)
         (d / "sides").mkdir()
         (d / "status.json").write_text(json.dumps({"vxcCommit": "1234567890", "class": "identical", "tag": "t"}))
-        (d / "header.txt").write_text("go version go1.27.3 linux/amd64\ngolangci-lint build: go1.27.3 sha256 " + "g" * 64 + "\n")
+        (d / "header.txt").write_text("go version go1.27.5 linux/amd64\ngolangci-lint build: go1.27.5 sha256 " + "g" * 64 + "\n")
         (d / "sides/golangci.status.json").write_text(json.dumps({"class": "ok", "stored": stored} if stored else {"class": "ok"}))
         (d / "out/comparison-vxc-migrate.json").write_text(json.dumps({"verdict": "identical", "run": run}))
         (d / "out/golangci.json").write_text(json.dumps({
             "repo": "spf13/cobra", "commit": "abc", "inputs": {"harness": harness},
-            "tools": [{"name": "golangci-lint", "version": "golangci-lint has version 2.15.0"}],
+            "tools": [{"name": "golangci-lint", "version": "golangci-lint has version 2.16.0"}],
             "lint": {"findings": [{"rule": rule}]}}))
         return self.root / f"cells/{run}"
 
@@ -156,7 +156,7 @@ class Import(unittest.TestCase):
         self.parity(20, "new", "h2")
         self.parity(10, "old", "h1")
         self.assertEqual(self.findings()["lint"]["findings"][0]["rule"], "new")
-        res = self.root / "results/vxc-12345678/go1.27.3/top-test/runs"
+        res = self.root / "results/vxc-12345678/go1.27.5/top-test/runs"
         self.assertEqual(json.loads((res / "10/findings-conflicts.jsonl").read_text()),
                          {"repo": "spf13/cobra", "kept": 20, "dropped": 10, "sameHarness": False})
         self.parity(30, "newest", "h2")
@@ -167,13 +167,13 @@ class Import(unittest.TestCase):
         self.parity(20, "measured", "h2")
         self.parity(30, "reused", "h3", stored={"run": 20})
         self.assertEqual(self.findings()["lint"]["findings"][0]["rule"], "measured")
-        line = json.loads((self.root / "results/vxc-12345678/go1.27.3/top-test/runs/30/parity.jsonl").read_text())
+        line = json.loads((self.root / "results/vxc-12345678/go1.27.5/top-test/runs/30/parity.jsonl").read_text())
         self.assertEqual(line["golangciSide"], {"stored": {"run": 20}})
 
     def test_parity_comparisons_are_kept_per_run(self):
         self.parity(20, "a", "h")
         self.parity(21, "a", "h")
-        res = self.root / "results/vxc-12345678/go1.27.3/top-test/runs"
+        res = self.root / "results/vxc-12345678/go1.27.5/top-test/runs"
         self.assertEqual([json.loads(l)["comparison"]["run"] for l in (res / "21/parity-comparisons.jsonl").read_text().splitlines()], [21])
         self.assertTrue((res / "20/parity-comparisons.jsonl").exists())
 
@@ -287,7 +287,7 @@ class Lookup(unittest.TestCase):
         self.assertEqual(look.lookup(path, "golangci", "", EPYC, look.workload(other), 1)["n"], 1)
 
     def test_another_golangci_binary_or_go_is_not_the_same_reference(self):
-        rows = [record("golangci", i, 10.0 + i, goVersion="go1.27.3") for i in (1, 2, 3)]
+        rows = [record("golangci", i, 10.0 + i, goVersion="go1.27.5") for i in (1, 2, 3)]
         tools = look.toolchain(rows[0])
         self.assertTrue(look.lookup(rows, "golangci", "", EPYC, look.workload(rows[0]), 3, tools)["enough"])
         other = dict(tools, golangciSha256="h" * 64)
@@ -305,11 +305,11 @@ class Lookup(unittest.TestCase):
 class History(unittest.TestCase):
     def test_history_only_rebuilds_from_local_results(self):
         with TemporaryDirectory() as d:
-            base = Path(d, "results/vxc-12345678/go1.27.3/top100")
+            base = Path(d, "results/vxc-12345678/go1.27.5/top100")
             run = base / "runs/42"
             run.mkdir(parents=True)
             (run / "bench-records.jsonl").touch()
-            (base / "RESULT.json").write_text(json.dumps({"vxcCommit": "12345678", "go": "go1.27.3", "repoSet": "top100"}))
+            (base / "RESULT.json").write_text(json.dumps({"vxcCommit": "12345678", "go": "go1.27.5", "repoSet": "top100"}))
             path = Path(d, "results/HISTORY.md")
             path.write_text("<<<<<<< stale")
             self.assertEqual(imp.main(["--root", d, "--history-only"]), 0)
@@ -318,11 +318,11 @@ class History(unittest.TestCase):
 
     def test_a_partial_rerun_keeps_the_other_repositories_classes(self):
         with TemporaryDirectory() as d:
-            base = Path(d, "results", "vxc-12345678", "go1.27.3", "top100")
+            base = Path(d, "results", "vxc-12345678", "go1.27.5", "top100")
             for run, rows in (("100", [("a/a", "identical"), ("b/b", "known")]), ("200", [("a/a", "real difference")])):
                 (base / "runs" / run).mkdir(parents=True)
                 (base / "runs" / run / "parity.jsonl").write_text("".join(json.dumps({"repo": r, "class": c}) + "\n" for r, c in rows))
-            (base / "RESULT.json").write_text(json.dumps({"vxcCommit": "1234567890ab", "go": "go1.27.3", "repoSet": "top100"}))
+            (base / "RESULT.json").write_text(json.dumps({"vxcCommit": "1234567890ab", "go": "go1.27.5", "repoSet": "top100"}))
             imp.history(Path(d))
             self.assertIn("| known 1, real difference 1 |", Path(d, "results", "HISTORY.md").read_text())
 
@@ -410,7 +410,7 @@ class Promote(unittest.TestCase):
     def test_later_imports_of_a_promoted_commit_go_to_the_release_folder(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
-            d = root / "results/vxc-v0.5.0/go1.27.3/top"
+            d = root / "results/vxc-v0.5.0/go1.27.5/top"
             d.mkdir(parents=True)
             (d / "RESULT.json").write_text(json.dumps({"vxcCommit": "1234567890", "release": {
                 "tag": "v0.5.0", "measuredCommit": "1234567890"}}))

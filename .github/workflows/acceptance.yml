@@ -6,7 +6,7 @@ on:
         description: 'Regex over owner/repo (empty = all 90)'
         default: ''
       vxc_tag:
-        description: 'Release tag holding vxc, vxc-typed, golangci-lint'
+        description: 'Release tag holding vxc and vxc-typed'
         default: 'vxc-715dafd5'
       tool_timeout:
         description: 'Seconds per tool run'
@@ -24,6 +24,19 @@ jobs:
       matrix: ${{ steps.m.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
+      - id: versions
+        run: cat scripts/vxaccept/versions.env >>"$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ steps.versions.outputs.go_version }}
+          cache: false
+      - name: build golangci-lint ${{ steps.versions.outputs.golangci_version }} with go${{ steps.versions.outputs.go_version }}
+        run: scripts/vxaccept/golangci.sh "$RUNNER_TEMP/golangci"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: golangci-lint-go${{ steps.versions.outputs.go_version }}
+          path: ${{ runner.temp }}/golangci/golangci-lint
+          retention-days: 30
       - id: m
         env:
           FILTER: ${{ inputs.repos }}
@@ -50,18 +63,26 @@ jobs:
       UNIT_TIMEOUT: ${{ inputs.tool_timeout }}
     steps:
       - uses: actions/checkout@v4
+      - id: versions
+        run: cat scripts/vxaccept/versions.env >>"$GITHUB_OUTPUT"
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27.3'
+          go-version: ${{ steps.versions.outputs.go_version }}
           cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: golangci-lint-go${{ steps.versions.outputs.go_version }}
+          path: ${{ runner.temp }}/golangci
       - name: tools
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.vxc_tag }}
         run: |
           mkdir -p "$RUNNER_TEMP/bin" && cd "$RUNNER_TEMP/bin"
-          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p vxc -p vxc-typed -p golangci-lint -p SHA256SUMS
-          sha256sum -c --ignore-missing SHA256SUMS && chmod +x vxc vxc-typed golangci-lint
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p vxc -p vxc-typed -p SHA256SUMS
+          sha256sum -c --ignore-missing SHA256SUMS
+          cp "$RUNNER_TEMP/golangci/golangci-lint" .
+          chmod +x vxc vxc-typed golangci-lint
           echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
           if [ -w /cache ]; then echo "GOMODCACHE=/cache/gomod" >>"$GITHUB_ENV"; echo "GOCACHE=/cache/gocache" >>"$GITHUB_ENV"; fi
       - name: lint and fmt, golangci-lint vs vxc

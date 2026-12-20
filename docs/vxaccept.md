@@ -1,14 +1,14 @@
 # vxaccept.yml: parity of findings
 
-A separate workflow, `vxaccept.yml`, runs vxc's own acceptance harness (`vxaccept`, from vxc's `bench/cmd/vxaccept` and `accept/`) on GitHub-hosted `ubuntu-latest` runners: golangci-lint 2.15.0 against vxc reading the `.golangci.yml` (`vxc-readthrough`) and vxc after `vxc migrate` (`vxc-migrate`), on the repositories pinned in that vxc commit's `accept/repos.jsonl`. It changes none of the workflows, scripts or releases of [acceptance.yml](acceptance.md); its files are `.github/workflows/vxaccept.yml` and `scripts/vxaccept/`, and its releases are tagged `vxaccept-<shortsha>`.
+A separate workflow, `vxaccept.yml`, runs vxc's own acceptance harness (`vxaccept`, from vxc's `bench/cmd/vxaccept` and `accept/`) on GitHub-hosted `ubuntu-26.04` runners: golangci-lint 2.16.0 against vxc reading the `.golangci.yml` (`vxc-readthrough`) and vxc after `vxc migrate` (`vxc-migrate`), on the repositories pinned in that vxc commit's `accept/repos.jsonl`. It changes none of the workflows, scripts or releases of [acceptance.yml](acceptance.md); its files are `.github/workflows/vxaccept.yml` and `scripts/vxaccept/`, and its releases are tagged `vxaccept-<shortsha>`.
 
 ## Release
 
-`VXC_SRC=<vxc checkout> TMPDIR=<dir> scripts/vxaccept/release.sh <vxc commit>` (Go 1.27.3) builds `vxc`, `vxc-typed`, `vxlint`, `vxfmt` and `vxaccept` with `CGO_ENABLED=0 -trimpath -buildvcs=true` (so `go version -m` shows the commit; when the commit has `bench/go.work`, `vxaccept` is built separately with `GOWORK=<src>/bench/go.work` and untracked `go.work.sum` files created by `go` are ignored by the clean-tree check), packs the commit's `accept/` folder as `accept.tar.gz`, writes `META.json` and `SHA256SUMS`, and publishes the pre-release `vxaccept-<shortsha>`.
+`VXC_SRC=<vxc checkout> TMPDIR=<dir> scripts/vxaccept/release.sh <vxc commit>` (Go 1.27.5) builds `vxc`, `vxc-typed`, `vxlint`, `vxfmt` and `vxaccept` with `CGO_ENABLED=0 -trimpath -buildvcs=true` (so `go version -m` shows the commit; when the commit has `bench/go.work`, `vxaccept` is built separately with `GOWORK=<src>/bench/go.work` and untracked `go.work.sum` files created by `go` are ignored by the clean-tree check), packs the commit's `accept/` folder as `accept.tar.gz`, writes `META.json` and `SHA256SUMS`, and publishes the pre-release `vxaccept-<shortsha>`.
 
 The release also builds vxaccept with `-buildvcs=false` in scratch space. Only its SHA256 goes into `META.json` as `vxacceptProducerSha256` for [parity reuse checks](baselines.md#parity-reuse).
 
-golangci-lint is not in the release: the `plan` job builds 2.15.0 from source with go1.27.3 (`scripts/vxaccept/golangci.sh`, `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0`, checked by the Go checksum database) and hands the same binary to every job as the artifact `golangci-lint-go1.27.3`. The upstream release binary is built with go1.27.0, which cannot read go1.27.3 export data (go.dev/issue/81188), so its type-aware revive rules report nothing. The job header records the Go version it was built with.
+The `plan` job runs [`golangci.sh`](baselines.md#golangci-lint-binary) and distributes the same golangci-lint 2.16.0 binary to every job as `golangci-lint-go1.27.5`. This matches the Go version pinned by vxc. The upstream binary uses go1.27.4. The job header records the build toolchain and SHA-256.
 
 ## Run
 
@@ -17,7 +17,7 @@ golangci-lint is not in the release: the `plan` job builds 2.15.0 from source wi
 - `reuse_golangci` defaults to `on` after `verify` run `49694977028` reported `ready: true` in `reuse-shadow.json`. It reuses only [stored sides](baselines.md#parity-reuse) an earlier live run verified equal with the same producer and native fingerprint. Equal verifications and audits append `{run, producer, native}` to the provenance and preserve the original side. Misses always run live, including releases without `vxaccept inputs`. Per dispatch, choose `verify` to check matching sides live or `off` to skip lookup. A release with another producer runs every golangci-lint side live until a run verifies them again.
 - `parity_reuse_audit_pct` selects live audits of reusable sides in `on` mode (integer 0 through 100, default 10). Zero disables audits. Sampling hashes the key with the workflow run ID (`local` outside Actions), so it rotates across runs and repeats within a run. For `rc.sh`, use `PARITY_REUSE` and `PARITY_REUSE_AUDIT_PCT`. Unset variables leave workflow defaults in effect.
 - `baseline` names a local run under `accept/results/` of that commit to compare with.
-- `exclude` leaves out the repositories that match its regex, for example the slowest ones run on another machine at the same time: run `scripts/vxaccept/cell.sh header|side <side>|compare <repo>` there with the same release (`scripts/vxaccept/tools.sh`) and `GOLANGCI_BIN` set to the run's `golangci-lint-go1.27.3` artifact, put each cell's folder next to the downloaded artifacts as `vxaccept-<owner>__<name>/`, and run `scripts/vxaccept/aggregate.sh` over all of them with a plan of every repository. Such cells carry `ranOn: local` and the summary lists them.
+- `exclude` leaves out the repositories that match its regex, for example the slowest ones run on another machine at the same time: run `scripts/vxaccept/cell.sh header|side <side>|compare <repo>` there with the same release (`scripts/vxaccept/tools.sh`) and `GOLANGCI_BIN` set to the run's `golangci-lint-go1.27.5` artifact, put each cell's folder next to the downloaded artifacts as `vxaccept-<owner>__<name>/`, and run `scripts/vxaccept/aggregate.sh` over all of them with a plan of every repository. Such cells carry `ranOn: local` and the summary lists them.
 
 ## Jobs
 
@@ -66,7 +66,7 @@ Each job prints a header first (release, vxc commit, the SHA256 of each binary, 
 | `dmesg.txt`, `oom.txt` | The kernel log of the job, and its OOM killer lines |
 | `repro.sh` | Reruns that cell, or one side of it, locally with the same release and commits |
 
-To continue locally (linux/amd64, with curl, jq, git and Go 1.27.3 on PATH):
+To continue locally (linux/amd64, with curl, jq, git and Go 1.27.5 on PATH):
 
 ```sh
 gh run download <run id> -R versatile-labs/acceptance -n vxaccept-<owner>__<name> -D cell
@@ -74,4 +74,4 @@ bash cell/<owner>__<name>/repro.sh work                  # the three sides and t
 bash cell/<owner>__<name>/repro.sh work vxc-migrate      # one side only
 ```
 
-`repro.sh` downloads `scripts/vxaccept/tools.sh` at the commit the job ran, fetches and verifies the same release, builds golangci-lint 2.15.0 the same way (so the binary hash can differ from the job's), and runs the same `vxaccept one` (or `vxaccept side` for one side); the outputs land in `work/cache/out/<owner>__<name>/`. The `debug` input traces the scripts and prints every log in the job log; for the runner's own debug log, use "Re-run jobs" with "Enable debug logging".
+`repro.sh` downloads `tools.sh`, `golangci.sh` and `versions.env` from `scripts/vxaccept/` at the commit the job ran, fetches and verifies the same release, installs the pinned golangci-lint 2.16.0, and runs the same `vxaccept one` (or `vxaccept side` for one side); the outputs land in `work/cache/out/<owner>__<name>/`. The `debug` input traces the scripts and prints every log in the job log; for the runner's own debug log, use "Re-run jobs" with "Enable debug logging".

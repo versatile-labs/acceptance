@@ -269,16 +269,17 @@ cmd_compare() {
     '{repo: $repo, slug: $slug, commit: $commit, vxcCommit: $vxc, tag: $tag, class: $class, reason: $reason,
       infraFailed: $infra, ranOn: $ranOn, wallS: $wall, verdicts: {"vxc-readthrough": $read, "vxc-migrate": $mig}, sides: $sides}' >"$out/status.json"
 
+  source "$(dirname "$0")/versions.env" || return 1
   cat >"$out/repro.sh" <<REPRO
 #!/usr/bin/env bash
-# Reruns this cell locally: $repo @ $pin with the tools of $tag (vxc $vxc_commit), golangci-lint 2.15.0, Go 1.27.3.
+# Reruns this cell locally: $repo @ $pin with the tools of $tag (vxc $vxc_commit), golangci-lint $golangci_version, Go $go_version.
 # Usage: bash repro.sh [work dir] [golangci|vxc-readthrough|vxc-migrate]   (no side: all three and the comparisons)
-# linux/amd64; needs curl, jq, git and Go 1.27.3 on PATH.
+# linux/amd64; needs curl, jq, git and Go $go_version on PATH.
 set -euo pipefail
 dir=\$(mkdir -p "\${1:-vxaccept-repro-$slug}" && cd "\${1:-vxaccept-repro-$slug}" && pwd)
 side=\${2:-}
-[ "\$(go env GOVERSION)" = go1.27.3 ] || echo "repro: warning: go is \$(go env GOVERSION), the job used go1.27.3" >&2
-for f in tools.sh golangci.sh; do
+[ "\$(go env GOVERSION)" = go$go_version ] || echo "repro: warning: go is \$(go env GOVERSION), the job used go$go_version" >&2
+for f in tools.sh golangci.sh versions.env; do
   curl -fsSL "https://raw.githubusercontent.com/$release_repo/$scripts_sha/scripts/vxaccept/\$f" -o "\$dir/\$f"
 done
 chmod +x "\$dir/golangci.sh"

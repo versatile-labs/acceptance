@@ -47,23 +47,25 @@ jobs:
       - name: free disk
         if: matrix.b
         run: scripts/free-disk.sh
+      - id: versions
+        run: cat scripts/vxaccept/versions.env >>"$GITHUB_OUTPUT"
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27.3'
+          go-version: ${{ steps.versions.outputs.go_version }}
           cache: false
       - uses: actions/download-artifact@v4
         with:
-          name: golangci-lint-go1.27.3
+          name: golangci-lint-go${{ steps.versions.outputs.go_version }}
           path: ${{ runner.temp }}/golangci
       - uses: actions/download-artifact@v4
         if: inputs.config_preset == 'staticcheck'
         with:
-          name: staticcheck-go1.27.3
+          name: staticcheck-go${{ steps.versions.outputs.go_version }}
           path: ${{ runner.temp }}/staticcheck
       - uses: actions/download-artifact@v4
         if: inputs.config_preset == 'revive'
         with:
-          name: revive-go1.27.3
+          name: revive-go${{ steps.versions.outputs.go_version }}
           path: ${{ runner.temp }}/revive
       - name: tools
         env:
@@ -107,23 +109,25 @@ jobs:
       - name: free disk
         if: matrix.b
         run: scripts/free-disk.sh
+      - id: versions
+        run: cat scripts/vxaccept/versions.env >>"$GITHUB_OUTPUT"
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27.3'
+          go-version: ${{ steps.versions.outputs.go_version }}
           cache: false
       - uses: actions/download-artifact@v4
         with:
-          name: golangci-lint-go1.27.3
+          name: golangci-lint-go${{ steps.versions.outputs.go_version }}
           path: ${{ runner.temp }}/golangci
       - uses: actions/download-artifact@v4
         if: inputs.config_preset == 'staticcheck'
         with:
-          name: staticcheck-go1.27.3
+          name: staticcheck-go${{ steps.versions.outputs.go_version }}
           path: ${{ runner.temp }}/staticcheck
       - uses: actions/download-artifact@v4
         if: inputs.config_preset == 'revive'
         with:
-          name: revive-go1.27.3
+          name: revive-go${{ steps.versions.outputs.go_version }}
           path: ${{ runner.temp }}/revive
       - name: tools
         env:
@@ -167,23 +171,25 @@ jobs:
       - name: free disk
         if: matrix.b
         run: scripts/free-disk.sh
+      - id: versions
+        run: cat scripts/vxaccept/versions.env >>"$GITHUB_OUTPUT"
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27.3'
+          go-version: ${{ steps.versions.outputs.go_version }}
           cache: false
       - uses: actions/download-artifact@v4
         with:
-          name: golangci-lint-go1.27.3
+          name: golangci-lint-go${{ steps.versions.outputs.go_version }}
           path: ${{ runner.temp }}/golangci
       - uses: actions/download-artifact@v4
         if: inputs.config_preset == 'staticcheck'
         with:
-          name: staticcheck-go1.27.3
+          name: staticcheck-go${{ steps.versions.outputs.go_version }}
           path: ${{ runner.temp }}/staticcheck
       - uses: actions/download-artifact@v4
         if: inputs.config_preset == 'revive'
         with:
-          name: revive-go1.27.3
+          name: revive-go${{ steps.versions.outputs.go_version }}
           path: ${{ runner.temp }}/revive
       - name: tools
         env:

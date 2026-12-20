@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Platform smoke: golangci-lint 2.15.0 and vxlint on a few repositories of accept/repos.jsonl, on the runner's OS and
+# Platform smoke: golangci-lint 2.16.0 and vxlint on a few repositories of accept/repos.jsonl, on the runner's OS and
 # architecture. Each repository is cloned at its pinned commit; both tools run in the same tree with the same Go.
 #   lint: `golangci-lint run ./...` and `vxlint run ./...`, standard output and exit code compared byte for byte; on a
 #         version 1 config golangci-lint runs on a copy after `golangci-lint migrate --skip-validation`, as anyone moving
-#         to 2.15.0 must do, and vxlint reads the config as it is (lint/DIVERGENCES.md of vxc)
+#         to 2.16.0 must do, and vxlint reads the config as it is (lint/DIVERGENCES.md of vxc)
 #   lint-uncapped: the same with max-same-issues and max-issues-per-linter 0, so the order-dependent choice of the capped
 #         findings (vxc #1313, #1455) does not hide or cause a difference; a capped DIFF is CAPPED, and passes, when the
 #         uncapped outputs are SAME, the capped exit codes, line counts and stats footers match and every other capped line is in the uncapped output

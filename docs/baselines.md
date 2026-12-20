@@ -27,11 +27,11 @@ results/vxc-<version or short commit>/<go>/<repo set>/
 results/HISTORY.md                                    generated: every result, its parity classes and its runs
 ```
 
-- `<go>` is the Go the runner installed (`go1.27.3`). A repository whose `go.mod` asks for a newer Go runs it through `GOTOOLCHAIN=auto`; each line records the Go it used.
+- `<go>` is the Go the runner installed (`go1.27.5`). A repository whose `go.mod` asks for a newer Go runs it through `GOTOOLCHAIN=auto`; each line records the Go it used.
 - vxaccept imports require each repository and commit to appear in a file under `repo-sets/`. `top100-2026-11-28` is the list surveyed on 2026-11-28 (vxc commit `9e1ed8f4`, `accept/repos.jsonl`, 105 repositories).
 - A vxc result is named by its version when the commit is tagged in `versatile-sh/vxc` (`vxc-v0.4.0`), otherwise by its short commit, until it is [promoted](#from-a-measured-commit-to-a-release).
 - Run files are written once. Imports also refresh the newest findings and their provenance, extend the producer map and regenerate `HISTORY.md`. Importing the same data twice leaves the files unchanged.
-- Standalone tools have their own folders: `staticcheck-2026.2.2`, `revive-v1.17.1`, `govet-go1.27.3`.
+- Standalone tools have their own folders: `staticcheck-2026.2.2`, `revive-v1.17.1`, `govet-go1.27.5`.
 
 ## The machine is inside every line
 
@@ -149,7 +149,7 @@ The script builds or reuses the `vxaccept-<shortsha>` release and waits for `vxa
 The data for a release is collected before the release (`rc.sh`), then promoted once the tag exists:
 
 ```sh
-scripts/vxaccept/result_promote.py results/vxc-<short commit>/go1.27.3/top100-2026-11-28 v0.5.0
+scripts/vxaccept/result_promote.py results/vxc-<short commit>/go1.27.5/top100-2026-11-28 v0.5.0
 ```
 
 It asks GitHub to compare the measured commit with the tag and refuses unless the tag descends from it and every changed file is under `docs/` or `changes/`, a `*.md`, or a `go.mod`, `go.sum` or `go.work` change whose every line names one of vxc's own modules (the release bumps them; `go.work` builds them from the local folders, so the code is the same). Anything else, a third-party dependency included, is refused, because the numbers would no longer describe the tag. The folder becomes `results/vxc-v0.5.0/…`, `RESULT.json` gains `release` (tag, its commit, the measured commit, the commits and files in between), later imports of that commit go to the release folder, and `HISTORY.md` shows the measured commit. Checked against v0.4.0: from its parent, 2 commits and 24 files, accepted.
@@ -194,7 +194,9 @@ The workflows write reports to `run-out/` and upload them as `vxaccept-results`,
 
 ## golangci-lint binary
 
-`scripts/vxaccept/golangci.sh` downloads the release asset [`golangci-lint-v2.15.0-go1.27.3`](https://github.com/versatile-labs/acceptance/releases/tag/golangci-lint-v2.15.0-go1.27.3) and uses it when its sha256 is the pinned `4c3d7515…` (the binary every stored line was measured with); otherwise it builds from source as before and warns when the build has another sha256.
+[`versions.env`](../scripts/vxaccept/versions.env) pins golangci-lint 2.16.0 and Go 1.27.5. On Linux/amd64, [`golangci.sh`](../scripts/vxaccept/golangci.sh) first tries the `golangci-lint` asset under tag `golangci-lint-v2.16.0-go1.27.5`. It accepts only SHA-256 `5a3bb10bc4d42f7632e93688e04fceff6618a89baae95f54031c6843fce624e0`.
+
+If the asset is missing or fails verification, the script builds from source with `CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0`. The Go checksum database verifies the modules. A different build hash produces a warning. Bench reuse requires the actual binary hash, and parity lookup also selects the version-specific findings folder. Runs with a new binary measure live until matching baselines exist.
 
 ## Why not the Actions cache
 

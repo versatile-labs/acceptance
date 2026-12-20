@@ -119,14 +119,14 @@ done
         artifacts = self.checkout / "artifacts" / "vxtbench-r1-spf13__cobra"
         artifacts.mkdir(parents=True)
         rows = [{"schema": "vxtest-bench/record/1", "repo": "spf13/cobra", "rep": 1,
-                 "goVersion": "go1.27.3", "tool": tool} for tool in ("go", "vx")]
+                 "goVersion": "go1.27.5", "tool": tool} for tool in ("go", "vx")]
         (artifacts / "timings.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
         result = subprocess.run([self.script, "vxtest", "artifacts"], cwd=self.checkout, env=self.env,
                                 capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         remote = ("--git-dir", self.remote)
         branch = "refs/heads/data/vxtest-77"
-        timing = "baselines/go-test/go1.27.3/vxtest-bench/timings/77.jsonl"
+        timing = "baselines/go-test/go1.27.5/vxtest-bench/timings/77.jsonl"
         self.assertEqual(self.git(*remote, "rev-parse", f"{branch}^"), self.run_head)
         self.assertEqual(self.git(*remote, "diff", "--name-only", self.run_head, branch), timing)
         self.assertEqual([json.loads(line) for line in self.git(*remote, "show", f"{branch}:{timing}").splitlines()],

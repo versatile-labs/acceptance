@@ -44,7 +44,7 @@ def record(tool, repo, run, job, kind, slot, scale, rows, mode="native"):
               for p, f in (("cold", 1.0), ("edit", 0.2), ("noop", 0.05))}
     return {"schema": "vxaccept-bench/record/3", "preset": "staticcheck", "repo": repo, "run": run, "tool": tool,
             "slot": slot, "jobId": job, "jobKind": kind, "commit": "c", "dir": "", "config": "preset:staticcheck",
-            "configVersion": "2", "env": {}, "goVersion": "go1.27.3", "runnerGoVersion": "go1.27.3", "machine": MACHINE,
+            "configVersion": "2", "env": {}, "goVersion": "go1.27.5", "runnerGoVersion": "go1.27.5", "machine": MACHINE,
             "prep": {"configSha256": "a", "workloadSha256": "b", "editFile": "x.go", "editSha256": "d"},
             "staticcheckVersion": "staticcheck 2026.2.2 (0.8.2)", **phases}
 
@@ -69,7 +69,7 @@ class StaticcheckSummary(unittest.TestCase):
     def summarize(self, records, comparable=("a/one", "b/two"), sentinels=("a/one", "b/two")):
         aggregate = Path(records) / "agg.json"
         aggregate.write_text(json.dumps({
-            "meta": {"tag": "vxaccept-test", "vxcCommit": "0" * 40, "runsRequested": 3, "golangciVersion": "golangci-lint 2.15.0"},
+            "meta": {"tag": "vxaccept-test", "vxcCommit": "0" * 40, "runsRequested": 3, "golangciVersion": "golangci-lint 2.16.0"},
             "aa": {"repos": {name: {} for name in sentinels}},
             "repos": [{"repo": r, "commit": "c", "goFiles": 10, "comparable": r in comparable, "reason": "" if r in comparable else "x differs"}
                       for r in ("a/one", "b/two")]}))

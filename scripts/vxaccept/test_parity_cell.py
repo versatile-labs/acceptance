@@ -18,7 +18,7 @@ class ParityCell(ParityFixture):
         self.tools = self.root / "tools"
         self.scripts = self.root / "scripts/vxaccept"
         self.scripts.mkdir(parents=True)
-        for name in ("parity_reuse.py", "cell.sh", "baseline_import.py", "native.py"):
+        for name in ("parity_reuse.py", "cell.sh", "versions.env", "baseline_import.py", "native.py"):
             shutil.copy(HERE / name, self.scripts)
         self.live = dict(side(), steps=[step("lint", 1)])
         self.repo = self.live["repo"]
@@ -110,10 +110,13 @@ esac
         self.assertEqual(self.lookup(), reuse.miss("no stored side"))
         header.unlink()
         tool = self.live["inputs"]["tools"][0]
-        version = tool["version"]
-        tool["version"] = "golangci-lint has version 2.16.0"
+        previous = self.root / "baselines/golangci-lint-v2.15.0/go1.27.5/top-test/findings"
+        previous.parent.mkdir(parents=True)
+        self.findings.rename(previous)
         self.assertEqual(self.lookup(), reuse.miss("no stored side"))
-        tool["version"] = version
+        previous.rename(self.findings)
+        with mock.patch.dict(tool, sha256="f" * 64):
+            self.assertEqual(self.lookup(), reuse.miss("inputs differ: tools"))
         baseline.write_lines(self.root / "repo-sets/z.jsonl", [{"repo": self.repo, "commit": "abc"}])
         self.assertEqual(self.lookup(), reuse.miss("no stored side"))
         (self.findings / "owner__repo.json.gz").unlink()
@@ -241,6 +244,9 @@ esac
         for name in ("vxc-migrate", "vxc-readthrough"):
             self.run_cell("side", name)
         self.run_cell("compare")
+        repro = (self.folder / "repro.sh").read_text()
+        self.assertIn("golangci-lint 2.16.0, Go 1.27.5", repro)
+        self.assertIn("versions.env", repro)
         live = baseline.read_optional(self.folder / "status.json")
         self.assertEqual(live["class"], "identical")
         self.assertNotIn("inputs", self.calls.read_text())

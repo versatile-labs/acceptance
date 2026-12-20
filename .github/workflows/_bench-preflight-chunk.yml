@@ -29,9 +29,11 @@ jobs:
       - name: Free disk
         if: matrix.b
         run: scripts/free-disk.sh
+      - id: versions
+        run: cat scripts/vxaccept/versions.env >>"$GITHUB_OUTPUT"
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27.3'
+          go-version: ${{ steps.versions.outputs.go_version }}
           cache: false
       - name: Compare preflights
         env:

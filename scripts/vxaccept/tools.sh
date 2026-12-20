@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Downloads and verifies the tools of one vxaccept release, and adds golangci-lint 2.15.0 built from source with the
+# Downloads and verifies the tools of one vxaccept release, and adds the pinned golangci-lint built from source with the
 # run's Go (scripts/vxaccept/golangci.sh), or copied from GOLANGCI_BIN when a job already built it. STATICCHECK_BIN, when
 # set, is the standalone staticcheck built by scripts/vxaccept/staticcheck.sh; REVIVE_BIN likewise for revive (scripts/vxaccept/revive.sh).
 # Each must match the version golangci-lint embeds.
@@ -9,7 +9,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 
 repo=${1:?}; tag=${2:?}; dest=${3:?}; mode=${4:-all}
-gl=2.15.0
+source "$here/versions.env"
 mkdir -p "$dest"
 cd "$dest"
 
@@ -29,7 +29,10 @@ if [ -n "${GOLANGCI_BIN:-}" ]; then
 else
   "$here/golangci.sh" .
 fi
-./golangci-lint version | grep -q " $gl " || { echo "tools: golangci-lint is not $gl" >&2; exit 1; }
+./golangci-lint version | grep -Fq " version $golangci_version built with go$go_version " || {
+  echo "tools: expected golangci-lint $golangci_version built with go$go_version" >&2
+  exit 1
+}
 if [ -n "${STATICCHECK_BIN:-}" ]; then
   cp "$STATICCHECK_BIN" staticcheck && chmod +x staticcheck
   want=$(go version -m ./golangci-lint | awk '$1 == "dep" && $2 == "honnef.co/go/tools" { print $3 }')

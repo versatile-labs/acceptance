@@ -12,7 +12,7 @@
   <a href="#development-and-tests">Development</a>
 </p>
 
-Compares vxc, a fast Go linter and formatter suite, with golangci-lint v2.15.0 on the most-starred Go repositories at pinned commits: do they find the same things, and how much faster and lighter is vxc.
+Compares vxc, a fast Go linter and formatter suite, with golangci-lint v2.16.0 (built with Go 1.27.5) on the most-starred Go repositories at pinned commits: do they find the same things, and how much faster and lighter is vxc.
 
 <a id="what-it-is"></a>
 

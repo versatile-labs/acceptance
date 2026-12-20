@@ -19,7 +19,7 @@ def record(rep=1, wall=10, cpu=20):
              "wallS": wall, "cpuS": cpu, "rc": 0, "timeout": False, "oom": False, "memsrc": "cgroup",
              "cg_peak_kb": 2048, "rss_kb": 1024, "packageSetSha256": "packages", "testSetSha256": "tests"}
     return {"schema": "vxtest-bench/record/1", "tool": "go", "repo": REPO, "rep": rep, "commit": "pin",
-            "goVersion": "go1.27.3", "native": "native", "imageOS": "ubuntu26", "imageVersion": "image", "harness": "harness",
+            "goVersion": "go1.27.5", "native": "native", "imageOS": "ubuntu26", "imageVersion": "image", "harness": "harness",
             "machine": {"cpuModel": "Xeon", "vcpus": 4, "ramMiB": 16384, "kernel": "7.0-azure"},
             "phases": {PHASE: phase}}
 
@@ -37,7 +37,7 @@ class GoTestShadow(unittest.TestCase):
         self.artifact = self.records / "vxtbench-r1-owner__repo"
         self.artifact.mkdir(parents=True)
         write_rows(self.artifact / "timings.jsonl", [record()])
-        self.timings = self.root / "baselines/go-test/go1.27.3/vxtest-bench/timings"
+        self.timings = self.root / "baselines/go-test/go1.27.5/vxtest-bench/timings"
         self.timings.mkdir(parents=True)
 
     def store(self, run, *rows):
@@ -219,15 +219,15 @@ class GoTestShadow(unittest.TestCase):
                  for tool, wall in (("go", 10), ("vx", 11))]
         write_rows(self.artifact / "cells.jsonl", cells)
         return ["--records", str(self.records), "--plan", str(plan), "--out", str(self.root / "out"),
-                "--run-url", "https://example/runs/10", "--build", '{"go_version":"go1.27.3"}']
+                "--run-url", "https://example/runs/10", "--build", '{"go_version":"go1.27.5"}']
 
     def assert_original_outputs(self):
         out = self.root / "out"
         report, section = (out / "report.md").read_bytes().split(b"\n## go test reuse shadow\n")
         self.assertEqual(hashlib.sha256(report).hexdigest(),
-                         "9772ef507c6ad9b43446270026ed36b691804d8b0d775b2768212f4f1666ea3f")
+                         "ae6eb86ebe74a3e30b2c064bdf7aefadbd9f509cfe05f5eb0114878e0dd6801e")
         self.assertEqual(hashlib.sha256((out / "results.json").read_bytes()).hexdigest(),
-                         "38bd2735fb2b22e1b0266098d79f3f146d1548fe4556abc14067432d0944a6fa")
+                         "d2f5f02447815c8e57b9b05803b2f7d45b64df7f3c0e9641ff4a82dd6faf0963")
         return section
 
     def aggregate(self, *extra, script=None, run_id="100"):

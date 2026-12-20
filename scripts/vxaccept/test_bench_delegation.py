@@ -33,18 +33,18 @@ class BenchDelegation(unittest.TestCase):
         (tools / "META.json").write_text(json.dumps({"commit": "0" * 40}))
         self.executable(tools / "go", """
 case "$1 ${2-}" in
-  "version ") echo "go version go1.27.3 linux/amd64";;
-  "env GOVERSION") echo go1.27.3;;
-  "tool compile") echo 'compile version go1.27.3';;
+  "version ") echo "go version go1.27.5 linux/amd64";;
+  "env GOVERSION") echo go1.27.5;;
+  "tool compile") echo 'compile version go1.27.5';;
   "env GOROOT") echo /usr/local/go;;
-  "env -json") printf '%s\\n' '{"GOVERSION":"go1.27.3","GOOS":"linux","GOARCH":"amd64"}';;
+  "env -json") printf '%s\\n' '{"GOVERSION":"go1.27.5","GOOS":"linux","GOARCH":"amd64"}';;
   "list -deps")
     if [ "${FIXTURE_MODE:-}" = preflight ] && [ "$VXBENCH_JOB_ORDER" = 2 ]; then exit 1; fi
     printf '{"ImportPath":"example.com/fixture","Dir":"%s","GoFiles":["main.go"]}\\n' "$PWD"
     if [ -n "${FIXTURE_PACKAGE_REPORT:-}" ]; then printf '%s\\n' "$FIXTURE_PACKAGE_REPORT"; fi;;
 esac
 """)
-        self.executable(tools / "golangci-lint", 'case "$1" in version|--version) echo "golangci-lint 2.15.0";; esac\n')
+        self.executable(tools / "golangci-lint", 'case "$1" in version|--version) echo "golangci-lint 2.16.0";; esac\n')
         self.executable(tools / "yq", """printf '%s\n' '{}'
 """)
         self.executable(tools / "vxlint", '''
@@ -87,11 +87,11 @@ exec "$@"
             self.executable(selected / "vet", 'echo hit >>"$HITS"')
             self.executable(selected / "bin/go", """
 case "$1 ${2-}" in
-  "version ") echo "go version go1.27.4 linux/amd64";;
-  "env GOVERSION") echo go1.27.4;;
+  "version ") echo "go version go1.27.6 linux/amd64";;
+  "env GOVERSION") echo go1.27.6;;
   "env GOROOT"|"env GOTOOLDIR") echo "$SELECTED";;
-  "tool compile") echo "compile version go1.27.4";;
-  "env -json") echo '{"GOVERSION":"go1.27.4"}';;
+  "tool compile") echo "compile version go1.27.6";;
+  "env -json") echo '{"GOVERSION":"go1.27.6"}';;
   "list -deps")
     [ "$3" = -export ] || exit 90
     printf '{"ImportPath":"fixture","Dir":"%s","GoFiles":["main.go"]}' "$PWD";;
@@ -101,8 +101,8 @@ esac
             self.executable(tools / "go", """
 if [ "${GOTOOLCHAIN:-auto}" != local ]; then exec "$SELECTED/bin/go" "$@"; fi
 case "$1 ${2-}" in
-  "version ") echo "go version go1.27.3 linux/amd64";;
-  "env GOVERSION") echo go1.27.3;;
+  "version ") echo "go version go1.27.5 linux/amd64";;
+  "env GOVERSION") echo go1.27.5;;
   *) exit 1;;
 esac
 """)
@@ -115,7 +115,7 @@ esac
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             rec = json.loads((out / "record.json").read_text())
             self.assertIsNone(rec["preflight"])
-            self.assertEqual(rec["peerVersion"], "go vet of go version go1.27.4 linux/amd64")
+            self.assertEqual(rec["peerVersion"], "go vet of go version go1.27.6 linux/amd64")
             self.assertEqual(rec["peerSha256"], hashlib.sha256((selected / "vet").read_bytes()).hexdigest())
             self.assertEqual((root / "hits").read_text().splitlines(), ["hit"] * 3)
 

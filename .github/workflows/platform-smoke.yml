@@ -12,6 +12,7 @@ on:
     paths:
       - .github/workflows/platform-smoke.yml
       - scripts/smoke/**
+      - scripts/vxaccept/versions.env
 permissions:
   contents: read
 jobs:
@@ -30,14 +31,18 @@ jobs:
           repository: versatile-sh/vxc
           ref: ${{ inputs.vxc_ref || 'main' }}
           path: vxc-src
+      - id: versions
+        run: cat scripts/vxaccept/versions.env >>"$GITHUB_OUTPUT"
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27.3'
+          go-version: ${{ steps.versions.outputs.go_version }}
           cache: false
-      - name: build golangci-lint 2.15.0 with go1.27.3
+      - name: build golangci-lint ${{ steps.versions.outputs.golangci_version }} with go${{ steps.versions.outputs.go_version }}
+        env:
+          GOLANGCI_VERSION: ${{ steps.versions.outputs.golangci_version }}
         run: |
           GOBIN=$RUNNER_TEMP/bin CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org \
-            go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+            go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v$GOLANGCI_VERSION"
           "$RUNNER_TEMP/bin/golangci-lint" version
       - name: build vxc
         working-directory: vxc-src
@@ -52,8 +57,9 @@ jobs:
           REPOS: ${{ inputs.repos || 'spf13/cobra FiloSottile/mkcert 99designs/aws-vault spf13/viper go-playground/validator gin-gonic/gin' }}
         run: |
           go env GOOS GOARCH
+          read -ra repos <<<"$REPOS"
           code=0
-          scripts/smoke/platform.sh "$RUNNER_TEMP/bin" vxc-src/accept/repos.jsonl "$RUNNER_TEMP/smoke" $REPOS || code=$?
+          scripts/smoke/platform.sh "$RUNNER_TEMP/bin" vxc-src/accept/repos.jsonl "$RUNNER_TEMP/smoke" "${repos[@]}" || code=$?
           { echo "### $(go env GOOS)/$(go env GOARCH), vxc $(git -C vxc-src rev-parse --short HEAD)"; echo
             echo "| Platform | Repository | Check | Verdict | Exit codes |"; echo "| --- | --- | --- | --- | --- |"
             awk -F'\t' '{print "| " $1 " | " $2 " | " $3 " | " $4 " | " $5 " " $6 " |"}' "$RUNNER_TEMP/smoke/results.tsv"; } >>"$GITHUB_STEP_SUMMARY"

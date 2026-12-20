@@ -2,7 +2,7 @@
 # usage: run-one.sh <checkout-dir> <out-dir>
 # env: REPO=owner/name  CFG=<golangci config path relative to checkout, or - for none>  LINTLIST="gofmt, govet, ..." (used when CFG=-)
 #      UNIT=<name, default REPO with / as __>  CACHE=<scratch dir for linter caches>  UNIT_TIMEOUT=<seconds per tool run, 2700>
-# Needs on PATH: go, gcc, git, jq, golangci-lint 2.15.0, vxc (+ vxc-typed beside it), GNU time at /usr/bin/time.
+# Needs on PATH: go, gcc, git, jq, golangci-lint 2.16.0, vxc (+ vxc-typed beside it), GNU time at /usr/bin/time.
 # Writes <out-dir>/result.json, lint.diff (normalized golangci vs vxc), fmt patches, raw outputs. Never runs repo code (no generate/test/make).
 # The checkout is modified (config copies, formatter writes are reverted with git checkout); give it a throwaway clone.
 set -uo pipefail
@@ -148,7 +148,7 @@ unit_main() {
   if grep -qE '^[[:space:]]+custom:[[:space:]]*$' "$cfgabs" && grep -qE 'type:[[:space:]]*(module|goplugin)' "$cfgabs"; then
     lv=LIMIT; why="known limit: the config enables a golangci-lint custom plugin, which vxc cannot load (not counted); vxc says: $(grep -hE 'custom plugin' "$R/vx.err" | head -1 | cut -c1-200)"
   elif [[ $lv == ERROR ]]; then
-    why="lint: golangci rc=$(cat "$R/gl.rc") vxc rc=$(cat "$R/vx.rc"): $( [[ $(cat "$R/gl.rc") != [01] ]] && reason "$R/gl" || reason "$R/vx")"
+    why="lint: golangci rc=$(cat "$R/gl.rc") vxc rc=$(cat "$R/vx.rc"): $(if [[ $(cat "$R/gl.rc") != [01] ]]; then reason "$R/gl"; else reason "$R/vx"; fi)"
   fi
   [[ $lv == SAME && -s $R/verdict.note ]] && why=$(cat "$R/verdict.note")
   if [[ $lv != LIMIT ]] && { grep -qE '(^|, )(gofmt|gofumpt|goimports|gci|golines)(,|$)' <<<"$lintlist" || grep -qE 'formatters: .*(gofmt|goimports|gofumpt)' <<<"$lintlist"; }; then
@@ -175,7 +175,7 @@ unit_main() {
   fi
   cd /
   emit "$R" "$repo" "$u" "$sha" "$cfg" "${md#"$W"}" "$lv" "$fv" "${why#; }"
-  rm -rf "$CACHE/$u" "$CACHE/$u-vx" "$CACHE/$u-fmt"
+  rm -rf "${CACHE:?}/${u:?}" "$CACHE/$u-vx" "$CACHE/$u-fmt"
   echo "[$(date +%T)] $u: $(jq -r '[.verdict,.lint,.fmt]|join(" ")' "$R/result.json")"
 }
 unit_main

@@ -24,6 +24,19 @@ jobs:
       matrix: ${{ steps.m.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
+      - id: versions
+        run: cat scripts/vxaccept/versions.env >>"$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ steps.versions.outputs.go_version }}
+          cache: false
+      - name: build golangci-lint ${{ steps.versions.outputs.golangci_version }} with go${{ steps.versions.outputs.go_version }}
+        run: scripts/vxaccept/golangci.sh "$RUNNER_TEMP/golangci"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: golangci-lint-go${{ steps.versions.outputs.go_version }}
+          path: ${{ runner.temp }}/golangci/golangci-lint
+          retention-days: 30
       - id: m
         env:
           GH_TOKEN: ${{ github.token }}
@@ -51,18 +64,26 @@ jobs:
       GOSUMDB: sum.golang.org
       GROUPS_OF_JOB: ${{ matrix.groups }}
     steps:
+      - uses: actions/checkout@v4
+      - id: versions
+        run: cat scripts/vxaccept/versions.env >>"$GITHUB_OUTPUT"
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27.3'
+          go-version: ${{ steps.versions.outputs.go_version }}
           cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: golangci-lint-go${{ steps.versions.outputs.go_version }}
+          path: ${{ runner.temp }}/golangci
       - name: tools and bench root
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.vxc_tag }}
         run: |
           mkdir -p "$RUNNER_TEMP/bin" "$RUNNER_TEMP/root" && cd "$RUNNER_TEMP/bin"
-          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p vxc -p vxc-typed -p vxbench -p golangci-lint -p gofumpt -p goimports -p gci -p staticcheck -p META.json -p bench-root.tar.gz -p SHA256SUMS.bench
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p vxc -p vxc-typed -p vxbench -p gofumpt -p goimports -p gci -p staticcheck -p META.json -p bench-root.tar.gz -p SHA256SUMS.bench
           sha256sum -c --ignore-missing SHA256SUMS.bench
+          cp "$RUNNER_TEMP/golangci/golangci-lint" .
           chmod +x vxc vxc-typed vxbench golangci-lint gofumpt goimports gci staticcheck
           tar -xzf bench-root.tar.gz -C "$RUNNER_TEMP/root"
           : >"$RUNNER_TEMP/root/docs/benchmarks/history.jsonl"

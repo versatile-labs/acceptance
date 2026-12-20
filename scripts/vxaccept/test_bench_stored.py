@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench_stored as bs  # noqa: E402
 from test_baseline import EPYC, XEON, record  # noqa: E402
 
-GO = "go version go1.27.3 linux/amd64"
+GO = "go version go1.27.5 linux/amd64"
 SHA = "a" * 64
 
 
@@ -30,7 +30,7 @@ class StoredReuse(unittest.TestCase):
     def setUp(self):
         self.tmp = TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        self.base = self.root / "baselines" / "golangci-lint-v2.15.0" / "go1.27.3" / "top100-2026-11-28" / "timings"
+        self.base = self.root / "baselines" / "golangci-lint-v2.16.0" / "go1.27.5" / "top100-2026-11-28" / "timings"
         self.base.mkdir(parents=True)
         lines = [measured(record("golangci", i, w)) for i, w in ((1, 10.0), (2, 11.0), (3, 12.0))]
         lines += [measured(record("golangci", 9, 30.0, machine=XEON))]
@@ -91,6 +91,17 @@ class StoredReuse(unittest.TestCase):
         self.assertEqual(json.loads(out)["n"], 3)
         self.assertEqual(self.check(machine=XEON)[0], 3)
         self.assertEqual(self.check(sha="h" * 64)[0], 3)
+
+    def test_previous_peer_cannot_supply_a_reference_on_the_same_go(self):
+        previous = self.root / "baselines/golangci-lint-v2.15.0/go1.27.5/top100-2026-11-28/timings"
+        previous.mkdir(parents=True)
+        old = [measured(record("golangci", i, 10, golangciVersion="golangci-lint has version 2.15.0",
+                               golangciSha256="b" * 64)) for i in (4, 5, 6)]
+        (previous / "100.jsonl").write_text("".join(json.dumps(r) + "\n" for r in old))
+        (self.base / "111.jsonl").unlink()
+        self.assertEqual(self.check(sha="b" * 64, golangciVersion=old[0]["golangciVersion"])[0], 0)
+        code, out = self.check()
+        self.assertEqual((code, json.loads(out)["n"]), (3, 0))
 
     def test_preflight_kind_controls_check_confirm_and_report(self):
         rows = [measured(record("golangci", i, 5.0, preflight="list")) for i in (1, 2, 3)]
@@ -504,13 +515,13 @@ class StoredReuse(unittest.TestCase):
 
     def test_ranges_cover_all_same_job_ratios_from_calibration_run(self):
         root = Path(__file__).resolve().parents[2]
-        timings = root / self.base.relative_to(self.root)
-        live = timings / "48100731112.jsonl"
+        live = next(root.glob("baselines/golangci-lint-*/*/*/timings/48100731112.jsonl"), None)
         results = list(root.glob("results/*/*/*/runs/48100731112/bench-records.jsonl"))
-        if not live.exists() or not results:
+        if live is None or not results:
             self.skipTest("committed golangci-lint or vxc measurements for run 48100731112 are absent")
         replay = self.root / "replay"
-        history = replay / self.base.relative_to(self.root)
+        timings = live.parent
+        history = replay / timings.relative_to(root)
         history.mkdir(parents=True)
         last_calibration_run = 49393617525
         for path in timings.glob("*.jsonl"):

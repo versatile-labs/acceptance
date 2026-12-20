@@ -2,11 +2,12 @@
 # Builds the vxaccept tools from one vxc commit and publishes them as the pre-release vxaccept-<shortsha>.
 # META.json records the hash of a second, unstamped vxaccept build kept only in scratch space.
 # Usage: VXC_SRC=<vxc git checkout> scripts/vxaccept/release.sh <vxc commit>
-# Needs Go 1.27.3, git, jq, sha256sum and gh (logged in with write access to the release repository).
+# Needs the Go in versions.env, git, jq, sha256sum and gh (logged in with write access to the release repository).
 # With DIST=<dir>, the assets are written there and nothing is published.
 set -euo pipefail
 
-want_go=go1.27.3
+source "$(dirname "$0")/versions.env"
+want_go=go$go_version
 rev=${1:?usage: VXC_SRC=<vxc checkout> $0 <vxc commit>}
 src=${VXC_SRC:?set VXC_SRC to a vxc git checkout that has the commit}
 repo=${RELEASE_REPO:-versatile-labs/acceptance}
@@ -72,7 +73,7 @@ check_clean_tree
 git -C "$work/src" archive --format=tar.gz --prefix=vxc/ -o "$work/dist/accept.tar.gz" "$commit" accept
 
 jq -n --arg commit "$commit" --arg short "$short" --arg tag "$tag" --arg go "$want_go" \
-  --arg producer "$producer" --arg built "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg golangci "2.15.0" \
+  --arg producer "$producer" --arg built "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg golangci "$golangci_version" \
   --argjson binaries "$(printf '%s\n' "${bins[@]}" | jq -R . | jq -sc .)" \
   '{commit: $commit, short: $short, tag: $tag, go: $go, cgo: false, platform: "linux/amd64", built: $built,
     vxacceptProducerSha256: $producer, binaries: $binaries, accept: "accept.tar.gz (vxc/accept/ of the commit)", golangciLint: $golangci}' >"$work/dist/META.json"

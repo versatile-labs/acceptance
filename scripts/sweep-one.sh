@@ -2,7 +2,7 @@
 # usage: sweep-one.sh <owner/repo> <out-dir>
 # env: REPOS_TSV, WORK (scratch dir), RUNS (default 5), UNIT_TIMEOUT (seconds per tool run, 2700), DEADLINE_S (seconds budget for the whole unit, 19000)
 # Measures vxc lint against golangci-lint, and vxc fmt against golangci-lint fmt, on one fork of repos.tsv: cold, warm, hot.
-# Needs on PATH: go, gcc, git, jq, golangci-lint 2.15.0, vxc (+ vxc-typed beside it), GNU time at /usr/bin/time.
+# Needs on PATH: go, gcc, git, jq, golangci-lint 2.16.0, vxc (+ vxc-typed beside it), GNU time at /usr/bin/time.
 # Writes <out-dir>/record.json, samples.tsv, and trimmed outputs. Never runs repo code (no generate/test/make).
 set -uo pipefail
 export GOFLAGS=${GOFLAGS:--buildvcs=false} GOTELEMETRY=off CGO_ENABLED=${CGO_ENABLED:-1} GIT_TERMINAL_PROMPT=0
@@ -110,7 +110,7 @@ cell() { # kind phase  (interleaved pairs; both tool orders alternate)
 rcok() { [[ $(cat "$1" 2>/dev/null) == [01] ]]; }
 
 echo "[$(date +%T)] $u: $gofiles go files, cfg ${cfgabs#"$W"/}, dir ${md#"$W"}, pinned=$pinned"
-lint_equal=null lint_equal_nn=null lint_status=skipped glfind=0 vxfind=0 deleg="" mode=native notcov=""
+lint_equal=null lint_equal_nn=null lint_status=skipped glfind=0 vxfind=0 deleg="" mode=native
 cd "$md" || fail "no module dir"
 if cell lint cold; then
   norm "$X/lint-cold-gl.out" "$md" >"$X/gl.norm"; norm "$X/lint-cold-vx.out" "$md" >"$X/vx.norm"

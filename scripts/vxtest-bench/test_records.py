@@ -55,12 +55,12 @@ class TimingRecords(unittest.TestCase):
                "GITHUB_SHA": "acceptance-sha", "GITHUB_RUN_ATTEMPT": "2"}
         with patch("records.this_machine", return_value=machine), patch("records.fingerprint", return_value="native"), \
                 patch.dict("os.environ", env):
-            main(self.out, "go1.27.3")
+            main(self.out, "go1.27.5")
         go, vx = [json.loads(line) for line in (self.out / "timings.jsonl").read_text().splitlines()]
         for row, tool in ((go, "go"), (vx, "vx")):
             self.assertEqual(row["schema"], "vxtest-bench/record/1")
             self.assertEqual((row["repo"], row["commit"], row["rep"], row["tool"]), ("spf13/cobra", "pinned", 2, tool))
-            self.assertEqual(row["goVersion"], "go1.27.3")
+            self.assertEqual(row["goVersion"], "go1.27.5")
             self.assertEqual(row["harness"], harness_hash())
             self.assertEqual(row["acceptanceCommit"], "acceptance-sha")
             self.assertEqual(row["native"], "native")
@@ -90,9 +90,9 @@ class TimingRecords(unittest.TestCase):
         (self.out / "meta.json").write_text(json.dumps(meta))
         (self.out / "cells.jsonl").touch()
         with patch("records.this_machine"), patch("records.fingerprint"), patch.dict("os.environ", clear=True):
-            local, _ = records(self.out, "go1.27.3")
+            local, _ = records(self.out, "go1.27.5")
             with patch.dict("os.environ", {"GITHUB_SHA": "new-acceptance-tip"}):
-                ci, _ = records(self.out, "go1.27.3")
+                ci, _ = records(self.out, "go1.27.5")
         self.assertEqual(local["harness"], ci["harness"])
         self.assertIsNone(local["acceptanceCommit"])
         self.assertEqual(ci["acceptanceCommit"], "new-acceptance-tip")

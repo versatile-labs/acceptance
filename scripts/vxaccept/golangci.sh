@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Puts golangci-lint 2.15.0 built with go1.27.3 at <dest>/golangci-lint: the release asset when its sha256 matches the pin, else a build from source.
-# The upstream release binary is built with go1.27.0, which cannot read go1.27.3 export data, so its type-aware checks go silent.
+# Puts the pinned golangci-lint at <dest>/golangci-lint: the release asset when its sha256 matches the pin, else a build from source.
+# Use the same Go as vxc for type-aware checks. The upstream release binary uses a different Go patch version.
 # Usage: scripts/vxaccept/golangci.sh <dest>
 set -euo pipefail
 dest=${1:?usage: $0 <dest>}
-gl=2.15.0 want_go=go1.27.3
-pin=4c3d751538401771362f3b9ae0be09346b550007bbf21ee473cfa9f1a6a585fb
+source "$(dirname "$0")/versions.env"
+want_go=go$go_version
+gl=$golangci_version
+pin=5a3bb10bc4d42f7632e93688e04fceff6618a89baae95f54031c6843fce624e0
 url="https://github.com/versatile-labs/acceptance/releases/download/golangci-lint-v$gl-$want_go/golangci-lint"
 mkdir -p "$dest"
 dest=$(cd "$dest" && pwd)
@@ -21,7 +23,8 @@ GOBIN=$dest CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath GOPROXY=https://pr
   go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v$gl"
 built=$(go version "$dest/golangci-lint" | awk '{print $2}')
 [ "$built" = "$want_go" ] || { echo "golangci: built with $built, want $want_go" >&2; exit 1; }
-go version -m "$dest/golangci-lint" | grep -q "mod.*github.com/golangci/golangci-lint/v2.*v$gl" || { echo "golangci: not v$gl" >&2; exit 1; }
+version=$(go version -m "$dest/golangci-lint" | awk '$1 == "mod" && $2 == "github.com/golangci/golangci-lint/v2" { print $3 }')
+[ "$version" = "v$gl" ] || { echo "golangci: not v$gl" >&2; exit 1; }
 sum=$(sha256sum "$dest/golangci-lint" | cut -d' ' -f1)
 [ "$sum" = "$pin" ] || echo "::warning::golangci: the build's sha256 $sum is not the pinned $pin; stored baselines of $pin do not apply"
 echo "golangci: $dest/golangci-lint v$gl built with $built, sha256 $sum"

@@ -85,33 +85,35 @@ jobs:
             plan.json
             parity/summary.json
           retention-days: 30
+      - id: versions
+        run: cat scripts/vxaccept/versions.env >>"$GITHUB_OUTPUT"
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27.3'
+          go-version: ${{ steps.versions.outputs.go_version }}
           cache: false
-      - name: build golangci-lint 2.15.0 with go1.27.3
+      - name: build golangci-lint ${{ steps.versions.outputs.golangci_version }} with go${{ steps.versions.outputs.go_version }}
         run: scripts/vxaccept/golangci.sh "$RUNNER_TEMP/golangci"
       - uses: actions/upload-artifact@v4
         with:
-          name: golangci-lint-go1.27.3
+          name: golangci-lint-go${{ steps.versions.outputs.go_version }}
           path: ${{ runner.temp }}/golangci/golangci-lint
           retention-days: 30
-      - name: build staticcheck (the version golangci-lint 2.15.0 embeds) with go1.27.3
+      - name: build staticcheck (the version golangci-lint ${{ steps.versions.outputs.golangci_version }} embeds) with go${{ steps.versions.outputs.go_version }}
         if: inputs.config_preset == 'staticcheck'
         run: scripts/vxaccept/staticcheck.sh "$RUNNER_TEMP/staticcheck" "$RUNNER_TEMP/golangci/golangci-lint"
       - uses: actions/upload-artifact@v4
         if: inputs.config_preset == 'staticcheck'
         with:
-          name: staticcheck-go1.27.3
+          name: staticcheck-go${{ steps.versions.outputs.go_version }}
           path: ${{ runner.temp }}/staticcheck/staticcheck
           retention-days: 30
-      - name: build revive (the version golangci-lint 2.15.0 embeds) with go1.27.3
+      - name: build revive (the version golangci-lint ${{ steps.versions.outputs.golangci_version }} embeds) with go${{ steps.versions.outputs.go_version }}
         if: inputs.config_preset == 'revive'
         run: scripts/vxaccept/revive.sh "$RUNNER_TEMP/revive" "$RUNNER_TEMP/golangci/golangci-lint"
       - uses: actions/upload-artifact@v4
         if: inputs.config_preset == 'revive'
         with:
-          name: revive-go1.27.3
+          name: revive-go${{ steps.versions.outputs.go_version }}
           path: ${{ runner.temp }}/revive/revive
           retention-days: 30
 

@@ -17,7 +17,7 @@ HERE = Path(__file__).resolve().parent
 HARNESS = "a" * 64
 PRODUCER = "b" * 64
 COMMIT = "c" * 40
-META = {"tag": "vxaccept-cccccccc", "commit": COMMIT, "go": "go1.27.3", "vxacceptProducerSha256": PRODUCER}
+META = {"tag": "vxaccept-cccccccc", "commit": COMMIT, "go": "go1.27.5", "vxacceptProducerSha256": PRODUCER}
 
 
 def step(name, code):
@@ -25,15 +25,15 @@ def step(name, code):
 
 
 def side(repo="owner/repo"):
-    tools = [{"name": "golangci-lint", "sha256": "d" * 64, "version": "golangci-lint has version 2.15.0"}]
+    tools = [{"name": "golangci-lint", "sha256": "d" * 64, "version": "golangci-lint has version 2.16.0"}]
 
     def finding(message, file="a.go"):
         return {"file": file, "line": 1, "col": 2, "linter": "govet", "message": message}
 
-    return {"goVersion": "go1.27.3", "steps": [], "schema": "vxc-accept/side/1", "side": "golangci", "repo": repo, "commit": "abc",
+    return {"goVersion": "go1.27.5", "steps": [], "schema": "vxc-accept/side/1", "side": "golangci", "repo": repo, "commit": "abc",
             "ci": {"class": "ok"}, "tools": tools,
             "inputs": {"harness": HARNESS, "digest": "salted", "policy": "vxc-accept/inputs/4", "repo": repo,
-                       "configSha256": "config", "tools": tools, "env": {"lint": ["CC=gcc"]}, "go": "go1.27.3"},
+                       "configSha256": "config", "tools": tools, "env": {"lint": ["CC=gcc"]}, "go": "go1.27.5"},
             "lint": {"exit": 1, "findings": [finding(m) for m in ("a", "b", "a")],
                      "formatterFindings": [finding("fmt"), finding("fmt", "b.go")], "presets": ["one"]},
             "fmt": {"ran": True, "exit": 0, "changed": [{"file": f, "sha256": "hash"} for f in ("a.go", "b.go")], "diffSha256": "diff"},
@@ -185,7 +185,7 @@ class ParityFixture(unittest.TestCase):
         self.out = self.root / "run-out"
         self.out.mkdir()
         self.summary = self.root / "summary.md"
-        self.findings = self.root / "baselines/golangci-lint-v2.15.0/go1.27.3/top-test/findings"
+        self.findings = self.root / "baselines/golangci-lint-v2.16.0/go1.27.5/top-test/findings"
         self.findings.mkdir(parents=True)
         self.producers = self.root / "baselines/producers.json"
 
@@ -201,7 +201,7 @@ class ParityFixture(unittest.TestCase):
         cell = self.records / f"vxaccept-{slug}" / slug
         baseline.write_json(cell / "out/golangci.json", live)
         baseline.write_json(cell / "status.json", {"repo": live["repo"], "vxcCommit": COMMIT})
-        (cell / "header.txt").write_text("golangci-lint build: go1.27.3 sha256 " + "d" * 64 + "\n")
+        (cell / "header.txt").write_text("golangci-lint build: go1.27.5 sha256 " + "d" * 64 + "\n")
         return cell
 
     def store(self, stored, pointer=False, missing=False):
@@ -304,7 +304,7 @@ class Artifacts(ParityFixture):
             self.assertIn("Accounted for 3 of 3 planned repositories", text)
             self.assertIn("Would reuse 0 of 3", text)
         self.import_run(8)
-        imported = self.root / "results/vxc-cccccccc/go1.27.3/top-test/runs/8/reuse-shadow.json"
+        imported = self.root / "results/vxc-cccccccc/go1.27.5/top-test/runs/8/reuse-shadow.json"
         self.assertEqual(json.loads(imported.read_text()), report)
 
     def test_shadow_counts_each_planned_repository_once_and_ignores_extra_artifacts(self):
@@ -392,16 +392,16 @@ class Artifacts(ParityFixture):
 
     def test_shadow_ignores_newer_runs_and_corrupt_provenance_outside_import_folder(self):
         baseline.write_json(self.producers, {HARNESS: {"producer": PRODUCER}})
-        for name, folder in (("tool", "golangci-lint-v2.16.0/go1.27.3/top-test"),
-                             ("go", "golangci-lint-v2.15.0/go1.28.0/top-test"),
-                             ("set", "golangci-lint-v2.15.0/go1.27.3/other"),
-                             ("corrupt", "golangci-lint-v2.15.0/go1.27.3/other")):
+        for name, folder in (("tool", "golangci-lint-v2.17.0/go1.27.5/top-test"),
+                             ("go", "golangci-lint-v2.16.0/go1.28.0/top-test"),
+                             ("set", "golangci-lint-v2.16.0/go1.27.5/other"),
+                             ("corrupt", "golangci-lint-v2.16.0/go1.27.5/other")):
             live = side(f"o/{name}")
             if name == "go":
                 live["goVersion"] = live["inputs"]["go"] = "go1.28.0"
             cell = self.cell(live)
             if name == "go":
-                (cell / "header.txt").write_text("go version go1.27.3 linux/amd64\n")
+                (cell / "header.txt").write_text("go version go1.27.5 linux/amd64\n")
             self.store(live)
             other = self.root / "baselines" / folder / "findings"
             prov = other / f"o__{name}.provenance.json"
@@ -418,7 +418,7 @@ class Artifacts(ParityFixture):
         baseline.write_json(self.producers, {HARNESS: {"producer": PRODUCER}})
         self.store(side())
         live = side()
-        live["tools"][0]["version"] = "golangci-lint has version 2.16.0"
+        live["tools"][0]["version"] = "golangci-lint has version 2.17.0"
         self.cell(live)
         self.store(side("o/unregistered"))
         self.cell(side("o/unregistered"))
@@ -554,7 +554,7 @@ else:
                 (live[section] if section else live)[field] = value
                 self.cell(live)
                 self.import_run(run)
-                path = self.root / f"results/vxc-cccccccc/go1.27.3/top-test/runs/{run}/findings-conflicts.jsonl"
+                path = self.root / f"results/vxc-cccccccc/go1.27.5/top-test/runs/{run}/findings-conflicts.jsonl"
                 self.assertTrue(path.exists())
                 self.assertEqual(json.loads(path.read_text()), {"repo": "owner/repo", "kept": run,
                                                                "dropped": run - 1, "sameHarness": True})
@@ -581,7 +581,7 @@ else:
             "producer": PRODUCER, "vxcCommit": COMMIT, "tag": META["tag"], "go": META["go"],
             "source": "release META.json and SHA256SUMS"}})
         self.assertEqual(json.loads(prov.read_text())["producer"], PRODUCER)
-        run = self.root / "results/vxc-cccccccc/go1.27.3/top-test/runs/7"
+        run = self.root / "results/vxc-cccccccc/go1.27.5/top-test/runs/7"
         self.assertEqual((run / "reuse-shadow.json").read_bytes(), (self.out / "reuse-shadow.json").read_bytes())
         self.assertIn("Would reuse 1 of 1", (run / "parity-report.md").read_text())
         before = self.producers.read_bytes(), prov.read_bytes()
@@ -636,7 +636,7 @@ class Integration(unittest.TestCase):
             go.write_text("""#!/bin/sh
 set -eu
 case "$1 $2" in
-  "env GOVERSION") echo go1.27.3 ;;
+  "env GOVERSION") echo go1.27.5 ;;
   "version -m") echo "vcs.revision=$REVISION vcs.modified=false" ;;
   "build "*)
     shift
@@ -658,6 +658,7 @@ esac
                        DIST=str(dist), REVISION=revision)
             subprocess.run([HERE / "release.sh", revision], env=env, check=True, capture_output=True)
             meta = json.loads((dist / "META.json").read_text())
+            self.assertEqual((meta["golangciLint"], meta["go"]), ("2.16.0", "go1.27.5"))
             self.assertEqual(meta["vxacceptProducerSha256"], hashlib.sha256(b"unstamped").hexdigest())
             self.assertEqual((dist / "vxaccept").read_bytes(), b"stamped")
             assets = {"vxc", "vxc-typed", "vxlint", "vxfmt", "vxaccept", "META.json", "accept.tar.gz"}

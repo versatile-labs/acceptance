@@ -14,11 +14,11 @@ from test_baseline import record
 HERE = Path(__file__).resolve().parent
 BOT = "41898282+github-actions[bot]@users.noreply.github.com"
 URL = "https://github.com/versatile-labs/acceptance/actions/runs"
-BASE = "baselines/golangci-lint-v2.15.0/go1.27.3/top-test"
-RESULT = "results/vxc-12345678/go1.27.3/top-test/RESULT.json"
-META = {"vxcCommit": "1234567890", "go": "go1.27.3", "repoSet": "top-test"}
+BASE = "baselines/golangci-lint-v2.16.0/go1.27.5/top-test"
+RESULT = "results/vxc-12345678/go1.27.5/top-test/RESULT.json"
+META = {"vxcCommit": "1234567890", "go": "go1.27.5", "repoSet": "top-test"}
 TIMING = f"{BASE}/timings/77.jsonl"
-VXTEST_TIMING = "baselines/go-test/go1.27.3/vxtest-bench/timings/77.jsonl"
+VXTEST_TIMING = "baselines/go-test/go1.27.5/vxtest-bench/timings/77.jsonl"
 FINDINGS = f"{BASE}/findings/spf13__cobra"
 
 
@@ -200,7 +200,7 @@ class Check(unittest.TestCase):
         self.assert_refused("parent on origin/main")
 
     def test_vxtest_conflict_reimports_and_checks_coverage(self):
-        row = {"schema": "vxtest-bench/record/1", "tool": "go", "repo": "spf13/cobra", "goVersion": "go1.27.3"}
+        row = {"schema": "vxtest-bench/record/1", "tool": "go", "repo": "spf13/cobra", "goVersion": "go1.27.5"}
         self.branch("vxtest-77", {VXTEST_TIMING: json.dumps(row)})
         self.commit({VXTEST_TIMING: "{}"})
         self.git("push", "origin", "main")
@@ -524,8 +524,8 @@ if __name__ == "__main__":
                 self.assertEqual(result.returncode, 3, result.stderr)
 
     def parity_conflict(self, value=1, harness="h", lfs=False):
-        side = {"repo": "spf13/cobra", "commit": "abc", "inputs": {"go": "go1.27.3", "harness": "h"},
-                "tools": [{"name": "golangci-lint", "version": "version 2.15.0"}], "value": 1}
+        side = {"repo": "spf13/cobra", "commit": "abc", "inputs": {"go": "go1.27.5", "harness": "h"},
+                "tools": [{"name": "golangci-lint", "version": "version 2.16.0"}], "value": 1}
         prov = f"{FINDINGS}.provenance.json"
         data = gzip.compress(json.dumps(side).encode())
         if lfs:

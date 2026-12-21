@@ -12,5 +12,12 @@
     "source": "release META.json and SHA256SUMS",
     "tag": "vxaccept-ce102a48",
     "vxcCommit": "ce102a4803e21ce84e25982f17ecbdbabb78c7bd"
+  },
+  "c0144d82e9f3a1e9e157859d21e915f8a872c53668303a6b217398b035e6bbc2": {
+    "go": "go1.27.5",
+    "producer": "229bca590b32e6c51078b40735b64a9d2b636b6af5fcd456295a3bedfe73a5e3",
+    "source": "release META.json and SHA256SUMS",
+    "tag": "vxaccept-5a18f8eb",
+    "vxcCommit": "5a18f8eb1133d3beb6604128d19962f20af8a7eb"
   }
 }

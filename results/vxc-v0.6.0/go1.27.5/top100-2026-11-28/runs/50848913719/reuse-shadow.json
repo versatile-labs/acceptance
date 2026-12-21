@@ -1,0 +1,22 @@
+{
+  "ready": false,
+  "repos": [
+    {
+      "reason": "quarantined",
+      "repo": "pingcap/tidb",
+      "status": "miss"
+    }
+  ],
+  "totals": {
+    "accounted": 1,
+    "audited": 0,
+    "different": 0,
+    "miss": 1,
+    "planned": 1,
+    "repositories": 1,
+    "reused": 0,
+    "verificationErrors": 0,
+    "verified": 0,
+    "wouldReuse": 0
+  }
+}

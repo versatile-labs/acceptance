@@ -1,0 +1,42 @@
+{
+  "ready": false,
+  "repos": [
+    {
+      "reason": "no stored side",
+      "repo": "kubernetes/kubernetes",
+      "status": "miss"
+    },
+    {
+      "reason": "no stored side",
+      "repo": "moby/moby",
+      "status": "miss"
+    },
+    {
+      "reason": "no stored side",
+      "repo": "tailscale/tailscale",
+      "status": "miss"
+    },
+    {
+      "reason": "no stored side",
+      "repo": "gohugoio/hugo",
+      "status": "miss"
+    },
+    {
+      "reason": "no stored side",
+      "repo": "github/github-mcp-server",
+      "status": "miss"
+    }
+  ],
+  "totals": {
+    "accounted": 5,
+    "audited": 0,
+    "different": 0,
+    "miss": 5,
+    "planned": 5,
+    "repositories": 5,
+    "reused": 0,
+    "verificationErrors": 0,
+    "verified": 0,
+    "wouldReuse": 0
+  }
+}

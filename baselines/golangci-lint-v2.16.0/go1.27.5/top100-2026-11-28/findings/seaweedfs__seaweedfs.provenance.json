@@ -1,0 +1,8 @@
+{
+  "harness": "81f2f30bbd810a92dc70b9108cc6eb16672268df874d7136a48960943d03abb2",
+  "native": "ae626e21bf9ce3355f694e9090a6016ca5b0ca8d7d1cc0a310132b32feed4c9a",
+  "producer": "229bca590b32e6c51078b40735b64a9d2b636b6af5fcd456295a3bedfe73a5e3",
+  "repo": "seaweedfs/seaweedfs",
+  "run": 51491756260,
+  "runUrl": "https://github.com/versatile-labs/acceptance/actions/runs/51491756260"
+}

@@ -6,6 +6,13 @@
     "tag": "vxaccept-9ccb1ec9",
     "vxcCommit": "9ccb1ec9131f90345e34758da9918834b5f75885"
   },
+  "81f2f30bbd810a92dc70b9108cc6eb16672268df874d7136a48960943d03abb2": {
+    "go": "go1.27.5",
+    "producer": "229bca590b32e6c51078b40735b64a9d2b636b6af5fcd456295a3bedfe73a5e3",
+    "source": "release META.json and SHA256SUMS",
+    "tag": "vxaccept-eca62ad3",
+    "vxcCommit": "eca62ad35e3dd7a0a3c2796123058d33f0f75b1e"
+  },
   "9cb225550471b25f5f5367a3a06be7b3971d2bbca420fd8371109325639b91eb": {
     "go": "go1.27.3",
     "producer": "b7e51d54c2085ee6c3977116661023d5137e0c50f417d5c8a6d3a64249f28043",

@@ -55,8 +55,8 @@
     {
       "slug": "system",
       "kind": "map",
-      "why": "Several peers (a release, a repository list, three workflows and two stores) with edges between them: a context map, not a chain.",
-      "label": "The system. A vxc release named vxaccept-shortsha, built from a vxc commit, supplies the tools. The repository list accept/repos.jsonl of the same commit pins 105 repositories. Three workflows read both: acceptance.yml lints and formats the 90 forks, vxaccept.yml checks that vxc finds what golangci-lint finds, and vxaccept-bench.yml measures speed and memory. The benchmark reads stored golangci-lint measurements from baselines and, with the parity run, writes results. Both folders are committed in this repository.",
+      "why": "Several peers (a release, a repository list, two workflows and two stores) with edges between them: a context map, not a chain.",
+      "label": "The system. A vxc release named vxaccept-shortsha, built from a vxc commit, supplies the tools. The repository list accept/repos.jsonl of the same commit pins 105 repositories. Two workflows read both: vxaccept.yml checks that vxc finds what golangci-lint finds, and vxaccept-bench.yml measures speed and memory. The benchmark reads stored golangci-lint measurements from baselines and, with the parity run, writes results. Both folders are committed in this repository.",
       "cols": 3,
       "gap": [
         90,
@@ -103,19 +103,6 @@
           ]
         },
         {
-          "id": "acc",
-          "title": "acceptance",
-          "sub": "hosted runners",
-          "rows": [
-            "lint + fmt",
-            "90 forks"
-          ],
-          "at": [
-            1,
-            0
-          ]
-        },
-        {
           "id": "par",
           "title": "vxaccept",
           "sub": "hosted runners",
@@ -125,7 +112,7 @@
           ],
           "at": [
             1,
-            1
+            0
           ]
         },
         {
@@ -138,7 +125,7 @@
           ],
           "at": [
             1,
-            2
+            1
           ],
           "accent": true
         },
@@ -152,7 +139,7 @@
           ],
           "at": [
             2,
-            1
+            0
           ]
         },
         {
@@ -165,15 +152,11 @@
           ],
           "at": [
             2,
-            2
+            1
           ]
         }
       ],
       "edges": [
-        {
-          "from": "rel",
-          "to": "acc"
-        },
         {
           "from": "rel",
           "to": "par"

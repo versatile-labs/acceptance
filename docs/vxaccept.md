@@ -1,6 +1,6 @@
 # vxaccept.yml: parity of findings
 
-A separate workflow, `vxaccept.yml`, runs vxc's own acceptance harness (`vxaccept`, from vxc's `bench/cmd/vxaccept` and `accept/`) on GitHub-hosted `ubuntu-latest` runners: golangci-lint 2.15.0 against vxc reading the `.golangci.yml` (`vxc-readthrough`) and vxc after `vxc migrate` (`vxc-migrate`), on the repositories pinned in that vxc commit's `accept/repos.jsonl`. It changes none of the workflows, scripts or releases of [acceptance.yml](acceptance.md); its files are `.github/workflows/vxaccept.yml` and `scripts/vxaccept/`, and its releases are tagged `vxaccept-<shortsha>`.
+`vxaccept.yml` runs vxc's own acceptance harness (`vxaccept`, from vxc's `bench/cmd/vxaccept` and `accept/`) on GitHub-hosted `ubuntu-latest` runners: golangci-lint 2.15.0 against vxc reading the `.golangci.yml` (`vxc-readthrough`) and vxc after `vxc migrate` (`vxc-migrate`), on the repositories pinned in that vxc commit's `accept/repos.jsonl`. Each job fetches its repository from upstream at the pinned commit. Its files are `.github/workflows/vxaccept.yml` and `scripts/vxaccept/`, and its releases are tagged `vxaccept-<shortsha>`.
 
 ## Release
 

@@ -21,16 +21,15 @@ Compares vxc, a fast Go linter and formatter suite, with golangci-lint v2.15.0 o
   <img src="docs/assets/section-what-it-is-light.svg" alt="What it is" width="100%">
 </picture>
 
-Three GitHub Actions workflows, fed by a vxc release and a pinned repository list. Every golangci-lint measurement is committed with its machine, so it can be reused and rerun instead of repeated.
+GitHub Actions workflows, fed by a vxc release and a pinned repository list. Every golangci-lint measurement is committed with its machine, so it can be reused and rerun instead of repeated.
 
 | Workflow | Answers | Runs on | Details |
 |---|---|---|---|
-| `acceptance.yml` | Do lint and fmt agree over the 90 forks? | GitHub-hosted | [acceptance](docs/acceptance.md) |
-| `vxaccept.yml` | Does vxc report the same findings? | GitHub-hosted | [vxaccept](docs/vxaccept.md) |
+| `vxaccept.yml` | Does vxc report the same findings and formatting? | GitHub-hosted | [vxaccept](docs/vxaccept.md) |
 | `vxaccept-bench.yml` | How much faster and lighter, fairly measured? | GitHub-hosted | [bench](docs/bench.md) |
 | `platform-smoke.yml` | Same output on macOS and arm64? | GitHub-hosted | [platform smoke](docs/platform-smoke.md) |
 
-Inputs: a vxc release `vxaccept-<shortsha>` with the tools, and `accept/repos.jsonl` of vxc (surveyed 2026-11-28, vxc commit `9e1ed8f4`, 105 pinned repositories).
+Inputs: a vxc release `vxaccept-<shortsha>` with the tools, and `accept/repos.jsonl` of vxc (surveyed 2026-11-28, vxc commit `9e1ed8f4`, 105 pinned repositories). Each job fetches its repository from upstream at the pinned commit, so no forks are needed.
 
 <a id="how-it-works"></a>
 
@@ -41,7 +40,7 @@ Inputs: a vxc release `vxaccept-<shortsha>` with the tools, and `accept/repos.js
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagram-system-dark.svg">
-  <img src="docs/assets/diagram-system-light.svg" alt="The system. A vxc release named vxaccept-shortsha supplies the tools and the repository list pins 105 repositories. Three workflows read both: acceptance lints and formats the 90 forks, vxaccept checks that vxc finds what golangci-lint finds, and vxaccept-bench measures speed and memory. The benchmark reads stored golangci-lint measurements from baselines, adds to them, and writes results. Both folders are committed in this repository." width="100%">
+  <img src="docs/assets/diagram-system-light.svg" alt="The system. A vxc release named vxaccept-shortsha supplies the tools and the repository list pins 105 repositories. Two workflows read both: vxaccept checks that vxc finds what golangci-lint finds, and vxaccept-bench measures speed and memory. The benchmark reads stored golangci-lint measurements from baselines, adds to them, and writes results. Both folders are committed in this repository." width="100%">
 </picture>
 
 1. A vxc commit is built into the release `vxaccept-<shortsha>` ([release](docs/vxaccept.md#release)).
@@ -64,7 +63,6 @@ Inputs: a vxc release `vxaccept-<shortsha>` with the tools, and `accept/repos.js
 </picture>
 
 ```sh
-gh workflow run acceptance.yml -R versatile-labs/acceptance -f vxc_tag=vxc-72848924 -f repos='^(spf13|ollama)/'
 gh workflow run vxaccept.yml -R versatile-labs/acceptance -f vxc_tag=vxaccept-<shortsha> -f repos='^(junegunn/fzf|gohugoio/hugo|spf13/cobra)$'
 gh workflow run vxaccept-bench.yml -R versatile-labs/acceptance -f vxc_tag=vxaccept-<shortsha> -f repos='^(junegunn/fzf|gohugoio/hugo|spf13/cobra)$'
 scripts/vxaccept/data-land.sh --dry-run
@@ -83,7 +81,6 @@ Wait for parity to finish before dispatching the bench. An empty `repos` selects
 
 | Page | Covers |
 |---|---|
-| [docs/acceptance.md](docs/acceptance.md) | `acceptance.yml`: lint and format over the 90 forks |
 | [docs/vxaccept.md](docs/vxaccept.md) | `vxaccept.yml`: release, jobs, results, classes, when a job fails |
 | [docs/bench.md](docs/bench.md) | `vxaccept-bench.yml`: fair speed and memory, staticcheck, go vet and revive presets |
 | [docs/baselines.md](docs/baselines.md) | Committed baselines and results, per machine, and the scripts that use them |
